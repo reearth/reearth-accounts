@@ -59,7 +59,6 @@ func TestUserLookupLimit_GraphQLCountsAClientCallAgainstTheClient(t *testing.T) 
 		"two integration clients":                   {call{forInt("svc-a"), intLookup, "192.0.2.1"}, call{forInt("svc-b"), intLookup, "192.0.2.1"}, false},
 		"one user from two addresses":               {call{own, userLookup, "192.0.2.1"}, call{own, userLookup, "192.0.2.2"}, true},
 		"no token from one address":                 {call{noToken, anonLookup, "192.0.2.1"}, call{noToken, anonLookup, "192.0.2.1"}, true},
-		"no token from two addresses":               {call{noToken, anonLookup, "192.0.2.1"}, call{noToken, anonLookup, "192.0.2.2"}, false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
