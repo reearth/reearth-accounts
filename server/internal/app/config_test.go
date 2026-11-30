@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,7 +211,7 @@ func TestReadConfig_UserLookupLimit(t *testing.T) {
 	assert.Equal(t, 30, c.UserLookupLimit.PerMinute)
 }
 
-const testMaintenanceKey = "0123456789abcdef0123456789abcdef"
+var testMaintenanceKey = strings.Repeat("k", 32)
 
 func TestReadConfig_Maintenance(t *testing.T) {
 	t.Setenv("SKIP_DOTENV", "1")
