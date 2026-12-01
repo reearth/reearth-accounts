@@ -1045,7 +1045,10 @@ func TestUser_CreateVerification(t *testing.T) {
 	}
 }
 
-func TestUser_CreateVerification_IdPErrorDoesNotRollBackVerification(t *testing.T) {
+// A failed send must not leave a fresh 24h verification behind, or every
+// retry hits the "not expired" early return and reports success without
+// sending anything (compliance REL-03/REL-06).
+func TestUser_CreateVerification_IdPErrorAllowsRetry(t *testing.T) {
 	user.DefaultPasswordEncoder = &user.NoopPasswordEncoder{}
 	mocktime := time.Time{}
 	mockcode := "CODECODE"
@@ -1075,8 +1078,63 @@ func TestUser_CreateVerification_IdPErrorDoesNotRollBackVerification(t *testing.
 
 	saved, fetchErr := r.User.FindByEmail(ctx, "idperr@bbb.com")
 	assert.NoError(t, fetchErr)
-	assert.NotNil(t, saved.Verification())
-	assert.NotEqual(t, mockcode, saved.Verification().Code(), "verification code must be refreshed in DB")
+	assert.Equal(t, mockcode, saved.Verification().Code(), "a failed send must not record a verification")
+	assert.True(t, saved.Verification().IsExpired())
+
+	// The IdP recovers: the retry must actually send.
+	auth.resendVerificationEmailError = nil
+	auth.resendVerificationEmailCalled = false
+	assert.NoError(t, uc.CreateVerification(ctx, "idperr@bbb.com"))
+	assert.True(t, auth.resendVerificationEmailCalled, "retry must reach the IdP")
+
+	saved, fetchErr = r.User.FindByEmail(ctx, "idperr@bbb.com")
+	assert.NoError(t, fetchErr)
+	assert.NotEqual(t, mockcode, saved.Verification().Code(), "a successful send records the verification")
+	assert.False(t, saved.Verification().IsExpired())
+}
+
+// onResendAuthenticator runs a hook during the IdP call, standing in for a
+// request that changes the user while the email is being sent.
+type onResendAuthenticator struct {
+	mockAuthenticator
+	onResend func()
+}
+
+func (m *onResendAuthenticator) ResendVerificationEmail(ctx context.Context, t gateway.VerificationTarget) error {
+	m.onResend()
+	return m.mockAuthenticator.ResendVerificationEmail(ctx, t)
+}
+
+// The send-time record is written after the IdP call, so it must not
+// overwrite a change made while the call was in flight.
+func TestUser_CreateVerification_KeepsVerifiedDuringSend(t *testing.T) {
+	ctx := context.Background()
+	r := accountmemory.New()
+
+	u := user.New().NewID().Workspace(id.NewWorkspaceID()).Email("race@bbb.com").Name("race").
+		Auths([]user.Auth{{Provider: "auth0", Sub: "auth0|race"}}).
+		Verification(user.VerificationFrom("OLD", time.Time{}, false)).
+		MustBuild()
+	assert.NoError(t, r.User.Save(ctx, u))
+
+	auth := &onResendAuthenticator{onResend: func() {
+		// e.g. SyncSSOUser picks up Auth0's email_verified at login.
+		cur, err := r.User.FindByID(ctx, u.ID())
+		assert.NoError(t, err)
+		cur.SetVerification(user.VerificationFrom("OLD", time.Time{}, true))
+		assert.NoError(t, r.User.Save(ctx, cur))
+	}}
+	g := &gateway.Container{
+		Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth},
+	}
+	uc := NewUser(r, g, nil, "", "")
+
+	assert.NoError(t, uc.CreateVerification(ctx, "race@bbb.com"))
+	assert.True(t, auth.resendVerificationEmailCalled)
+
+	saved, err := r.User.FindByID(ctx, u.ID())
+	assert.NoError(t, err)
+	assert.True(t, saved.Verification().IsVerified())
 }
 
 func TestUser_SyncSSOUser(t *testing.T) {
