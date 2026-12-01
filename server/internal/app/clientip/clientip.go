@@ -48,11 +48,10 @@ func ParseTrustedProxies(entries []string) ([]netip.Prefix, error) {
 			if err != nil {
 				return nil, err
 			}
-			p = p.Masked()
 			if p.Bits() == 0 || (p.Addr().Is4In6() && p.Bits() <= 96) {
 				return nil, fmt.Errorf("%q covers every IPv4 or IPv6 address", e)
 			}
-			res = append(res, p)
+			res = append(res, p.Masked())
 			continue
 		}
 		a, err := netip.ParseAddr(e)
