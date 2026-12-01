@@ -179,6 +179,16 @@ func TestServiceCaller_REST(t *testing.T) {
 			Status(http.StatusOK).JSON().Object().Value("pagination").Object().HasValue("total", 0)
 	})
 
+	t.Run("integration_ids is scoped to the integration's workspaces", func(t *testing.T) {
+		arr := e.GET("/api/workspaces").WithQuery("integration_ids", svcIntegration.String()).
+			WithHeader("Authorization", flow).
+			Expect().Status(http.StatusOK).JSON().Array()
+		require.ElementsMatch(t, []string{svcWsOwned.String(), svcWsWritable.String()}, idsOf(arr))
+		e.GET("/api/workspaces").WithQuery("integration_ids", svcIntegration.String()).
+			WithHeader("Authorization", lonely).
+			Expect().Status(http.StatusOK).JSON().Array().IsEmpty()
+	})
+
 	t.Run("the user directory stays closed to a service", func(t *testing.T) {
 		for path, q := range map[string][2]string{
 			"/api/users/me":                      {},
@@ -248,6 +258,16 @@ func TestServiceCaller_GraphQL(t *testing.T) {
 	t.Run("write denied by the writer role", func(t *testing.T) {
 		serviceGQL(e, flow, rename, map[string]any{"w": svcWsWritable.String(), "n": "nope"}).
 			Value("errors").Array().NotEmpty()
+	})
+
+	t.Run("findByIntegrations is scoped to the integration's workspaces", func(t *testing.T) {
+		const q = `query($ids: [ID!]!) { findByIntegrations(integrationIds: $ids) { id integrationMembers { integrationId role } } }`
+		arr := serviceGQL(e, flow, q, map[string]any{"ids": []string{svcIntegration.String()}}).
+			Value("data").Object().Value("findByIntegrations").Array()
+		require.ElementsMatch(t, []string{svcWsOwned.String(), svcWsWritable.String()}, idsOf(arr))
+		// A service cannot read another integration's workspaces.
+		serviceGQL(e, "Bearer "+idp.clientToken(t, "svc-lonely"), q, map[string]any{"ids": []string{svcIntegration.String()}}).
+			Value("data").Object().Value("findByIntegrations").Array().IsEmpty()
 	})
 
 	t.Run("unregistered client is 401", func(t *testing.T) {

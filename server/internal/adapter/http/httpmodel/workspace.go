@@ -8,6 +8,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
+	"github.com/samber/lo"
 )
 
 // WorkspaceMemberResponse mirrors WorkspaceUserMember/IntegrationMember (flattened).
@@ -15,6 +16,10 @@ type WorkspaceMemberResponse struct {
 	UserID        string `json:"user_id,omitempty"`
 	IntegrationID string `json:"integration_id,omitempty"`
 	Role          string `json:"role"`
+	// Active and InvitedByID are set for integration members only. A
+	// disabled membership has active: false.
+	Active      *bool  `json:"active,omitempty"`
+	InvitedByID string `json:"invited_by_id,omitempty"`
 	// User is set only with ?expand=members.user. A soft-deleted user appears
 	// like a live one, as in GraphQL.
 	User *MemberUserResponse `json:"user,omitempty"`
@@ -98,7 +103,12 @@ func newWorkspaceResponse(w *workspace.Workspace, users map[user.ID]*user.User, 
 		members = append(members, mr)
 	}
 	for i, m := range integrations {
-		members = append(members, WorkspaceMemberResponse{IntegrationID: i.String(), Role: RoleString(m.Role)})
+		members = append(members, WorkspaceMemberResponse{
+			IntegrationID: i.String(),
+			Role:          RoleString(m.Role),
+			Active:        lo.ToPtr(!m.Disabled),
+			InvitedByID:   m.InvitedBy.String(),
+		})
 	}
 	md := w.Metadata()
 	meta := &WorkspaceMetadataResponse{

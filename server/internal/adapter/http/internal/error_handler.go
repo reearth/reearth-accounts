@@ -135,6 +135,7 @@ func mapError(err error) *ErrorResponse {
 		errors.Is(err, interfaces.ErrSignupInvalidSecret),
 		errors.Is(err, interfaces.ErrInvalidPhotoURL),
 		errors.Is(err, interfaces.ErrNotVerifiedUser),
+		errors.Is(err, interfaces.ErrTooManyIntegrationIDs),
 		errors.Is(err, interfaces.ErrTooManyWorkspaceIDs),
 		errors.Is(err, interfaces.ErrNoAuthenticator),
 		errors.Is(err, workspace.ErrCannotChangeRoleToOwner):

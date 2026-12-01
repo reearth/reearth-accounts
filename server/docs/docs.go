@@ -1472,14 +1472,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Response shape depends on the selector: ids and user_id return an array of workspaces; name and alias return a single workspace object; user_id with page/page_size returns a paginated object {\"items\": [...], \"pagination\": {...}}.",
+                "description": "Response shape depends on the selector: ids, user_id and integration_ids return an array of workspaces; name and alias return a single workspace object; user_id with page/page_size returns a paginated object {\"items\": [...], \"pagination\": {...}}.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Workspace"
                 ],
-                "summary": "List workspaces by a single selector (ids|name|alias|user_id)",
+                "summary": "List workspaces by a single selector (ids|name|alias|user_id|integration_ids)",
                 "parameters": [
                     {
                         "type": "string",
@@ -1506,6 +1506,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "comma-separated integration IDs (at most 100); returns the active workspaces where any of them is a member, including disabled memberships",
+                        "name": "integration_ids",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "description": "page (default 1)",
                         "name": "page",
@@ -1526,7 +1532,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "array for ids/user_id; a single object for name/alias; a paginated object when paginating by user_id (see description)",
+                        "description": "array for ids/user_id/integration_ids; a single object for name/alias; a paginated object when paginating by user_id (see description)",
                         "schema": {
                             "type": "array",
                             "items": {
@@ -3231,7 +3237,14 @@ const docTemplate = `{
         "httpmodel.WorkspaceMemberResponse": {
             "type": "object",
             "properties": {
+                "active": {
+                    "description": "Active and InvitedByID are set for integration members only. A\ndisabled membership has active: false.",
+                    "type": "boolean"
+                },
                 "integration_id": {
+                    "type": "string"
+                },
+                "invited_by_id": {
                     "type": "string"
                 },
                 "role": {

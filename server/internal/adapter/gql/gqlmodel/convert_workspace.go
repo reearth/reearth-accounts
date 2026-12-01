@@ -37,6 +37,20 @@ func ToWorkspace(
 		})
 	}
 
+	// Integration members are shown to signed-in users and service callers
+	// only, never to anonymous callers of the @public finders.
+	integrationMembers := []*WorkspaceIntegrationMember{}
+	if adapter.User(ctx) != nil || adapter.Operator(ctx).IsService() {
+		for iid, m := range integrationsMap {
+			integrationMembers = append(integrationMembers, &WorkspaceIntegrationMember{
+				IntegrationID: IDFrom(iid),
+				Role:          ToRole(m.Role),
+				Active:        !m.Disabled,
+				InvitedByID:   IDFrom(m.InvitedBy),
+			})
+		}
+	}
+
 	metadata := WorkspaceMetadata{
 		Description: t.Metadata().Description(),
 		Website:     t.Metadata().Website(),
@@ -55,12 +69,13 @@ func ToWorkspace(
 	}
 
 	return &Workspace{
-		ID:       IDFrom(t.ID()),
-		Name:     t.Name(),
-		Alias:    t.Alias(),
-		Personal: t.IsPersonal(),
-		Members:  members,
-		Metadata: &metadata,
+		ID:                 IDFrom(t.ID()),
+		Name:               t.Name(),
+		Alias:              t.Alias(),
+		Personal:           t.IsPersonal(),
+		Members:            members,
+		IntegrationMembers: integrationMembers,
+		Metadata:           &metadata,
 	}, nil
 }
 

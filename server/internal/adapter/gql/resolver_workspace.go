@@ -10,6 +10,16 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 )
 
+func (r *Resolver) WorkspaceIntegrationMember() WorkspaceIntegrationMemberResolver {
+	return &workspaceIntegrationMemberResolver{r}
+}
+
+type workspaceIntegrationMemberResolver struct{ *Resolver }
+
+func (w workspaceIntegrationMemberResolver) InvitedBy(ctx context.Context, obj *gqlmodel.WorkspaceIntegrationMember) (*gqlmodel.User, error) {
+	return dataloaders(ctx).User.Load(obj.InvitedByID)
+}
+
 func (r *Resolver) WorkspaceUserMember() WorkspaceUserMemberResolver {
 	return &workspaceUserMemberResolver{r}
 }
@@ -111,6 +121,28 @@ func (r *queryResolver) FindByAlias(ctx context.Context, alias string) (*gqlmode
 	}
 
 	return converted, nil
+}
+
+func (r *queryResolver) FindByIntegrations(ctx context.Context, integrationIds []gqlmodel.ID) ([]*gqlmodel.Workspace, error) {
+	iids, err := gqlmodel.ToIDs[id.Integration](integrationIds)
+	if err != nil {
+		applog.Error(ctx, "[FindByIntegrations] failed to convert integration ids", applog.Err(err))
+		return nil, gqlerror.ReturnAccountsError(ctx, err)
+	}
+
+	ws, err := usecases(ctx).Workspace.FindByIntegrations(ctx, iids, getOperator(ctx))
+	if err != nil {
+		applog.Error(ctx, "[FindByIntegrations] failed to find workspaces by integrations", applog.Err(err))
+		return nil, gqlerror.ReturnAccountsError(ctx, err)
+	}
+
+	exists, err := buildExistingUserSetFromWorkspaces(ctx, ws)
+	if err != nil {
+		applog.Error(ctx, "[FindByIntegrations] failed to build existing user set from workspaces", applog.Err(err))
+		return nil, gqlerror.ReturnAccountsError(ctx, err)
+	}
+
+	return gqlmodel.ToWorkspaces(ctx, ws, exists, r.Photos), nil
 }
 
 func (r *queryResolver) FindByUser(ctx context.Context, userID gqlmodel.ID) ([]*gqlmodel.Workspace, error) {

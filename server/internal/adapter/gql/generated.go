@@ -43,6 +43,7 @@ type ResolverRoot interface {
 	Mutation() MutationResolver
 	Query() QueryResolver
 	UserMetadata() UserMetadataResolver
+	WorkspaceIntegrationMember() WorkspaceIntegrationMemberResolver
 	WorkspaceUserMember() WorkspaceUserMemberResolver
 }
 
@@ -178,6 +179,7 @@ type ComplexityRoot struct {
 		FindByAlias                  func(childComplexity int, alias string) int
 		FindByID                     func(childComplexity int, id gqlmodel.ID) int
 		FindByIDs                    func(childComplexity int, ids []gqlmodel.ID) int
+		FindByIntegrations           func(childComplexity int, integrationIds []gqlmodel.ID) int
 		FindByName                   func(childComplexity int, name string) int
 		FindByUser                   func(childComplexity int, userID gqlmodel.ID) int
 		FindByUserWithPagination     func(childComplexity int, userID gqlmodel.ID, pagination gqlmodel.Pagination) int
@@ -254,12 +256,13 @@ type ComplexityRoot struct {
 	}
 
 	Workspace struct {
-		Alias    func(childComplexity int) int
-		ID       func(childComplexity int) int
-		Members  func(childComplexity int) int
-		Metadata func(childComplexity int) int
-		Name     func(childComplexity int) int
-		Personal func(childComplexity int) int
+		Alias              func(childComplexity int) int
+		ID                 func(childComplexity int) int
+		IntegrationMembers func(childComplexity int) int
+		Members            func(childComplexity int) int
+		Metadata           func(childComplexity int) int
+		Name               func(childComplexity int) int
+		Personal           func(childComplexity int) int
 	}
 
 	WorkspaceIntegrationMember struct {
@@ -345,11 +348,15 @@ type QueryResolver interface {
 	FindByName(ctx context.Context, name string) (*gqlmodel.Workspace, error)
 	FindByAlias(ctx context.Context, alias string) (*gqlmodel.Workspace, error)
 	FindByUser(ctx context.Context, userID gqlmodel.ID) ([]*gqlmodel.Workspace, error)
+	FindByIntegrations(ctx context.Context, integrationIds []gqlmodel.ID) ([]*gqlmodel.Workspace, error)
 	FindByUserWithPagination(ctx context.Context, userID gqlmodel.ID, pagination gqlmodel.Pagination) (*gqlmodel.WorkspacesWithPagination, error)
 	PublicWorkspace(ctx context.Context, id *gqlmodel.ID, alias *string) (*gqlmodel.PublicWorkspace, error)
 }
 type UserMetadataResolver interface {
 	PhotoURL(ctx context.Context, obj *gqlmodel.UserMetadata) (string, error)
+}
+type WorkspaceIntegrationMemberResolver interface {
+	InvitedBy(ctx context.Context, obj *gqlmodel.WorkspaceIntegrationMember) (*gqlmodel.User, error)
 }
 type WorkspaceUserMemberResolver interface {
 	User(ctx context.Context, obj *gqlmodel.WorkspaceUserMember) (*gqlmodel.User, error)
@@ -993,6 +1000,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.FindByIDs(childComplexity, args["ids"].([]gqlmodel.ID)), true
+	case "Query.findByIntegrations":
+		if e.complexity.Query.FindByIntegrations == nil {
+			break
+		}
+
+		args, err := ec.field_Query_findByIntegrations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.FindByIntegrations(childComplexity, args["integrationIds"].([]gqlmodel.ID)), true
 	case "Query.findByName":
 		if e.complexity.Query.FindByName == nil {
 			break
@@ -1322,6 +1340,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Workspace.ID(childComplexity), true
+	case "Workspace.integrationMembers":
+		if e.complexity.Workspace.IntegrationMembers == nil {
+			break
+		}
+
+		return e.complexity.Workspace.IntegrationMembers(childComplexity), true
 	case "Workspace.members":
 		if e.complexity.Workspace.Members == nil {
 			break
@@ -1895,6 +1919,12 @@ extend type Mutation {
     name: String!
     alias: String!
     members: [WorkspaceMember!]!
+    """
+    The integrations that are members, including disabled ones (active: false).
+    members lists user members only (ADR-0001 decision 6.2). Empty for an
+    anonymous caller.
+    """
+    integrationMembers: [WorkspaceIntegrationMember!]!
     metadata: WorkspaceMetadata!
     personal: Boolean!
 }
@@ -2075,6 +2105,11 @@ extend type Query {
     findByName(name: String!): Workspace
     findByAlias(alias: String!): Workspace @public
     findByUser(userId: ID!): [Workspace]
+    """
+    The active workspaces where any of the integrations is a member, limited to
+    those the caller can read. At most 100 IDs.
+    """
+    findByIntegrations(integrationIds: [ID!]!): [Workspace!]!
     findByUserWithPagination(userId: ID!, pagination: Pagination!): WorkspacesWithPagination!
     "Looks a workspace up by exactly one of id or alias. Returns null when none matches."
     publicWorkspace(id: ID, alias: String): PublicWorkspace @public
@@ -2420,6 +2455,17 @@ func (ec *executionContext) field_Query_findByIDs_args(ctx context.Context, rawA
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_findByIntegrations_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "integrationIds", ec.unmarshalNID2ᚕgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐIDᚄ)
+	if err != nil {
+		return nil, err
+	}
+	args["integrationIds"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_findByName_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2734,6 +2780,8 @@ func (ec *executionContext) fieldContext_AddUsersToWorkspacePayload_workspace(_ 
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -3038,6 +3086,8 @@ func (ec *executionContext) fieldContext_CreateWorkspacePayload_workspace(_ cont
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -3679,6 +3729,8 @@ func (ec *executionContext) fieldContext_Me_myWorkspace(_ context.Context, field
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6332,6 +6384,8 @@ func (ec *executionContext) fieldContext_Query_findByID(ctx context.Context, fie
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6387,6 +6441,8 @@ func (ec *executionContext) fieldContext_Query_findByIDs(ctx context.Context, fi
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6442,6 +6498,8 @@ func (ec *executionContext) fieldContext_Query_findByName(ctx context.Context, f
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6497,6 +6555,8 @@ func (ec *executionContext) fieldContext_Query_findByAlias(ctx context.Context, 
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6552,6 +6612,8 @@ func (ec *executionContext) fieldContext_Query_findByUser(ctx context.Context, f
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6568,6 +6630,63 @@ func (ec *executionContext) fieldContext_Query_findByUser(ctx context.Context, f
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_findByUser_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_findByIntegrations(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_findByIntegrations,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.resolvers.Query().FindByIntegrations(ctx, fc.Args["integrationIds"].([]gqlmodel.ID))
+		},
+		nil,
+		ec.marshalNWorkspace2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐWorkspaceᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_findByIntegrations(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Workspace_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Workspace_name(ctx, field)
+			case "alias":
+				return ec.fieldContext_Workspace_alias(ctx, field)
+			case "members":
+				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
+			case "metadata":
+				return ec.fieldContext_Workspace_metadata(ctx, field)
+			case "personal":
+				return ec.fieldContext_Workspace_personal(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Workspace", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_findByIntegrations_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -6812,6 +6931,8 @@ func (ec *executionContext) fieldContext_RemoveIntegrationsFromWorkspacePayload_
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6855,6 +6976,8 @@ func (ec *executionContext) fieldContext_RemoveMemberFromWorkspacePayload_worksp
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6898,6 +7021,8 @@ func (ec *executionContext) fieldContext_RemoveMultipleMembersFromWorkspacePaylo
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -6998,6 +7123,8 @@ func (ec *executionContext) fieldContext_UpdateMemberOfWorkspacePayload_workspac
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -7041,6 +7168,8 @@ func (ec *executionContext) fieldContext_UpdateWorkspacePayload_workspace(_ cont
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -8065,6 +8194,47 @@ func (ec *executionContext) fieldContext_Workspace_members(_ context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _Workspace_integrationMembers(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.Workspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Workspace_integrationMembers,
+		func(ctx context.Context) (any, error) {
+			return obj.IntegrationMembers, nil
+		},
+		nil,
+		ec.marshalNWorkspaceIntegrationMember2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐWorkspaceIntegrationMemberᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Workspace_integrationMembers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Workspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "integrationId":
+				return ec.fieldContext_WorkspaceIntegrationMember_integrationId(ctx, field)
+			case "role":
+				return ec.fieldContext_WorkspaceIntegrationMember_role(ctx, field)
+			case "active":
+				return ec.fieldContext_WorkspaceIntegrationMember_active(ctx, field)
+			case "invitedById":
+				return ec.fieldContext_WorkspaceIntegrationMember_invitedById(ctx, field)
+			case "invitedBy":
+				return ec.fieldContext_WorkspaceIntegrationMember_invitedBy(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type WorkspaceIntegrationMember", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Workspace_metadata(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.Workspace) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -8258,7 +8428,7 @@ func (ec *executionContext) _WorkspaceIntegrationMember_invitedBy(ctx context.Co
 		field,
 		ec.fieldContext_WorkspaceIntegrationMember_invitedBy,
 		func(ctx context.Context) (any, error) {
-			return obj.InvitedBy, nil
+			return ec.resolvers.WorkspaceIntegrationMember().InvitedBy(ctx, obj)
 		},
 		nil,
 		ec.marshalOUser2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐUser,
@@ -8271,8 +8441,8 @@ func (ec *executionContext) fieldContext_WorkspaceIntegrationMember_invitedBy(_ 
 	fc = &graphql.FieldContext{
 		Object:     "WorkspaceIntegrationMember",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			switch field.Name {
 			case "id":
@@ -8685,6 +8855,8 @@ func (ec *executionContext) fieldContext_WorkspacesWithPagination_workspaces(_ c
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
@@ -12670,6 +12842,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "findByIntegrations":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_findByIntegrations(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "findByUserWithPagination":
 			field := field
 
@@ -13297,6 +13491,11 @@ func (ec *executionContext) _Workspace(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "integrationMembers":
+			out.Values[i] = ec._Workspace_integrationMembers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "metadata":
 			out.Values[i] = ec._Workspace_metadata(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -13344,25 +13543,56 @@ func (ec *executionContext) _WorkspaceIntegrationMember(ctx context.Context, sel
 		case "integrationId":
 			out.Values[i] = ec._WorkspaceIntegrationMember_integrationId(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "role":
 			out.Values[i] = ec._WorkspaceIntegrationMember_role(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "active":
 			out.Values[i] = ec._WorkspaceIntegrationMember_active(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "invitedById":
 			out.Values[i] = ec._WorkspaceIntegrationMember_invitedById(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "invitedBy":
-			out.Values[i] = ec._WorkspaceIntegrationMember_invitedBy(ctx, field, obj)
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._WorkspaceIntegrationMember_invitedBy(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -14608,6 +14838,60 @@ func (ec *executionContext) marshalNWorkspace2ᚖgithubᚗcomᚋreearthᚋreeart
 		return graphql.Null
 	}
 	return ec._Workspace(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNWorkspaceIntegrationMember2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐWorkspaceIntegrationMemberᚄ(ctx context.Context, sel ast.SelectionSet, v []*gqlmodel.WorkspaceIntegrationMember) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNWorkspaceIntegrationMember2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐWorkspaceIntegrationMember(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNWorkspaceIntegrationMember2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐWorkspaceIntegrationMember(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.WorkspaceIntegrationMember) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._WorkspaceIntegrationMember(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNWorkspaceMember2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐWorkspaceMember(ctx context.Context, sel ast.SelectionSet, v gqlmodel.WorkspaceMember) graphql.Marshaler {

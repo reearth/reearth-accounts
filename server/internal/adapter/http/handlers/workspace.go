@@ -83,18 +83,19 @@ func (h *WorkspaceHandler) Get(c echo.Context) error {
 
 // List godoc
 // @Tags Workspace
-// @Summary List workspaces by a single selector (ids|name|alias|user_id)
-// @Description Response shape depends on the selector: ids and user_id return an array of workspaces; name and alias return a single workspace object; user_id with page/page_size returns a paginated object {"items": [...], "pagination": {...}}.
+// @Summary List workspaces by a single selector (ids|name|alias|user_id|integration_ids)
+// @Description Response shape depends on the selector: ids, user_id and integration_ids return an array of workspaces; name and alias return a single workspace object; user_id with page/page_size returns a paginated object {"items": [...], "pagination": {...}}.
 // @Security BearerAuth
 // @Param ids query string false "comma-separated workspace IDs"
 // @Param name query string false "workspace name"
 // @Param alias query string false "workspace alias"
 // @Param user_id query string false "user ID (optionally paginated)"
+// @Param integration_ids query string false "comma-separated integration IDs (at most 100); returns the active workspaces where any of them is a member, including disabled memberships"
 // @Param page query int false "page (default 1)"
 // @Param page_size query int false "page size (default 50, max 100)"
 // @Param expand query string false "comma-separated expansions; allowed: members.user"
 // @Produce json
-// @Success 200 {array} httpmodel.WorkspaceResponse "array for ids/user_id; a single object for name/alias; a paginated object when paginating by user_id (see description)"
+// @Success 200 {array} httpmodel.WorkspaceResponse "array for ids/user_id/integration_ids; a single object for name/alias; a paginated object when paginating by user_id (see description)"
 // @Failure 400 {object} internal.ErrorResponse
 // @Router /api/workspaces [get]
 func (h *WorkspaceHandler) List(c echo.Context) error {
@@ -106,15 +107,16 @@ func (h *WorkspaceHandler) List(c echo.Context) error {
 	name := c.QueryParam("name")
 	alias := c.QueryParam("alias")
 	userID := c.QueryParam("user_id")
+	integrationIDs := c.QueryParam("integration_ids")
 
 	selectors := 0
-	for _, s := range []string{ids, name, alias, userID} {
+	for _, s := range []string{ids, name, alias, userID, integrationIDs} {
 		if s != "" {
 			selectors++
 		}
 	}
 	if selectors != 1 {
-		return badRequest("exactly one of ids, name, alias, user_id is required")
+		return badRequest("exactly one of ids, name, alias, user_id, integration_ids is required")
 	}
 
 	switch {
@@ -140,6 +142,16 @@ func (h *WorkspaceHandler) List(c echo.Context) error {
 			return err
 		}
 		return h.writeWorkspace(c, w, memberUsersFor(c))
+	case integrationIDs != "":
+		iids, err := parseIntegrationIDs(strings.Split(integrationIDs, ","))
+		if err != nil {
+			return err
+		}
+		ws, err := uc.FindByIntegrations(ctx, iids, op)
+		if err != nil {
+			return err
+		}
+		return h.writeWorkspaces(c, ws, memberUsersFor(c))
 	default: // user_id
 		uid, err := id.UserIDFrom(userID)
 		if err != nil {
@@ -654,6 +666,22 @@ func parseWorkspaceIDs(ss []string) (id.WorkspaceIDList, error) {
 			return nil, badRequest("invalid workspace id")
 		}
 		out = append(out, wid)
+	}
+	return out, nil
+}
+
+func parseIntegrationIDs(ss []string) (id.IntegrationIDList, error) {
+	out := make(id.IntegrationIDList, 0, len(ss))
+	for _, s := range ss {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		iid, err := id.IntegrationIDFrom(s)
+		if err != nil {
+			return nil, badRequest("invalid integration_ids")
+		}
+		out = append(out, iid)
 	}
 	return out, nil
 }
