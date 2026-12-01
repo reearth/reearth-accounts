@@ -16,6 +16,7 @@ var (
 	ErrCannotSelfPromote            = rerror.NewE(i18n.T("cannot promote own role to a higher level"))
 	ErrOwnerCannotLeaveTheWorkspace = rerror.NewE(i18n.T("owner user cannot leave from the workspace"))
 	ErrPermissionDenied             = rerror.NewE(i18n.T("permission denied"))
+	ErrTooManyIntegrationIDs        = rerror.NewE(i18n.T("too many integration ids requested"))
 	ErrTooManyWorkspaceIDs          = rerror.NewE(i18n.T("too many workspace ids requested"))
 	ErrWorkspaceWithProjects        = rerror.NewE(i18n.T("target workspace still has some project"))
 )
@@ -62,6 +63,9 @@ type Workspace interface {
 	// readable-workspace set. Restricted to the maintainer role (see
 	// checkMaintainerPermission) since it exposes every workspace across every tenant.
 	FindAll(context.Context, FindAllWorkspacesParam, *workspace.Operator) (FindAllWorkspacesResult, error)
+	// FindByIntegrations lists the active workspaces where any of the
+	// integrations is a member, filtered to those the operator can read.
+	FindByIntegrations(context.Context, workspace.IntegrationIDList, *workspace.Operator) (workspace.List, error)
 	FindByUser(context.Context, user.ID, *workspace.Operator) (workspace.List, error)
 	// Create creates a workspace. Unless skipOwnerMembership is true, firstUser is
 	// automatically joined as RoleOwner (the normal end-user create flow); set it

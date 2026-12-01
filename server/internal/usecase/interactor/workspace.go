@@ -27,6 +27,10 @@ import (
 // API's existing per-request ID limit (internal/admin/.../handler_list.go).
 const maxFetchWorkspaceIDs = 100
 
+// maxFindByIntegrationIDs caps a single FindByIntegrations call, like
+// maxFetchWorkspaceIDs.
+const maxFindByIntegrationIDs = 100
+
 type WorkspaceMemberCountEnforcer func(context.Context, *workspace.Workspace, user.List, *workspace.Operator) error
 
 type Workspace struct {
@@ -81,6 +85,24 @@ func (i *Workspace) FetchByName(ctx context.Context, name string, operator *work
 
 func (i *Workspace) FetchByAlias(ctx context.Context, alias string, operator *workspace.Operator) (*workspace.Workspace, error) {
 	return scopeForService(i.repos.Workspace.FindByAlias(ctx, alias))(operator)
+}
+
+func (i *Workspace) FindByIntegrations(ctx context.Context, ids workspace.IntegrationIDList, operator *workspace.Operator) (workspace.List, error) {
+	if len(ids) > maxFindByIntegrationIDs {
+		return nil, interfaces.ErrTooManyIntegrationIDs
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	res, err := i.repos.Workspace.FindByIntegrations(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	// Soft-deleted workspaces are dropped here: the repos return them.
+	res = lo.Filter(res, func(w *workspace.Workspace, _ int) bool {
+		return w != nil && !w.IsDeleted()
+	})
+	return filterWorkspaces(res, operator, nil, true, true)
 }
 
 func (i *Workspace) FindByUser(ctx context.Context, id workspace.UserID, operator *workspace.Operator) (workspace.List, error) {
