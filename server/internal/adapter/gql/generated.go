@@ -1732,7 +1732,7 @@ extend type Mutation {
   email: String! @visibility(level: SELF)
   host: String @visibility(level: PUBLIC)
   workspace: ID! @visibility(level: PUBLIC)
-  auths: [String!]! @visibility(level: PUBLIC)
+  auths: [String!]! @visibility(level: SELF)
   metadata: UserMetadata! @visibility(level: PUBLIC)
   verification: Verification @visibility(level: PUBLIC)
 }
@@ -7347,7 +7347,7 @@ func (ec *executionContext) _User_auths(ctx context.Context, field graphql.Colle
 			directive0 := next
 
 			directive1 := func(ctx context.Context) (any, error) {
-				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "PUBLIC")
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "SELF")
 				if err != nil {
 					var zeroVal []string
 					return zeroVal, err
