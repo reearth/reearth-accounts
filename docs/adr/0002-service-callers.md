@@ -229,7 +229,7 @@ On every call with a client token, accounts logs the client ID, the registered n
 ```mermaid
 flowchart LR
   H[Person at a terminal] -- "device flow (RFC 8628)" --> T1["User access token<br/>and rotating refresh token"]
-  AG[Agent or CI job] -- "a workspace owner creates it<br/>in the accounts web app" --> T2["Restricted key<br/>with workspaces, role, expiry, and agent tag"]
+  AG[Agent or CI job] -- "a workspace owner creates it<br/>through the accounts API" --> T2["Restricted key<br/>with workspaces, role, expiry, and agent tag"]
   T1 --> CLI[Product CLI]
   T2 --> CLI
   CLI -- "direct, not through the dashboard" --> API[Product API]
@@ -238,7 +238,7 @@ flowchart LR
 ```
 
 1. A person signs in to a product CLI with the device authorization flow. The CLI stores the access token and a rotating refresh token. Its calls follow decision 4.
-2. An agent or a CI job uses a restricted key that accounts issues and a workspace owner creates. The key names its workspaces and its role. It expires after 90 days by default, carries an agent tag, and appears in a list where the owner can revoke it. An accounts integration backs each key, so the key can do no more than that integration's role in those workspaces. The product forwards the key, and accounts resolves it to the integration's operator, as in decision 5.
+2. An agent or a CI job uses a restricted key that accounts issues and a workspace owner creates. The key names its workspaces and its role. It expires after 90 days by default, carries an agent tag, and appears in a list where the owner can revoke it. Accounts offers create, list, and revoke for these keys through its API, and the workspace owner's user token authorizes each call. Any client that holds that token can make these calls, and the dashboard is one such client. An accounts integration backs each key, so the key can do no more than that integration's role in those workspaces. The product forwards the key, and accounts resolves it to the integration's operator, as in decision 5.
 3. No agent gets a client's credentials or a copy of a user token.
 4. A product's MCP server follows the MCP authorization specification: it publishes protected resource metadata (RFC 9728), accepts only tokens issued for its own audience (RFC 8707), and calls accounts through the On-Behalf-Of exchange (decision 4).
 
@@ -284,7 +284,7 @@ Local development does not decide open question 1. If services keep client crede
 
 ### A user who copies their own token gets no extra rights
 
-A signed-in user can call the accounts API directly with their own token. The accounts web app makes the same calls. The token must give that user nothing beyond their own rights.
+A signed-in user can call the accounts API directly with their own token. Any client that sends the same user token gets the same answer, whether it is the dashboard API, a product API under decision 4, or the user. The token must give that user nothing beyond their own rights.
 
 | Risk | Control |
 |---|---|
