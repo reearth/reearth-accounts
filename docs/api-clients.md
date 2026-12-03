@@ -213,7 +213,7 @@ The user must exist and must not be deactivated, or the call gets `401`. Every o
 
 A client token without `X-Reearth-Act-As` is anonymous. It reaches `GET /api/auth/config` and the public GraphQL queries listed in [What a client token can reach](#what-a-client-token-can-reach). It can call no mutation.
 
-An anonymous GraphQL operation must select the public fields directly at the top level. A fragment or `__typename` at the top level makes accounts answer `403`, even around a public field.
+An anonymous GraphQL operation must select the public fields directly at the top level. If a fragment or `__typename` is at the top level, accounts refuses the operation, even when it selects only public fields. A client token without the header gets `403`. A request with no token gets `401`.
 
 ## Run it on a laptop
 
