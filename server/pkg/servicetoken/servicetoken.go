@@ -228,9 +228,11 @@ func (s *Source) assertion() (string, error) {
 }
 
 // Transport adds the service token, and the subject named by WithActAs, to
-// requests that carry no Authorization header, so calls made for a user keep
-// the user's token and send no act-as header. Place it inside any transport
-// that sets the user's token, so it sees the final headers.
+// requests that carry no Authorization header. A request that already has one
+// passes through unchanged: it keeps the user's token, gets no act-as header
+// from the context, and keeps any act-as header the caller set, which the
+// server refuses next to a user token. Place it inside any transport that sets
+// the user's token, so it sees the final headers.
 type Transport struct {
 	Source *Source
 	// Base defaults to http.DefaultTransport.
