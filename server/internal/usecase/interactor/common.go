@@ -8,12 +8,14 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
+	"github.com/reearth/reearth-accounts/server/pkg/legal"
 )
 
 type ContainerConfig struct {
 	AllowedISS            []string
 	AuthSrvUIDomain       string
 	MFARecoveryMaxAuthAge time.Duration
+	PolicySecret          legal.Secret
 	SignupSecret          string
 }
 
@@ -22,16 +24,20 @@ func NewContainer(
 	acg *gateway.Container,
 	enforcer WorkspaceMemberCountEnforcer,
 	cerbosAdapter gateway.CerbosGateway,
+	catalog *PolicyCatalog,
 	config ContainerConfig,
 ) interfaces.Container {
 	cerbos := NewCerbos(r, cerbosAdapter)
+	policy := NewPolicy(r, config.PolicySecret, catalog)
 	u := NewUser(r, acg, cerbos, config.SignupSecret, config.AuthSrvUIDomain,
 		WithAllowedISS(config.AllowedISS...),
 		WithMFARecoveryMaxAuthAge(config.MFARecoveryMaxAuthAge),
+		WithPolicy(policy),
 	)
 	return interfaces.Container{
 		Cerbos:      cerbos,
 		Permittable: NewPermittable(r),
+		Policy:      policy,
 		Role:        r.Role,
 		Scim:        NewScim(r, cerbos),
 		User:        u,

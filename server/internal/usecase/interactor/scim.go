@@ -192,9 +192,13 @@ func (i *Scim) GenerateScimToken(ctx context.Context, workspaceID workspace.ID, 
 		sum := sha256.Sum256([]byte(plaintext))
 		tokenHash := hex.EncodeToString(sum[:])
 
+		// A SCIM config exists only once a platform admin has made SCIM
+		// available for the workspace (SetWorkspaceScimAvailable). Creating it
+		// here would let any workspace maintainer, including the owner of a
+		// personal workspace, skip that approval (compliance SEC-06).
 		cfg := ws.ScimConfig()
 		if cfg == nil {
-			cfg = workspace.NewScimConfig()
+			return "", interfaces.ErrSCIMNotEnabled
 		}
 		cfg.SetTokenHash(tokenHash)
 		ws.SetScimConfig(cfg)
@@ -603,26 +607,29 @@ func (i *Scim) SyncScimGroup(ctx context.Context, workspaceID workspace.ID, _, g
 				continue
 			}
 
+			// Group sync only manages users who are already members, which are
+			// the users this workspace's SCIM /Users endpoint exposes. Joining an
+			// arbitrary account by ID would add users without their consent and
+			// expose their email through /Users (compliance SEC-06). An IdP
+			// provisions a user through POST /Users before referencing it in a
+			// group, so legitimate members are never skipped here.
 			if !ws.Members().HasUser(targetUser.ID()) {
-				if err := ws.Members().Join(targetUser, groupRole, targetUser.ID()); err != nil {
+				continue
+			}
+			mem := ws.Members().User(targetUser.ID())
+			// Re-enable existing member if disabled.
+			if mem != nil && mem.Disabled {
+				if err := ws.Members().SetUserDisabled(targetUser.ID(), false); err != nil {
 					return err
 				}
-			} else {
-				mem := ws.Members().User(targetUser.ID())
-				// Re-enable existing member if disabled.
-				if mem != nil && mem.Disabled {
-					if err := ws.Members().SetUserDisabled(targetUser.ID(), false); err != nil {
+			}
+			if currentRole := ws.Members().UserRole(targetUser.ID()); currentRole != groupRole {
+				// SCIM never changes an owner's role: skip the role update but
+				// still link the ExternalID and sync Permittable with the
+				// retained role so the user can be reconciled on later syncs.
+				if currentRole != role.RoleOwner {
+					if err := ws.Members().UpdateUserRole(targetUser.ID(), groupRole); err != nil {
 						return err
-					}
-				}
-				if currentRole := ws.Members().UserRole(targetUser.ID()); currentRole != groupRole {
-					// SCIM never changes an owner's role: skip the role update but
-					// still link the ExternalID and sync Permittable with the
-					// retained role so the user can be reconciled on later syncs.
-					if currentRole != role.RoleOwner {
-						if err := ws.Members().UpdateUserRole(targetUser.ID(), groupRole); err != nil {
-							return err
-						}
 					}
 				}
 			}
@@ -693,9 +700,10 @@ func (i *Scim) UpdateScimConfig(ctx context.Context, workspaceID workspace.ID, e
 			}
 		}
 
+		// See GenerateScimToken: only a platform admin makes SCIM available.
 		cfg := ws.ScimConfig()
 		if cfg == nil {
-			cfg = workspace.NewScimConfig()
+			return nil, interfaces.ErrSCIMNotEnabled
 		}
 		cfg.SetEnabled(enabled)
 		cfg.SetGroupRoleMapping(groupRoleMapping)
