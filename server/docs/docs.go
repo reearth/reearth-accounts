@@ -64,6 +64,47 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/maintenance/run": {
+            "post": {
+                "description": "Sweeps the mail outbox, runs retention steps and sends due mail for up to 30 seconds, then reports the counts. For a scheduler. Returns 404 when REEARTH_ACCOUNTS_MAINTENANCE_KEY is unset.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Maintenance"
+                ],
+                "summary": "Run one maintenance pass",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "the value of REEARTH_ACCOUNTS_MAINTENANCE_KEY",
+                        "name": "X-Accounts-Maintenance-Key",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpmodel.MaintenanceRunResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "missing or wrong key",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "maintenance route not configured",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/permissions/check": {
             "post": {
                 "security": [
@@ -101,6 +142,62 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/policies/webhook": {
+            "post": {
+                "description": "Takes the versions.json payload that a policy repository posts when it changes. The signature is the only check: X-Policy-Signature must be sha256=\u003chex HMAC-SHA256 of the raw body\u003e. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset. A rejected payload saves nothing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Policies"
+                ],
+                "summary": "Receive policy versions from the policy repository",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "sha256=\u003chex HMAC-SHA256 of the raw body\u003e",
+                        "name": "X-Policy-Signature",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpmodel.PolicyWebhookResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "missing or malformed field, or timestamp more than 5 minutes ahead",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "missing or wrong signature",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "policies not configured",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "body larger than 1 MiB",
                         "schema": {
                             "$ref": "#/definitions/internal.ErrorResponse"
                         }
@@ -846,6 +943,94 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/users/me/policies": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Every list is empty when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Get the current user's policy acceptances, pending policies and upcoming policies",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpmodel.MyPoliciesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/users/me/policies/accept": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Each version must be the current or upcoming version of its type. Accepting a version the user already holds, or a lower one, records nothing. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Accept policy versions for the current user",
+                "parameters": [
+                    {
+                        "description": "versions to accept",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpmodel.AcceptPoliciesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpmodel.MyPoliciesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "unknown type, malformed version, or a version that is neither current nor upcoming",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "policies not configured",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/users/password-reset": {
             "post": {
                 "consumes": [
@@ -950,6 +1135,7 @@ const docTemplate = `{
         },
         "/api/users/signup": {
             "post": {
+                "description": "` + "`" + `policies` + "`" + ` lists the policy versions the user accepts. Each must be the current or upcoming version of its type, and a non-empty list needs REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET.",
                 "consumes": [
                     "application/json"
                 ],
@@ -979,7 +1165,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "invalid fields, or a policy that cannot be accepted",
                         "schema": {
                             "$ref": "#/definitions/internal.ErrorResponse"
                         }
@@ -995,6 +1181,7 @@ const docTemplate = `{
         },
         "/api/users/signup-oidc": {
             "post": {
+                "description": "` + "`" + `policies` + "`" + ` lists the policy versions the user accepts. Each must be the current or upcoming version of its type, and a non-empty list needs REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1021,6 +1208,12 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/httpmodel.UserResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid fields, or a policy that cannot be accepted",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
                         }
                     }
                 }
@@ -2198,6 +2391,20 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "httpmodel.AcceptPoliciesRequest": {
+            "type": "object",
+            "required": [
+                "policies"
+            ],
+            "properties": {
+                "policies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/httpmodel.PolicyRefRequest"
+                    }
+                }
+            }
+        },
         "httpmodel.AddIntegrationRequest": {
             "type": "object",
             "required": [
@@ -2357,6 +2564,41 @@ const docTemplate = `{
                 }
             }
         },
+        "httpmodel.MaintenanceRunResponse": {
+            "type": "object",
+            "properties": {
+                "claimsExpired": {
+                    "type": "integer"
+                },
+                "deleted": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "lost": {
+                    "type": "integer"
+                },
+                "pendingExpired": {
+                    "type": "integer"
+                },
+                "ran": {
+                    "type": "boolean"
+                },
+                "retained": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "retried": {
+                    "type": "integer"
+                },
+                "sent": {
+                    "type": "integer"
+                }
+            }
+        },
         "httpmodel.MeResponse": {
             "type": "object",
             "properties": {
@@ -2465,6 +2707,29 @@ const docTemplate = `{
                 }
             }
         },
+        "httpmodel.MyPoliciesResponse": {
+            "type": "object",
+            "properties": {
+                "acceptances": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/httpmodel.PolicyAcceptanceResponse"
+                    }
+                },
+                "pending": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/httpmodel.PolicyVersionResponse"
+                    }
+                },
+                "upcoming": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/httpmodel.PolicyVersionResponse"
+                    }
+                }
+            }
+        },
         "httpmodel.PasswordResetRequest": {
             "type": "object",
             "required": [
@@ -2477,6 +2742,75 @@ const docTemplate = `{
                 },
                 "token": {
                     "type": "string"
+                }
+            }
+        },
+        "httpmodel.PolicyAcceptanceResponse": {
+            "type": "object",
+            "properties": {
+                "acceptedAt": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpmodel.PolicyRefRequest": {
+            "type": "object",
+            "required": [
+                "type",
+                "version"
+            ],
+            "properties": {
+                "type": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpmodel.PolicyVersionResponse": {
+            "type": "object",
+            "properties": {
+                "effectiveDate": {
+                    "type": "string"
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpmodel.PolicyWebhookResponse": {
+            "type": "object",
+            "properties": {
+                "applied": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "ignored": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -2536,6 +2870,12 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "policies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/httpmodel.PolicyRefRequest"
+                    }
+                },
                 "secret": {
                     "type": "string"
                 },
@@ -2572,6 +2912,12 @@ const docTemplate = `{
                 },
                 "password": {
                     "type": "string"
+                },
+                "policies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/httpmodel.PolicyRefRequest"
+                    }
                 },
                 "secret": {
                     "type": "string"

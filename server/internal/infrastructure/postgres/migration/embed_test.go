@@ -135,3 +135,85 @@ func TestMigrate_SeedRolesDown(t *testing.T) {
 		"self":   foreign,
 	}, left)
 }
+
+func TestMigrate_LegalPoliciesDownUp(t *testing.T) {
+	pool, done := startPG(t)
+	defer done()
+	ctx := context.Background()
+	require.NoError(t, migration.Migrate(ctx, pool))
+
+	tables := func() int {
+		var n int
+		require.NoError(t, pool.QueryRow(ctx,
+			`SELECT count(*) FROM information_schema.tables WHERE table_name IN ('policy_types', 'policy_versions')`).Scan(&n))
+		return n
+	}
+	assert.Equal(t, 2, tables())
+
+	down, err := os.ReadFile("0007_legal_policies.down.sql")
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, string(down))
+	require.NoError(t, err)
+	assert.Equal(t, 0, tables())
+
+	_, err = pool.Exec(ctx, `UPDATE schema_migrations SET version = 6, dirty = false`)
+	require.NoError(t, err)
+	require.NoError(t, migration.Migrate(ctx, pool))
+	assert.Equal(t, 2, tables())
+}
+
+func TestMigrate_PolicyAcceptancesDownUp(t *testing.T) {
+	pool, done := startPG(t)
+	defer done()
+	ctx := context.Background()
+	require.NoError(t, migration.Migrate(ctx, pool))
+
+	tables := func() int {
+		var n int
+		require.NoError(t, pool.QueryRow(ctx,
+			`SELECT count(*) FROM information_schema.tables WHERE table_name = 'policy_acceptances'`).Scan(&n))
+		return n
+	}
+	assert.Equal(t, 1, tables())
+
+	down, err := os.ReadFile("0008_policy_acceptances.down.sql")
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, string(down))
+	require.NoError(t, err)
+	assert.Equal(t, 0, tables())
+
+	_, err = pool.Exec(ctx, `UPDATE schema_migrations SET version = 7, dirty = false`)
+	require.NoError(t, err)
+	require.NoError(t, migration.Migrate(ctx, pool))
+	assert.Equal(t, 1, tables())
+}
+
+func TestMigrate_MailOutboxDownUp(t *testing.T) {
+	pool, done := startPG(t)
+	defer done()
+	ctx := context.Background()
+	require.NoError(t, migration.Migrate(ctx, pool))
+
+	tables := func() int {
+		var n int
+		require.NoError(t, pool.QueryRow(ctx,
+			`SELECT count(*) FROM information_schema.tables WHERE table_name = 'mail_outbox'`).Scan(&n))
+		return n
+	}
+	assert.Equal(t, 1, tables())
+
+	_, err := pool.Exec(ctx, `INSERT INTO mail_outbox (key, kind, state, next_attempt_at, created_at, updated_at, recipient_user_id, recipient_address)
+		VALUES ('k', 'kind', 'pending', now(), now(), now(), 'u', 'a@example.com')`)
+	assert.Error(t, err, "a record has exactly one recipient")
+
+	down, err := os.ReadFile("0009_mail_outbox.down.sql")
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, string(down))
+	require.NoError(t, err)
+	assert.Equal(t, 0, tables())
+
+	_, err = pool.Exec(ctx, `UPDATE schema_migrations SET version = 8, dirty = false`)
+	require.NoError(t, err)
+	require.NoError(t, migration.Migrate(ctx, pool))
+	assert.Equal(t, 1, tables())
+}
