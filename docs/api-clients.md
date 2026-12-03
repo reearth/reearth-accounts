@@ -91,7 +91,7 @@ Accounts first checks the token as it checks any token. `iss` must exactly match
 Accounts treats the token as a client token when `gty` is `client-credentials` or `sub` ends in `@clients`. A client token then passes only when all of these are true:
 
 - `sub` is `<client ID>@clients` or `<client ID>`.
-- The token has no `email`.
+- The token's `email` is absent or empty.
 - The pair of `iss` and client ID is registered.
 
 Fetch a token on the first call that needs one, keep it in memory until shortly before it expires, and reuse it. Identity providers can meter client tokens.
@@ -212,6 +212,8 @@ The user must exist and must not be deactivated, or the call gets `401`. Every o
 ### Call without the header
 
 A client token without `X-Reearth-Act-As` is anonymous. It reaches `GET /api/auth/config` and the public GraphQL queries listed in [What a client token can reach](#what-a-client-token-can-reach). It can call no mutation.
+
+An anonymous GraphQL operation must select the public fields directly at the top level. A fragment or `__typename` at the top level makes accounts answer `403`, even around a public field.
 
 ## Run it on a laptop
 
@@ -360,7 +362,7 @@ The table is generated from `clientRoutes` in `server/internal/adapter/http/clie
 
 Inside an open route, accounts still checks the subject's role in each workspace, as it does for a user.
 
-The GraphQL gate checks every root field of the operation before any resolver runs, including fields inside fragments, behind aliases, and under `@skip` or `@include`. If one field is closed, the whole operation gets `403`. `__typename` is allowed. Introspection is closed to client tokens.
+The GraphQL gate checks every root field of the operation before any resolver runs, including fields inside fragments, behind aliases, and under `@skip` or `@include`. If one field is closed, the whole operation gets `403`. `__typename` is allowed, except at the top level of an anonymous operation (see [Call without the header](#call-without-the-header)). Introspection is closed to client tokens.
 
 ### Errors
 
@@ -368,10 +370,10 @@ The GraphQL gate checks every root field of the operation before any resolver ru
 |---|---|---|
 | `401` | `{"message":"JWT is invalid."}` | The token failed validation: unknown issuer, bad signature, wrong audience, or expired. |
 | `401` | REST: `{"status":401,"message":"Unauthorized","description":"Unauthorized"}`. GraphQL: plain text `Unauthorized`. | A valid token that accounts refuses as a client call: an unregistered client, client claims that do not fit, a subject kind not in `act_as`, an empty, repeated, or malformed `X-Reearth-Act-As`, `user:<id>` for a missing or deactivated user, `X-Reearth-Act-As` with a user token, or `X-Reearth-Act-As` while `REEARTH_MOCK_AUTH` is on. On GraphQL, also a request with no token, or with a user token whose `sub` has no account, for an operation that is not public. |
-| `401` | `{"status":401,"message":"unauthorized","description":"authentication is required"}` | REST only. The route needs a user or an operator, and the request has neither. For example, no token, an anonymous client token, or a user token whose `sub` has no account. |
+| `401` | `{"status":401,"message":"unauthorized","description":"authentication is required"}` | REST only. The route needs a user or an operator, and the request has neither. For example, no token, or a user token whose `sub` has no account. |
 | `403` | `{"status":403,"message":"forbidden","description":"forbidden: this route is not open to client tokens"}` | REST only. The route is not open to your subject kind. |
-| `403` | `{"errors":[{"message":"this operation is not open to client tokens","extensions":{"code":"FORBIDDEN"}}]}` | GraphQL only. A root field of the operation is not open to your subject kind. |
-| `429` | REST: `{"status":429,"message":"too many user lookups; retry later",...}`. GraphQL: an error with the code `RATE_LIMITED`. | Too many user lookups. See [Rate limits](#rate-limits). |
+| `403` | `{"errors":[{"message":"this operation is not open to client tokens","extensions":{"code":"FORBIDDEN"}}],"data":null}` | GraphQL only. A root field of the operation is not open to your subject kind. |
+| `429` | REST: `{"status":429,"message":"too many user lookups; retry later",...}`. GraphQL: an error with the code `RATE_LIMITED`. | Too many user lookups, on a deployment that enforces the limit. See [Rate limits](#rate-limits). |
 | `500` | `{"message":"Something went wrong while checking the JWT."}` | The `Authorization` header is not `Bearer <token>`. |
 
 Accounts gives the same `401` for every client refusal, so the response does not say which check failed. The accounts log records a reason code with your client ID. Ask the operator for it.
@@ -386,7 +388,7 @@ Accounts limits user lookups. Each user-lookup field in a GraphQL operation cost
 
 All calls with one client token share one bucket, keyed by the issuer and the client ID, whatever subject they act for and whatever IP address they come from. A user token has its own bucket. A request with no token is bucketed by IP address.
 
-By default the bucket refills at 120 lookups a minute with a burst of 60, on each accounts instance. The deployment can change these numbers and can run the limit in log-only mode, in which no call gets `429`. The response has no `Retry-After` header. Back off and retry.
+By default the limit only logs. Accounts writes a warning for each lookup over the budget, and no call gets `429`. A deployment that turns enforcement on refuses those lookups with `429`. The default budget refills at 120 lookups a minute with a burst of 60, on each accounts instance, and the deployment can change both numbers. The response has no `Retry-After` header. On a `429`, back off and retry.
 
 GraphQL operations also have a complexity limit and a depth limit, 6000 and 10 by default.
 
