@@ -11,11 +11,11 @@ import (
 const anonAuthConfig = `authConfig { auth0Domain }`
 
 var anonPublicShapes = map[string]string{
-	"a public field in a root spread":     `query { ...F } fragment F on Query { ` + anonAuthConfig + ` }`,
-	"a public field in a root fragment":   `{ ... on Query { ` + anonAuthConfig + ` } }`,
-	"a top-level __typename":              `{ __typename ` + anonAuthConfig + ` }`,
-	"a public field in a nested spread":   `query { ...A } fragment A on Query { ...B } fragment B on Query { ` + anonAuthConfig + ` }`,
-	"a public field in a spread with one": `query { ` + anonAuthConfig + ` ...F } fragment F on Query { findByAlias(alias: "nope") { id } }`,
+	"a public field in a root spread":    `query { ...F } fragment F on Query { ` + anonAuthConfig + ` }`,
+	"a public field in a root fragment":  `{ ... on Query { ` + anonAuthConfig + ` } }`,
+	"a top-level __typename":             `{ __typename ` + anonAuthConfig + ` }`,
+	"a public field in a nested spread":  `query { ...A } fragment A on Query { ...B } fragment B on Query { ` + anonAuthConfig + ` }`,
+	"a public field and a public spread": `query { ` + anonAuthConfig + ` ...F } fragment F on Query { findByAlias(alias: "nope") { id } }`,
 }
 
 var anonClosedShapes = map[string]string{
