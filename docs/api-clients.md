@@ -381,7 +381,7 @@ Accounts gives the same `401` for every client refusal, so the response does not
 
 Other GraphQL errors, such as a permission error inside a resolver, come back with HTTP `200` and an `errors` array.
 
-Decide on the HTTP status, not the error text. A server in dev mode, which includes every local build, rewrites GraphQL errors: the message gets a prefix such as `input: `, and `extensions.code` is dropped.
+Decide on the HTTP status and `extensions.code`, not the error text.
 
 ### Rate limits
 

@@ -19,7 +19,6 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/vektah/gqlparser/v2/ast"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -80,8 +79,6 @@ func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.Logi
 		Cache: lru.New[string](30),
 	})
 
-	srv.SetErrorPresenter(gqlErrorPresenter(dev))
-
 	if dev {
 		srv.Use(extension.Introspection{})
 		srv.AroundFields(func(ctx context.Context, next graphql.Resolver) (res interface{}, err error) {
@@ -121,15 +118,5 @@ func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.Logi
 
 		srv.ServeHTTP(c.Response(), c.Request())
 		return nil
-	}
-}
-
-func gqlErrorPresenter(dev bool) graphql.ErrorPresenterFunc {
-	return func(ctx context.Context, e error) *gqlerror.Error {
-		if dev {
-			return gqlerror.ErrorPathf(graphql.GetFieldContext(ctx).Path(), "%s", e.Error())
-		}
-
-		return graphql.DefaultErrorPresenter(ctx, e)
 	}
 }
