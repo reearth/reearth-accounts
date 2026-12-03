@@ -5,7 +5,7 @@ type User implements Node {
   email: String! @visibility(level: SELF)
   host: String @visibility(level: PUBLIC)
   workspace: ID! @visibility(level: PUBLIC)
-  auths: [String!]! @visibility(level: PUBLIC)
+  auths: [String!]! @visibility(level: SELF)
   metadata: UserMetadata! @visibility(level: PUBLIC)
   verification: Verification @visibility(level: PUBLIC)
 }
@@ -63,6 +63,7 @@ input SignupInput {
   lang: Lang
   theme: Theme
   mockAuth: Boolean
+  policies: [PolicyAcceptanceInput!]
 }
 
 input SignupOIDCInput {
@@ -73,6 +74,7 @@ input SignupOIDCInput {
   lang: Lang
   workspaceId: ID
   secret: String
+  policies: [PolicyAcceptanceInput!]
 }
 
 

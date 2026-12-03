@@ -1,11 +1,9 @@
 package interactor
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"errors"
-	htmlTmpl "html/template"
 	"slices"
 	"strings"
 	"time"
@@ -16,13 +14,13 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearth-accounts/server/pkg/pagination"
 	"github.com/reearth/reearth-accounts/server/pkg/permittable"
 	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/i18n"
-	"github.com/reearth/reearthx/mailer"
 	"github.com/reearth/reearthx/rerror"
 )
 
@@ -35,21 +33,18 @@ type User struct {
 	allowedISS            []string
 	mfaRecoveryMaxAuthAge time.Duration
 	now                   func() time.Time
+	policy                *Policy
 	query                 interfaces.UserQuery
 }
-
-var (
-	passwordResetMailContent = mailContent{
-		Message:     "Thank you for using Re:Earth. We've received a request to reset your password. If this was you, please click the link below to confirm and change your password.",
-		Suffix:      "If you did not mean to reset your password, then you can ignore this email.",
-		ActionLabel: "Confirm to reset your password",
-	}
-)
 
 type UserOption func(*User)
 
 func WithAllowedISS(iss ...string) UserOption {
 	return func(u *User) { u.allowedISS = iss }
+}
+
+func WithPolicy(p *Policy) UserOption {
+	return func(u *User) { u.policy = p }
 }
 
 // WithMFARecoveryMaxAuthAge sets how recent the login behind the token must be
@@ -480,7 +475,7 @@ func (i *User) DeleteMe(ctx context.Context, userID user.ID, operator *workspace
 	if operator.User == nil {
 		return interfaces.ErrInvalidOperator
 	}
-	return Run0(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+	err = Run0(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		if userID.IsNil() || userID != *operator.User {
 			return rerror.NewE(i18n.T("invalid user id"))
 		}
@@ -540,6 +535,14 @@ func (i *User) DeleteMe(ctx context.Context, userID user.ID, operator *workspace
 			return err
 		}
 
+		if err := i.repos.PolicyAcceptance.RemoveByUser(ctx, u.ID()); err != nil {
+			return err
+		}
+
+		if err := i.repos.Outbox.RemoveByUser(ctx, u.ID()); err != nil {
+			return err
+		}
+
 		// Delete user
 		if err := i.repos.User.Remove(ctx, u.ID()); err != nil {
 			return err
@@ -547,7 +550,18 @@ func (i *User) DeleteMe(ctx context.Context, userID user.ID, operator *workspace
 
 		return nil
 	})
-
+	if err != nil {
+		return err
+	}
+	dctx, cancel := detached(ctx)
+	defer cancel()
+	if err := retry(dctx, func(ctx context.Context) error { return i.repos.PolicyAcceptance.RemoveByUser(ctx, userID) }); err != nil {
+		applog.Error(ctx, "policy acceptances outlived their deleted user", applog.UserID(userID), applog.Err(err))
+	}
+	if err := retry(dctx, func(ctx context.Context) error { return i.repos.Outbox.RemoveByUser(ctx, userID) }); err != nil {
+		applog.Error(ctx, "outbox records outlived their deleted user", applog.UserID(userID), applog.Err(err))
+	}
+	return nil
 }
 
 // Deactivate soft-deletes a user (sets deleted_at). Same permission model as
@@ -669,8 +683,7 @@ func (i *User) VerifyUser(ctx context.Context, code string) (*user.User, error) 
 	})
 }
 func (i *User) StartPasswordReset(ctx context.Context, email string) error {
-	var contact mailer.Contact
-	var mailText, mailHTML string
+	var envelope mail.Envelope
 
 	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
@@ -690,33 +703,24 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 			return err
 		}
 
-		var TextOut, HTMLOut bytes.Buffer
-		link := i.authSrvUIDomain + "/?pwd-reset-token=" + pr.Token
-		content := mailContent{
-			UserName:    u.Name(),
-			ActionURL:   htmlTmpl.URL(link),
-			Message:     passwordResetMailContent.Message,
-			Suffix:      passwordResetMailContent.Suffix,
-			ActionLabel: passwordResetMailContent.ActionLabel,
-		}
-
-		if err = authTextTMPL.Execute(&TextOut, content); err != nil {
+		msg, err := mail.Render(u.Metadata().Lang(), mail.PasswordResetData{
+			UserName:  u.Name(),
+			ActionURL: i.authSrvUIDomain + "/?pwd-reset-token=" + pr.Token,
+		})
+		if err != nil {
 			return err
 		}
-		if err = authHTMLTMPL.Execute(&HTMLOut, content); err != nil {
-			return err
+		envelope = mail.Envelope{
+			Message: msg,
+			To:      mail.ToUser(u.ID(), u.Email(), u.Name()),
 		}
-
-		contact = mailer.Contact{Email: u.Email(), Name: u.Name()}
-		mailText = TextOut.String()
-		mailHTML = HTMLOut.String()
 
 		return nil
 	}); err != nil {
 		return err
 	}
 
-	return i.gateways.Mailer.SendMail(ctx, []mailer.Contact{contact}, "Password reset", mailText, mailHTML)
+	return i.gateways.Mail.Send(ctx, envelope)
 }
 
 func (i *User) PasswordReset(ctx context.Context, password string, token string) error {

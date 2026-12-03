@@ -112,7 +112,8 @@ func mapError(err error) *ErrorResponse {
 		errors.Is(err, interfaces.ErrOperationDenied),
 		errors.Is(err, interfaces.ErrCannotChangeOwnerRole),
 		errors.Is(err, interfaces.ErrCannotSelfPromote),
-		errors.Is(err, interfaces.ErrOwnerCannotLeaveTheWorkspace):
+		errors.Is(err, interfaces.ErrOwnerCannotLeaveTheWorkspace),
+		errors.Is(err, interfaces.ErrSCIMNotEnabled):
 		return &ErrorResponse{Status: http.StatusForbidden, Message: "forbidden", Description: err.Error(), Err: err}
 	case errors.Is(err, ErrUnauthorized),
 		errors.Is(err, interfaces.ErrInvalidOperator):
