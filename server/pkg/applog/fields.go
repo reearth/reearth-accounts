@@ -3,6 +3,8 @@ package applog
 import (
 	"fmt"
 	"time"
+
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
 )
 
 // Field is a typed log field. Its key always comes from the constructors in
@@ -69,6 +71,10 @@ func Issuer(v string) Field { return field("issuer", v) }
 
 func LimitKey(v string) Field { return field("limit_key", v) }
 func Enforced(v bool) Field   { return field("enforced", v) }
+
+func MailKind(v mail.Kind) Field { return field("mail_kind", v) }
+
+func Pass(v any) Field { return field("pass", v) }
 
 // Outcomes and counters.
 
