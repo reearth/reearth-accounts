@@ -247,7 +247,8 @@ On a laptop, a local issuer gives your service real client tokens, and accounts 
 
 	```sh
 	ACCOUNTS=http://localhost:8090
-	ISSUER=http://mock-oauth2:8091/accounts-local
+	ISSUER=http://mock-oauth2:8091/accounts-local   # with -host localhost: http://localhost:8091/accounts-local
+	KEY_FILE=.dev/service-callers/my-service.key    # relative to server/
 	CLIENT_TOKEN=$(client_token "$ISSUER/token" my-service "$KEY_FILE" reearth-accounts-local)
 	```
 
@@ -300,7 +301,7 @@ The ADR-0002 changes break callers in three places.
 **Service caller registry.** An entry with `integration_id` stops accounts at startup. The new entry has `name` and `act_as` instead. Change a caller in this order:
 
 1. Make the caller send `X-Reearth-Act-As: integration:<integration ID>` on every call. An accounts release from before this change ignores the header.
-2. Change the registry entry to `{"issuer", "client_id", "name", "act_as": ["integration"]}`.
+2. Change the registry entry to `{"issuer": "https://idp.example.com/", "client_id": "abc123", "name": "example-app", "act_as": ["integration"]}`, with your own issuer, client ID, and name.
 
 If you swap the order, the caller's calls become anonymous and get `403` until the header ships.
 
