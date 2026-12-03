@@ -157,7 +157,7 @@ func (r *User) FindBySub(_ context.Context, auth0sub string) (*user.User, error)
 	}
 
 	return rerror.ErrIfNil(r.data.Find(func(key user.ID, value *user.User) bool {
-		return value.ContainAuth(user.AuthFrom(auth0sub))
+		return value.Auths().Has(auth0sub)
 	}), rerror.ErrNotFound)
 }
 
@@ -296,7 +296,7 @@ func (r *User) FindBySubOrCreate(_ context.Context, u *user.User, sub string) (*
 	}
 
 	u2 := r.data.Find(func(key user.ID, value *user.User) bool {
-		return value.ContainAuth(user.AuthFrom(sub))
+		return value.Auths().Has(sub)
 	})
 	if u2 == nil {
 		r.data.Store(u.ID(), u)
