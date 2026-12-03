@@ -25,7 +25,7 @@ Accounts accepts only end-user tokens. Work without a user token therefore goes 
 
 Accounts also has two static keys, `REEARTH_ACCOUNTS_REST_API_KEY` and `REEARTH_ACCOUNTS_SYNC_SSO_API_KEY`. Each one is a long-lived shared secret with no identity, no scope, and no expiry.
 
-The callers run on more than one platform. Most run on Cloud Run, and Re:Earth Serve runs on Cloudflare Workers. A self-hosted deployment can bring its own OIDC provider, and terraform configures the identity provider for each environment. The scheme therefore cannot depend on one cloud's runtime identity.
+The callers run on more than one platform, such as Cloud Run, or Cloudflare Workers for Re:Earth Serve. A self-hosted deployment can bring its own OIDC provider, and terraform configures the identity provider for each environment. The scheme therefore cannot depend on one cloud's runtime identity.
 
 Each product will also ship a CLI, and agents will run most of those CLIs. They need credentials too.
 
@@ -34,7 +34,7 @@ Each product will also ship a CLI, and agents will run most of those CLIs. They 
 ```mermaid
 flowchart LR
   subgraph today[Today]
-    D[dashboard] -- "static token and user-id" --> FI[Flow internal gRPC]
+    D[management service] -- "static token and user-id" --> FI[Flow internal gRPC]
     D -- "static token and user-id" --> VI[Visualizer internal gRPC]
     D -- "static token and user-id" --> CI[CMS internal gRPC]
     PS["Pub/Sub push"] -- "file named by user ID" --> VA[Visualizer API]
@@ -50,7 +50,7 @@ flowchart LR
 
 | Kind of access | Callers | What the caller needs from accounts |
 |---|---|---|
-| A user started the request | Flow, Visualizer, and CMS internal gRPC, which the dashboard calls for a signed-in user | The user, the user's workspaces and roles, and permission decisions for that user |
+| A user started the request | Flow, Visualizer, and CMS internal gRPC, which a management service calls for a signed-in user | The user, the user's workspaces and roles, and permission decisions for that user |
 | A CMS integration | The CMS integration API, which builds its operator from the integration's memberships. When an integration is deleted, CMS removes it from every workspace. | The integration's workspaces and roles, and a way to remove the integration's memberships |
 | A user who is not present | The Visualizer project import, which a Pub/Sub push starts for an uploaded file | The user that the upload names |
 | Anonymous | Public project and workspace pages | A public workspace by alias, which accounts already serves without a token |
@@ -155,8 +155,8 @@ To rotate a key, follow these steps:
 
 When a user started the request, the user's own access token goes with the call to accounts:
 
-- A product's web app and its CLI call that product's API directly with the user's token. Neither one goes through the dashboard.
-- The dashboard calls the Flow, Visualizer, and CMS internal gRPC APIs only for its own pages. It sends the signed-in user's token in the gRPC metadata. The static service token then guards only the hop from the dashboard to the service. Each service stops reading `user-id` once it reads the token, and the dashboard stops sending `user-id` once all three do.
+- A product's web app and its CLI call that product's API directly with the user's token. Neither one goes through a management service.
+- A management service that calls the Flow, Visualizer, or CMS internal gRPC API for a signed-in user sends that user's token in the gRPC metadata. The static service token then guards only the hop from the management service to the product. Each product stops reading `user-id` once it reads the token, and the management service stops sending `user-id` once all three do.
 - The service forwards the token to accounts on the normal user path.
 
 Case A uses no client token, and accounts needs no change for it. A service that needs only case A gets no identity provider client.
@@ -168,8 +168,8 @@ An MCP server in front of a product API must not forward the user's token at all
 ```mermaid
 sequenceDiagram
   participant C as Product web app or CLI
-  participant DW as Dashboard web app
-  participant D as Dashboard API
+  participant DW as Management front end
+  participant D as Management service
   participant S as Flow, Visualizer, or CMS
   participant AC as Accounts API
   C->>S: Bearer user access token
@@ -229,16 +229,16 @@ On every call with a client token, accounts logs the client ID, the registered n
 ```mermaid
 flowchart LR
   H[Person at a terminal] -- "device flow (RFC 8628)" --> T1["User access token<br/>and rotating refresh token"]
-  AG[Agent or CI job] -- "a workspace owner creates it<br/>in the accounts web app" --> T2["Restricted key<br/>with workspaces, role, expiry, and agent tag"]
+  AG[Agent or CI job] -- "a workspace owner creates it<br/>through the accounts API" --> T2["Restricted key<br/>with workspaces, role, expiry, and agent tag"]
   T1 --> CLI[Product CLI]
   T2 --> CLI
-  CLI -- "direct, not through the dashboard" --> API[Product API]
+  CLI -- "direct, not through a management service" --> API[Product API]
   API -- "forwards the user token (decision 4)" --> AC[Accounts API]
   API -- "forwards the restricted key" --> AC
 ```
 
 1. A person signs in to a product CLI with the device authorization flow. The CLI stores the access token and a rotating refresh token. Its calls follow decision 4.
-2. An agent or a CI job uses a restricted key that accounts issues and a workspace owner creates. The key names its workspaces and its role. It expires after 90 days by default, carries an agent tag, and appears in a list where the owner can revoke it. An accounts integration backs each key, so the key can do no more than that integration's role in those workspaces. The product forwards the key, and accounts resolves it to the integration's operator, as in decision 5.
+2. An agent or a CI job uses a restricted key that accounts issues and a workspace owner creates. The key names its workspaces and its role. It expires after 90 days by default, carries an agent tag, and appears in a list where the owner can revoke it. Accounts offers create, list, and revoke for these keys through its API, and the workspace owner's user token authorizes each call. Any client that holds that token can make these calls. An accounts integration backs each key, so the key can do no more than that integration's role in those workspaces. The product forwards the key, and accounts resolves it to the integration's operator, as in decision 5.
 3. No agent gets a client's credentials or a copy of a user token.
 4. A product's MCP server follows the MCP authorization specification: it publishes protected resource metadata (RFC 9728), accepts only tokens issued for its own audience (RFC 8707), and calls accounts through the On-Behalf-Of exchange (decision 4).
 
@@ -284,7 +284,7 @@ Local development does not decide open question 1. If services keep client crede
 
 ### A user who copies their own token gets no extra rights
 
-A signed-in user can call the accounts API directly with their own token. The accounts web app makes the same calls. The token must give that user nothing beyond their own rights.
+A signed-in user can call the accounts API directly with their own token. Any client that sends the same user token gets the same answer, whether it is a product API or a management service under decision 4, or the user. The token must give that user nothing beyond their own rights.
 
 | Risk | Control |
 |---|---|
