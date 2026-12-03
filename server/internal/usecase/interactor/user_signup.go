@@ -186,8 +186,7 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 			return nil, err
 		}
 
-		// Find or create required roles (auto-create when MockAuth is enabled)
-		// Note: SignupOIDC doesn't have MockAuth param, so roles must exist in DB
+		// Roles must already exist: unlike Signup, this path has no MockAuth to create them.
 		roleSelf, err := i.repos.Role.FindByName(ctx, interfaces.RoleSelf)
 		if err != nil {
 			return nil, err
