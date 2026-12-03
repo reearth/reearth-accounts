@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"slices"
 
 	mongorepo "github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/migration"
@@ -11,14 +10,14 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 )
 
-// EnsureMongoRoles creates any missing built-in role. Postgres seeds them in its
-// schema migrations; Mongo only did so in the separate migration job.
+// EnsureMongoRoles creates any missing built-in role. Postgres seeds them in its schema migrations; on Mongo only the RUN_MIGRATION job does.
 func EnsureMongoRoles(ctx context.Context, db *mongox.Client) error {
-	names, err := db.Database().Collection("role").Distinct(ctx, "name", bson.D{})
+	present, err := db.Database().Collection("role").Distinct(ctx, "name",
+		bson.M{"name": bson.M{"$in": migration.BuiltinRoleNames}})
 	if err != nil {
 		return err
 	}
-	if allBuiltinRolesPresent(names) {
+	if len(present) == len(migration.BuiltinRoleNames) {
 		return nil
 	}
 
@@ -26,23 +25,15 @@ func EnsureMongoRoles(ctx context.Context, db *mongox.Client) error {
 	if err != nil {
 		return err
 	}
-	if err := lock.Lock(ctx, mongorepo.ConfigLockName); err != nil {
+	config := mongorepo.NewConfig(db.Database().Collection("config"), lock)
+	if _, err := config.LockAndLoad(ctx); err != nil {
 		return err
 	}
 	defer func() {
-		if uerr := lock.Unlock(ctx, mongorepo.ConfigLockName); uerr != nil {
+		if uerr := config.Unlock(ctx); uerr != nil {
 			applog.Warn(ctx, "failed to release the built-in roles lock", applog.Err(uerr))
 		}
 	}()
 
 	return migration.AddRoles(ctx, db)
-}
-
-func allBuiltinRolesPresent(names []any) bool {
-	for _, want := range migration.BuiltinRoleNames {
-		if !slices.Contains(names, any(want)) {
-			return false
-		}
-	}
-	return true
 }

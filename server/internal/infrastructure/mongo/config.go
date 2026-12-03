@@ -13,7 +13,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-const ConfigLockName = "config"
+const configLockName = "config"
 
 type Config struct {
 	client *mongo.Collection
@@ -25,7 +25,7 @@ func NewConfig(client *mongo.Collection, lock repo.Lock) *Config {
 }
 
 func (r *Config) LockAndLoad(ctx context.Context) (cfg *config.Config, err error) {
-	if err := r.lock.Lock(ctx, ConfigLockName); err != nil {
+	if err := r.lock.Lock(ctx, configLockName); err != nil {
 		return nil, err
 	}
 
@@ -35,7 +35,7 @@ func (r *Config) LockAndLoad(ctx context.Context) (cfg *config.Config, err error
 			// Release the lock on load failure so a transient read error (e.g. a
 			// primary stepdown) doesn't leave it held for its full TTL with no
 			// caller left to release it.
-			_ = r.lock.Unlock(ctx, ConfigLockName)
+			_ = r.lock.Unlock(ctx, configLockName)
 			return nil, rerror.ErrInternalByWithContext(ctx, err)
 		}
 	}
@@ -86,7 +86,7 @@ func (r *Config) SaveAndUnlock(ctx context.Context, cfg *config.Config) error {
 }
 
 func (r *Config) Unlock(ctx context.Context) error {
-	if err := r.lock.Unlock(ctx, ConfigLockName); err != nil && !errors.Is(err, repo.ErrNotLocked) {
+	if err := r.lock.Unlock(ctx, configLockName); err != nil && !errors.Is(err, repo.ErrNotLocked) {
 		return err
 	}
 

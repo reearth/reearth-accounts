@@ -39,29 +39,40 @@ func TestEnsureMongoRoles_ConcurrentStartsOnEmptyDatabase(t *testing.T) {
 	assert.Equal(t, builtinRoles, roleNames(ctx, t, db.Collection("role")))
 }
 
-func TestEnsureMongoRoles_AllPresentWritesNothing(t *testing.T) {
+func TestEnsureMongoRoles_AllPresentReturnsWithoutWaitingForMigrationLock(t *testing.T) {
 	ctx := context.Background()
 	db := mongorepo.Connect(t)(t)
 	c := mongox.NewClientWithDatabase(db)
-	require.NoError(t, EnsureMongoRoles(ctx, c))
-	require.NoError(t, db.Collection("locks").Drop(ctx))
+	require.NoError(t, migration.AddRoles(ctx, c))
+	_, err := db.Collection("role").InsertOne(ctx, bson.M{"id": "duplicate-owner", "name": "owner"})
+	require.NoError(t, err)
+
+	lock, err := mongorepo.NewLock(db.Collection("locks"))
+	require.NoError(t, err)
+	migrationConfig := mongorepo.NewConfig(db.Collection("config"), lock)
+	_, err = migrationConfig.LockAndLoad(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = migrationConfig.Unlock(ctx) })
 
 	var before []bson.M
 	cur, err := db.Collection("role").Find(ctx, bson.D{})
 	require.NoError(t, err)
 	require.NoError(t, cur.All(ctx, &before))
 
-	require.NoError(t, EnsureMongoRoles(ctx, c))
+	done := make(chan error, 1)
+	go func() { done <- EnsureMongoRoles(ctx, c) }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("EnsureMongoRoles waited for the migration lock although every role exists")
+	}
 
 	var after []bson.M
 	cur, err = db.Collection("role").Find(ctx, bson.D{})
 	require.NoError(t, err)
 	require.NoError(t, cur.All(ctx, &after))
 	assert.Equal(t, before, after)
-
-	collections, err := db.ListCollectionNames(ctx, bson.D{{Key: "name", Value: "locks"}})
-	require.NoError(t, err)
-	assert.Empty(t, collections, "no lock is taken when every role exists")
 }
 
 func roleNames(ctx context.Context, t *testing.T, col *mongo.Collection) []string {
