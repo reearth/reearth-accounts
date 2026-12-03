@@ -28,6 +28,7 @@ import (
 	"github.com/reearth/reearthx/util"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUser_Signup(t *testing.T) {
@@ -1490,4 +1491,98 @@ func TestUser_SyncSSOUser(t *testing.T) {
 		assert.NotNil(t, u)
 		assert.True(t, auth0Mock.resendVerificationEmailCalled, "ResendVerificationEmail must be retried on the next login")
 	})
+}
+
+func TestSignupPaths_MissingRolesLeaveNothingBehind(t *testing.T) {
+	const email = "missing-roles@example.com"
+
+	tests := []struct {
+		name   string
+		seed   func(ctx context.Context, t *testing.T, r *repo.Container) workspace.ID
+		signup func(ctx context.Context, r *repo.Container, wsID workspace.ID) error
+	}{
+		{
+			name: "Signup",
+			signup: func(ctx context.Context, r *repo.Container, _ workspace.ID) error {
+				_, err := NewUser(r, nil, nil, "", "").Signup(ctx, interfaces.SignupParam{
+					Email:    email,
+					Name:     "missing roles",
+					Password: "PAss00!!",
+				})
+				return err
+			},
+		},
+		{
+			name: "SignupOIDC",
+			signup: func(ctx context.Context, r *repo.Container, _ workspace.ID) error {
+				_, err := NewUser(r, nil, nil, "", "").SignupOIDC(ctx, interfaces.SignupOIDCParam{
+					Sub:   "oidc|missing-roles",
+					Email: email,
+					Name:  "missing roles",
+				})
+				return err
+			},
+		},
+		{
+			name: "SyncSSOUser",
+			signup: func(ctx context.Context, r *repo.Container, _ workspace.ID) error {
+				_, err := NewUser(r, nil, nil, "", "").SyncSSOUser(ctx, interfaces.SyncSSOUserParam{
+					Sub:   "samlp|missing-roles",
+					Email: email,
+					Name:  "missing roles",
+				})
+				return err
+			},
+		},
+		{
+			name: "ProvisionScimUser",
+			seed: func(ctx context.Context, t *testing.T, r *repo.Container) workspace.ID {
+				ownerID := user.NewID()
+				owner := user.New().ID(ownerID).Name("owner").Email("owner@example.com").Workspace(user.NewWorkspaceID()).MustBuild()
+				require.NoError(t, r.User.Save(ctx, owner))
+				ws := newScimEnabledWorkspace(ownerID)
+				require.NoError(t, r.Workspace.Save(ctx, ws))
+				return ws.ID()
+			},
+			signup: func(ctx context.Context, r *repo.Container, wsID workspace.ID) error {
+				_, err := NewScim(r, nil).ProvisionScimUser(ctx, interfaces.ProvisionScimUserParam{
+					Email:       email,
+					ExternalID:  "ext-missing-roles",
+					Name:        "missing roles",
+					Role:        role.RoleWriter,
+					WorkspaceID: wsID,
+				})
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			r := accountmemory.New()
+			var wsID workspace.ID
+			if tt.seed != nil {
+				wsID = tt.seed(ctx, t, r)
+			}
+			workspacesBefore := countWorkspaces(ctx, t, r)
+
+			err := tt.signup(ctx, r, wsID)
+			require.ErrorIs(t, err, rerror.ErrNotFound, "signup must fail while the built-in roles are missing")
+
+			_, err = r.User.FindByEmail(ctx, email)
+			assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave the user behind")
+			assert.Equal(t, workspacesBefore, countWorkspaces(ctx, t, r), "a failed signup must not leave a workspace behind")
+
+			err = tt.signup(ctx, r, wsID)
+			assert.ErrorIs(t, err, rerror.ErrNotFound, "a retry must fail for the same reason, not as a duplicate")
+		})
+	}
+}
+
+func countWorkspaces(ctx context.Context, t *testing.T, r *repo.Container) int {
+	t.Helper()
+	ws, _, err := r.Workspace.FindAll(ctx, nil, nil, workspace.StatusAll, nil, false)
+	require.NoError(t, err)
+	return len(ws)
 }

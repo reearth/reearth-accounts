@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	httpexpect "github.com/gavv/httpexpect/v2"
 	"github.com/reearth/reearth-accounts/server/internal/app"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
@@ -23,6 +24,7 @@ import (
 	"github.com/reearth/reearthx/rerror"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // seedRoles creates the required roles for RBAC
@@ -863,6 +865,46 @@ func TestSignupOIDC(t *testing.T) {
 	o.Value("id").String().NotEmpty()
 	o.Value("name").String().IsEqual("new user")
 	o.Value("email").String().IsEqual(email)
+}
+
+func TestSignupOIDC_EmptyDatabase(t *testing.T) {
+	ctx := context.Background()
+	e, r := StartServer(t, &app.Config{}, true, nil)
+	email := "empty-db-signup-oidc@example.com"
+	wsID := id.NewWorkspaceID()
+	jsonData, err := json.Marshal(GraphQLRequest{
+		Query: `mutation($input: SignupOIDCInput!) {
+			signupOIDC(input: $input) {
+				user { id email }
+			}
+		}`,
+		Variables: map[string]interface{}{
+			"input": map[string]interface{}{
+				"email":       email,
+				"name":        "empty db user",
+				"sub":         "oidc|empty-db",
+				"workspaceId": wsID.String(),
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	signupError := func() *httpexpect.String {
+		return e.POST("/api/graphql").
+			WithHeader("authorization", "Bearer test").
+			WithHeader("Content-Type", "application/json").
+			WithBytes(jsonData).Expect().Status(http.StatusOK).JSON().Object().
+			Value("errors").Array().Value(0).Object().Value("message").String()
+	}
+
+	signupError().IsEqual("not found")
+
+	_, err = r.User.FindByEmail(ctx, email)
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave the user behind")
+	_, err = r.Workspace.FindByID(ctx, wsID)
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave a workspace behind")
+
+	signupError().IsEqual("not found")
 }
 
 func TestUpdateUserOfWorkspace_MaintainerCanSelfDemoteToWriter(t *testing.T) {
