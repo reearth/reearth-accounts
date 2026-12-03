@@ -12,6 +12,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/app"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
+	mongorepo "github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
@@ -21,6 +22,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/idx"
+	"github.com/reearth/reearthx/mongox"
 	"github.com/reearth/reearthx/rerror"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
@@ -905,6 +907,51 @@ func TestSignupOIDC_EmptyDatabase(t *testing.T) {
 	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave a workspace behind")
 
 	signupError().IsEqual("not found")
+}
+
+func TestSignupOIDC_EmptyDatabaseAfterEnsureRoles(t *testing.T) {
+	ctx := context.Background()
+	db := mongorepo.Connect(t)(t)
+	require.NoError(t, app.EnsureMongoRoles(ctx, mongox.NewClientWithDatabase(db)))
+	r, err := mongorepo.New(ctx, db, false, false, nil)
+	require.NoError(t, err)
+	e := StartServerWithRepos(t, &app.Config{}, r)
+
+	email := "ensured-roles-signup-oidc@example.com"
+	jsonData, err := json.Marshal(GraphQLRequest{
+		Query: `mutation($input: SignupOIDCInput!) {
+			signupOIDC(input: $input) {
+				user { id email }
+			}
+		}`,
+		Variables: map[string]interface{}{
+			"input": map[string]interface{}{
+				"email": email,
+				"name":  "ensured roles user",
+				"sub":   "oidc|ensured-roles",
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	signup := func() *httpexpect.Object {
+		return e.POST("/api/graphql").
+			WithHeader("authorization", "Bearer test").
+			WithHeader("Content-Type", "application/json").
+			WithBytes(jsonData).Expect().Status(http.StatusOK).JSON().Object()
+	}
+
+	first := signup()
+	first.NotContainsKey("errors")
+	first.Value("data").Object().Value("signupOIDC").Object().Value("user").Object().Value("email").String().IsEqual(email)
+
+	u, err := r.User.FindByEmail(ctx, email)
+	require.NoError(t, err)
+	p, err := r.Permittable.FindByUserID(ctx, u.ID())
+	require.NoError(t, err)
+	assert.Len(t, p.WorkspaceRoles(), 1, "the new user owns its personal workspace")
+
+	signup().Value("errors").Array().Value(0).Object().Value("message").String().IsEqual("duplicated user")
 }
 
 func TestUpdateUserOfWorkspace_MaintainerCanSelfDemoteToWriter(t *testing.T) {
