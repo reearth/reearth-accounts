@@ -5,8 +5,10 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	mongorepo "github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo"
+	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/migration"
 	"github.com/reearth/reearthx/mongox"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -76,4 +78,33 @@ func roleNames(ctx context.Context, t *testing.T, col *mongo.Collection) []strin
 	}
 	slices.Sort(names)
 	return names
+}
+
+func TestEnsureMongoRoles_WaitsForMigrationLock(t *testing.T) {
+	ctx := context.Background()
+	db := mongorepo.Connect(t)(t)
+	c := mongox.NewClientWithDatabase(db)
+
+	lock, err := mongorepo.NewLock(db.Collection("locks"))
+	require.NoError(t, err)
+	migrationConfig := mongorepo.NewConfig(db.Collection("config"), lock)
+	_, err = migrationConfig.LockAndLoad(ctx)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() { done <- EnsureMongoRoles(ctx, c) }()
+
+	time.Sleep(time.Second)
+	assert.Empty(t, roleNames(ctx, t, db.Collection("role")), "no role is written while the migration holds its lock")
+
+	require.NoError(t, migration.AddRoles(ctx, c))
+	require.NoError(t, migrationConfig.Unlock(ctx))
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(time.Minute):
+		t.Fatal("EnsureMongoRoles did not return after the migration released its lock")
+	}
+	assert.Equal(t, builtinRoles, roleNames(ctx, t, db.Collection("role")))
 }

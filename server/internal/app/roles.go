@@ -11,8 +11,6 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 )
 
-const builtinRolesLockName = "builtin-roles"
-
 // EnsureMongoRoles creates any missing built-in role. Postgres seeds them in its
 // schema migrations; Mongo only did so in the separate migration job.
 func EnsureMongoRoles(ctx context.Context, db *mongox.Client) error {
@@ -28,11 +26,11 @@ func EnsureMongoRoles(ctx context.Context, db *mongox.Client) error {
 	if err != nil {
 		return err
 	}
-	if err := lock.Lock(ctx, builtinRolesLockName); err != nil {
+	if err := lock.Lock(ctx, mongorepo.ConfigLockName); err != nil {
 		return err
 	}
 	defer func() {
-		if uerr := lock.Unlock(ctx, builtinRolesLockName); uerr != nil {
+		if uerr := lock.Unlock(ctx, mongorepo.ConfigLockName); uerr != nil {
 			applog.Warn(ctx, "failed to release the built-in roles lock", applog.Err(uerr))
 		}
 	}()
