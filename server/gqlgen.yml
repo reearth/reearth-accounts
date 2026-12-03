@@ -8,6 +8,7 @@ schema:
   - ./schemas/policy.graphql
   - ./schemas/user.graphql
   - ./schemas/workspace.graphql
+  - ./schemas/integration.graphql
 exec:
   filename: internal/adapter/gql/generated.go
 model:
