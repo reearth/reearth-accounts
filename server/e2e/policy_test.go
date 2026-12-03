@@ -297,12 +297,12 @@ func TestPolicyAcceptance_ServiceCallerRefused(t *testing.T) {
 	deliverPolicies(t, e, upcomingTosPayload(time.Now().Truncate(time.Second)))
 	auth := actingFor(idp.clientToken(t, "svc-flow"), "integration:"+svcIntegration.String())
 
-	serviceGQL(e, auth, acceptMutation, acceptInput("tos", tosCurrent)).Value("errors").Array().NotEmpty()
+	refusedGQL(t, e, auth, acceptMutation, acceptInput("tos", tosCurrent))
 	e.POST("/api/users/me/policies/accept").WithHeaders(auth).
 		WithJSON(map[string]any{"policies": acceptInput("tos", tosCurrent)["input"]}).
-		Expect().Status(http.StatusUnauthorized)
+		Expect().Status(http.StatusForbidden)
 	e.GET("/api/users/me/policies").WithHeaders(auth).
-		Expect().Status(http.StatusUnauthorized)
+		Expect().Status(http.StatusForbidden)
 
 	as, err := r.PolicyAcceptance.FindByUser(context.Background(), svcOwnerUID)
 	require.NoError(t, err)
