@@ -13,10 +13,9 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-// TestGraphQLErrors_DevMatchesRelease pins the error body a caller gets, and
-// requires a dev server to give the same body as a release build.
 func TestGraphQLErrors_DevMatchesRelease(t *testing.T) {
 	client := &adapter.ClientCall{Issuer: "https://idp.example/", Client: &workspace.Client{ID: "svc", Name: "svc"}}
 
@@ -68,7 +67,7 @@ func TestGraphQLErrors_DevMatchesRelease(t *testing.T) {
 					req = req.WithContext(client.Attach(req.Context()))
 				}
 				rec := httptest.NewRecorder()
-				_ = h(echo.New().NewContext(req, rec))
+				require.NoError(t, h(echo.New().NewContext(req, rec)))
 
 				assert.Equal(t, tc.status, rec.Code)
 				assert.Equal(t, tc.body, rec.Body.String())

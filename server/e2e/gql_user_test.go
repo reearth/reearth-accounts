@@ -874,34 +874,20 @@ func TestSignupOIDC_EmptyDatabase(t *testing.T) {
 	e, r := StartServer(t, &app.Config{}, true, nil)
 	email := "empty-db-signup-oidc@example.com"
 	wsID := id.NewWorkspaceID()
-	jsonData, err := json.Marshal(GraphQLRequest{
-		Query: `mutation($input: SignupOIDCInput!) {
-			signupOIDC(input: $input) {
-				user { id email }
-			}
-		}`,
-		Variables: map[string]interface{}{
-			"input": map[string]interface{}{
-				"email":       email,
-				"name":        "empty db user",
-				"sub":         "oidc|empty-db",
-				"workspaceId": wsID.String(),
-			},
-		},
-	})
-	require.NoError(t, err)
+	input := map[string]any{
+		"email":       email,
+		"name":        "empty db user",
+		"sub":         "oidc|empty-db",
+		"workspaceId": wsID.String(),
+	}
 
 	signupError := func() *httpexpect.String {
-		return e.POST("/api/graphql").
-			WithHeader("authorization", "Bearer test").
-			WithHeader("Content-Type", "application/json").
-			WithBytes(jsonData).Expect().Status(http.StatusOK).JSON().Object().
-			Value("errors").Array().Value(0).Object().Value("message").String()
+		return signupOIDC(e, input).Value("errors").Array().Value(0).Object().Value("message").String()
 	}
 
 	signupError().IsEqual("not found")
 
-	_, err = r.User.FindByEmail(ctx, email)
+	_, err := r.User.FindByEmail(ctx, email)
 	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave the user behind")
 	_, err = r.Workspace.FindByID(ctx, wsID)
 	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave a workspace behind")
@@ -918,30 +904,13 @@ func TestSignupOIDC_EmptyDatabaseAfterEnsureRoles(t *testing.T) {
 	e := StartServerWithRepos(t, &app.Config{}, r)
 
 	email := "ensured-roles-signup-oidc@example.com"
-	jsonData, err := json.Marshal(GraphQLRequest{
-		Query: `mutation($input: SignupOIDCInput!) {
-			signupOIDC(input: $input) {
-				user { id email }
-			}
-		}`,
-		Variables: map[string]interface{}{
-			"input": map[string]interface{}{
-				"email": email,
-				"name":  "ensured roles user",
-				"sub":   "oidc|ensured-roles",
-			},
-		},
-	})
-	require.NoError(t, err)
-
-	signup := func() *httpexpect.Object {
-		return e.POST("/api/graphql").
-			WithHeader("authorization", "Bearer test").
-			WithHeader("Content-Type", "application/json").
-			WithBytes(jsonData).Expect().Status(http.StatusOK).JSON().Object()
+	input := map[string]any{
+		"email": email,
+		"name":  "ensured roles user",
+		"sub":   "oidc|ensured-roles",
 	}
 
-	first := signup()
+	first := signupOIDC(e, input)
 	first.NotContainsKey("errors")
 	first.Value("data").Object().Value("signupOIDC").Object().Value("user").Object().Value("email").String().IsEqual(email)
 
@@ -951,7 +920,17 @@ func TestSignupOIDC_EmptyDatabaseAfterEnsureRoles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, p.WorkspaceRoles(), 1, "the new user owns its personal workspace")
 
-	signup().Value("errors").Array().Value(0).Object().Value("message").String().IsEqual("duplicated user")
+	signupOIDC(e, input).Value("errors").Array().Value(0).Object().Value("message").String().IsEqual("duplicated user")
+}
+
+func signupOIDC(e *httpexpect.Expect, input map[string]any) *httpexpect.Object {
+	return e.POST("/api/graphql").
+		WithHeader("authorization", "Bearer test").
+		WithJSON(GraphQLRequest{
+			Query:     `mutation($input: SignupOIDCInput!) { signupOIDC(input: $input) { user { id email } } }`,
+			Variables: map[string]any{"input": input},
+		}).
+		Expect().Status(http.StatusOK).JSON().Object()
 }
 
 func TestUpdateUserOfWorkspace_MaintainerCanSelfDemoteToWriter(t *testing.T) {
