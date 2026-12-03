@@ -46,6 +46,8 @@ The service exposes GraphQL APIs for:
 
 Schema files are located in the `schemas/` directory.
 
+To call the API from a service, a background job, an integration, or a CLI, see [Calling the accounts API](docs/api-clients.md). It covers which token to send, how a client is registered, and what each caller can reach.
+
 ## Getting Started
 
 ### Prerequisites

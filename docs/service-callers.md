@@ -1,5 +1,7 @@
 # Token issuer configuration
 
+This page is for operators of an accounts deployment. If you write code that calls accounts, start with [Calling the accounts API](api-clients.md).
+
 ## Startup check on trusted URLs
 
 The server refuses to start when a URL that it trusts for tokens is not an `https` URL on a DNS name. The check implements ADR-0002 decision 11, items 6 and 7, and runs every time the server reads its configuration, in every build.
