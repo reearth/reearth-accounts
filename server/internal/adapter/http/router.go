@@ -41,7 +41,8 @@ type RouterConfig struct {
 	LoginTime adapter.LoginTimeSource
 	// Debug enables serving /swagger without credentials (debug/dev only); in
 	// production Swagger is served only when basic-auth credentials are configured.
-	Debug bool
+	Debug       bool
+	Maintenance *handlers.MaintenanceHandler
 }
 
 // RegisterRESTRouter mounts all /api/* REST routes additively. It MUST be called after
@@ -58,7 +59,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 		prev(err, c)
 	}
 
-	base := []echo.MiddlewareFunc{}
+	base := []echo.MiddlewareFunc{AttachClient}
 	if cfg.JWTMiddleware != nil {
 		// Wrap so requests bearing the M2M API key skip JWT validation and reach
 		// APIKeyOrAuth (the API key is not a JWT, so the validator would otherwise
@@ -104,6 +105,9 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/me/mfa", uh.EnableMFA, userOnly)
 	api.DELETE("/users/me/mfa", uh.DisableMFA, userOnly)
 	api.POST("/users/me/mfa/recovery-code", uh.RegenerateMFARecoveryCode, userOnly)
+	polh := handlers.NewPolicyHandler()
+	api.GET("/users/me/policies", polh.GetMyPolicies, userOnly)
+	api.POST("/users/me/policies/accept", polh.AcceptMyPolicies, userOnly)
 	api.GET("/users/search", uh.Search, userOnly, lookup)
 	api.GET("/users/by-alias", uh.FindByAlias, userOnly, lookup)
 	api.GET("/users/by-name-or-email", uh.FindByNameOrEmail, userOnly, lookup)
@@ -173,6 +177,15 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	// OptionalAuth resolves a JWT/mock user (attaching it for APIKeyOrAuth and the
 	// handler's RequireUser); APIKeyOrAuth then admits either that user or a valid M2M key.
 	api.POST("/permissions/check", ph.Check, optional, apikeyOrAuth)
+
+	// No user or service auth: the HMAC signature is the only check.
+	api.POST("/policies/webhook", polh.Webhook)
+
+	maintenanceRun := echo.NotFoundHandler
+	if cfg.Maintenance != nil {
+		maintenanceRun = cfg.Maintenance.Run
+	}
+	api.POST("/maintenance/run", maintenanceRun)
 
 	// --- Swagger ---
 	// Basic-auth protected when credentials are configured (served in any environment);

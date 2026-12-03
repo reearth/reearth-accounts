@@ -1,42 +1,30 @@
 package interactor
 
 import (
-	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	htmlTmpl "html/template"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
-	textTmpl "text/template"
 	"time"
 
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearth-accounts/server/pkg/permittable"
 	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/i18n"
-	"github.com/reearth/reearthx/mailer"
 	"github.com/reearth/reearthx/rerror"
 	"github.com/samber/lo"
 )
-
-type mailContent struct {
-	UserName    string
-	Message     string
-	Suffix      string
-	ActionLabel string
-	ActionURL   htmlTmpl.URL
-}
 
 type OpenIDConfiguration struct {
 	UserinfoEndpoint string `json:"userinfo_endpoint"`
@@ -50,36 +38,18 @@ type UserInfo struct {
 	Error    string `json:"error"`
 }
 
-var (
-	//go:embed emails/auth_html.tmpl
-	autHTMLTMPLStr string
-	//go:embed emails/auth_text.tmpl
-	authTextTMPLStr string
+var oidcHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
-	authTextTMPL *textTmpl.Template
-	authHTMLTMPL *htmlTmpl.Template
-
-	oidcHTTPClient = &http.Client{Timeout: 10 * time.Second}
-)
-
-func init() {
-	var err error
-	authTextTMPL, err = textTmpl.New("passwordReset").Parse(authTextTMPLStr)
-	if err != nil {
-		applog.Panic(context.Background(), "password reset email template parse error", applog.Err(err))
+func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.User, error) {
+	if err := i.verifySignupSecret(param.Secret); err != nil {
+		return nil, err
 	}
-	authHTMLTMPL, err = htmlTmpl.New("passwordReset").Parse(autHTMLTMPLStr)
+	plan, err := i.policy.planSignup(ctx, param.Policies)
 	if err != nil {
-		applog.Panic(context.Background(), "password reset email template parse error", applog.Err(err))
-	}
-}
-
-func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (u *user.User, err error) {
-	if err = i.verifySignupSecret(param.Secret); err != nil {
 		return nil, err
 	}
 
-	return Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
+	u, err := Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
 		applog.Debug(ctx, "[Signup] Inside transaction")
 		// Check for duplicate email
 		eu, err := i.repos.User.FindByEmail(ctx, param.Email)
@@ -90,6 +60,9 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (u *use
 		if eu != nil {
 			applog.Warn(ctx, "[Signup] User already exists with email")
 			return nil, interfaces.ErrUserAlreadyExists
+		}
+		if err := i.ensureUserIDFree(ctx, param.UserID); err != nil {
+			return nil, err
 		}
 
 		u, ws, err := workspace.Init(workspace.InitParams{
@@ -149,16 +122,26 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (u *use
 
 		return u, nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	i.policy.tryAcceptAtSignup(ctx, u.ID(), plan, param.Client)
+	return u, nil
 }
 
 func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam) (*user.User, error) {
 	if err := i.verifySignupSecret(param.Secret); err != nil {
 		return nil, err
 	}
+	plan, err := i.policy.planSignup(ctx, param.Policies)
+	if err != nil {
+		return nil, err
+	}
 
 	sub := param.Sub
 	name := param.Name
 	email := param.Email
+	fromIssuer := false
 	if sub == "" || email == "" {
 		ui, err := i.getUserInfoFromISS(ctx, param.Issuer, param.AccessToken)
 		if err != nil {
@@ -166,9 +149,10 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 		}
 		sub = ui.Sub
 		email = ui.Email
+		fromIssuer = true
 	}
 
-	return Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
+	u, err := Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
 		eu, err := i.repos.User.FindByEmail(ctx, email)
 		if err != nil && !errors.Is(err, rerror.ErrNotFound) {
 			return nil, err
@@ -183,6 +167,9 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 		}
 		if eu != nil {
 			return nil, user.ErrDuplicatedUser
+		}
+		if err := i.ensureUserIDFree(ctx, param.User.UserID); err != nil {
+			return nil, err
 		}
 
 		// Initialize user and ws
@@ -227,6 +214,13 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 
 		return u, nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	if fromIssuer {
+		i.policy.tryAcceptAtSignup(ctx, u.ID(), plan, param.Client)
+	}
+	return u, nil
 }
 
 func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserParam) (*user.User, error) {
@@ -331,7 +325,7 @@ func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserPara
 		return u, nil
 	}
 
-	if err = authenticator.ResendVerificationEmail(ctx, param.Sub); err != nil {
+	if err = authenticator.ResendVerificationEmail(ctx, gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: param.Sub, UserID: u.ID()}); err != nil {
 		applog.Warn(ctx, "SyncSSOUser: verification email failed, will retry on next login", applog.Err(err))
 		return u, nil
 	}
@@ -387,38 +381,17 @@ func (i *User) FindOrCreate(ctx context.Context, param interfaces.UserFindOrCrea
 }
 
 func (i *User) sendVerificationMail(ctx context.Context, u *user.User, vr *user.Verification) error {
-	var text, html bytes.Buffer
-	link := i.authSrvUIDomain + "/?user-verification-token=" + vr.Code()
-	signupMailContent := mailContent{
-		Message:     "Thank you for signing up to Re:Earth. Please verify your email address by clicking the button below.",
-		Suffix:      "You can use this email address to log in to Re:Earth account anytime.",
-		ActionLabel: "Activate your account and log in",
-		UserName:    u.Email(),
-		ActionURL:   htmlTmpl.URL(link),
-	}
-	if err := authTextTMPL.Execute(&text, signupMailContent); err != nil {
+	msg, err := mail.Render(u.Metadata().Lang(), mail.VerificationData{
+		UserName:  u.Email(),
+		ActionURL: i.authSrvUIDomain + "/?user-verification-token=" + vr.Code(),
+	})
+	if err != nil {
 		return err
 	}
-	if err := authHTMLTMPL.Execute(&html, signupMailContent); err != nil {
-		return err
-	}
-
-	if err := i.gateways.Mailer.SendMail(
-		ctx,
-		[]mailer.Contact{
-			{
-				Email: u.Email(),
-				Name:  u.Name(),
-			},
-		},
-		"email verification",
-		text.String(),
-		html.String(),
-	); err != nil {
-		return err
-	}
-
-	return nil
+	return i.gateways.Mail.Send(ctx, mail.Envelope{
+		Message: msg,
+		To:      mail.ToUser(u.ID(), u.Email(), u.Name()),
+	})
 }
 
 func (i *User) getUserInfoFromISS(ctx context.Context, iss, accessToken string) (UserInfo, error) {
@@ -565,6 +538,20 @@ func issToURL(iss, p string) *url.URL {
 	return nil
 }
 
+func (i *User) ensureUserIDFree(ctx context.Context, uid *user.ID) error {
+	if uid == nil {
+		return nil
+	}
+	_, err := i.repos.User.FindByID(ctx, *uid)
+	if errors.Is(err, rerror.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return interfaces.ErrUserAlreadyExists
+}
+
 func (i *User) verifySignupSecret(secret *string) error {
 	if i.signupSecret != "" && (secret == nil || *secret != i.signupSecret) {
 		return interfaces.ErrSignupInvalidSecret
@@ -594,7 +581,7 @@ func (i *User) findOrCreateRole(ctx context.Context, roleName string, mockAuth b
 
 func (i *User) CreateVerification(ctx context.Context, email string) error {
 	var idpAuth gateway.Authenticator
-	var idpSub string
+	var target gateway.VerificationTarget
 
 	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
@@ -625,7 +612,7 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 				continue
 			}
 			idpAuth = auth
-			idpSub = a.Sub
+			target = gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: a.Sub, UserID: u.ID()}
 			break
 		}
 
@@ -635,7 +622,7 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 	}
 
 	if idpAuth != nil {
-		if err := idpAuth.ResendVerificationEmail(ctx, idpSub); err != nil {
+		if err := idpAuth.ResendVerificationEmail(ctx, target); err != nil {
 			return err
 		}
 	}

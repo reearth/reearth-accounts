@@ -1,9 +1,12 @@
 package app
 
 import (
+	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	"github.com/reearth/reearthx/appx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,19 +38,74 @@ func TestReadConfig_AuthTimeClaim(t *testing.T) {
 	assert.EqualError(t, err, `REEARTH_ACCOUNTS_AUTH_TIME_CLAIM: login time claim must not be the reserved claim "iat", which does not record when the user logged in`)
 }
 
+func TestReadConfig_Mailer(t *testing.T) {
+	t.Setenv("SKIP_DOTENV", "1")
+	t.Setenv("REEARTH_DEV", "false")
+
+	c, err := ReadConfig(false)
+	require.NoError(t, err)
+	assert.Equal(t, mailprovider.ModeDrop, c.MailSettings.Mode)
+
+	t.Setenv("REEARTH_DEV", "true")
+	c, err = ReadConfig(false)
+	require.NoError(t, err)
+	assert.Equal(t, mailprovider.ModeDevPrint, c.MailSettings.Mode)
+
+	require.NoError(t, os.Unsetenv("REEARTH_DEV"))
+	c, err = ReadConfig(true)
+	require.NoError(t, err)
+	assert.True(t, c.Dev)
+	assert.Equal(t, mailprovider.ModeDrop, c.MailSettings.Mode, "a debug build alone must not print mail bodies")
+
+	t.Setenv("REEARTH_DEV", "true")
+	c, err = ReadConfig(true)
+	require.NoError(t, err)
+	assert.Equal(t, mailprovider.ModeDevPrint, c.MailSettings.Mode)
+
+	t.Setenv("REEARTH_ACCOUNTS_MAILER", "sendgrid")
+	t.Setenv("REEARTH_ACCOUNTS_MAILER_FROM_EMAIL", "noreply@example.com")
+	t.Setenv("REEARTH_ACCOUNTS_SENDGRID_API_KEY", "sg-key")
+	c, err = ReadConfig(false)
+	require.NoError(t, err)
+	assert.Equal(t, mailprovider.ModeProvider, c.MailSettings.Mode)
+
+	t.Setenv("REEARTH_ACCOUNTS_SENDGRID_API_KEY", "")
+	_, err = ReadConfig(false)
+	assert.ErrorContains(t, err, "REEARTH_ACCOUNTS_SENDGRID_API_KEY")
+
+	t.Setenv("REEARTH_ACCOUNTS_MAILER", "smtp")
+	_, err = ReadConfig(false)
+	assert.ErrorContains(t, err, "REEARTH_ACCOUNTS_MAILER")
+}
+
 func TestConfig_Print_MasksSecrets(t *testing.T) {
+	mailerEnv := mailprovider.Env{Provider: "sendgrid", FromEmail: "noreply@example.com", SendGridAPIKey: "sendgrid-api-key-value\n", CloudflareAccountID: "cf-account", CloudflareAPIToken: " cloudflare-token-value\n"}
+	mailSettings, err := mailprovider.Parse(mailerEnv, false)
+	require.NoError(t, err)
 	c := Config{
-		DB:               "mongodb://user:pass@localhost/db",
-		RestAPIKey:       "rest-api-key-value",
-		SwaggerBasicPass: "swagger-pass-value",
-		SignupSecret:     "signup-secret-value",
-		SyncSSOAPIKey:    "sync-sso-api-key-value",
+		Mailer:              mailerEnv,
+		MailSettings:        mailSettings,
+		DB:                  "mongodb://user:pass@localhost/db",
+		RestAPIKey:          "rest-api-key-value",
+		SwaggerBasicPass:    "swagger-pass-value",
+		SignupSecret:        "signup-secret-value",
+		SyncSSOAPIKey:       "sync-sso-api-key-value",
+		PolicyWebhookSecret: "policy-webhook-secret-value",
+		MaintenanceKey:      "maintenance-key-value",
 		Auth0: Auth0Config{
 			ClientSecret: "auth0-client-secret-value",
 		},
 	}
 
-	got := c.Print()
+	cfEnv := mailerEnv
+	cfEnv.Provider = "cloudflare"
+	cfSettings, err := mailprovider.Parse(cfEnv, false)
+	require.NoError(t, err)
+	cf := c
+	cf.Mailer = cfEnv
+	cf.MailSettings = cfSettings
+
+	got := c.Print() + cf.Print()
 
 	for _, secret := range []string{
 		"mongodb://user:pass@localhost/db",
@@ -56,6 +114,10 @@ func TestConfig_Print_MasksSecrets(t *testing.T) {
 		"signup-secret-value",
 		"sync-sso-api-key-value",
 		"auth0-client-secret-value",
+		"sendgrid-api-key-value",
+		"policy-webhook-secret-value",
+		"cloudflare-token-value",
+		"maintenance-key-value",
 	} {
 		assert.NotContains(t, got, secret)
 	}
@@ -147,4 +209,57 @@ func TestReadConfig_UserLookupLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, c.UserLookupLimit.Enforce)
 	assert.Equal(t, 30, c.UserLookupLimit.PerMinute)
+}
+
+var testMaintenanceKey = strings.Repeat("k", 32)
+
+func TestReadConfig_Maintenance(t *testing.T) {
+	t.Setenv("SKIP_DOTENV", "1")
+
+	c, err := ReadConfig(false)
+	require.NoError(t, err)
+	assert.Equal(t, 30*time.Second, c.MaintenanceInterval)
+	assert.Empty(t, c.MaintenanceKey)
+	mc := c.Maintenance()
+	assert.Equal(t, 10*time.Minute, mc.Lease)
+	assert.Equal(t, 2.0, mc.SendsPerSecond)
+	assert.Equal(t, 5, mc.Retry.MaxAttempts)
+	assert.Equal(t, 720*time.Hour, mc.TTL)
+
+	t.Setenv("REEARTH_ACCOUNTS_MAINTENANCE_INTERVAL", "0")
+	t.Setenv("REEARTH_ACCOUNTS_MAINTENANCE_KEY", testMaintenanceKey)
+	t.Setenv("REEARTH_ACCOUNTS_MAILER_RATE", "0.5")
+	t.Setenv("REEARTH_ACCOUNTS_MAILER_MAX_ATTEMPTS", "3")
+	t.Setenv("REEARTH_ACCOUNTS_MAILER_OUTBOX_TTL", "48h")
+	c, err = ReadConfig(false)
+	require.NoError(t, err)
+	assert.Zero(t, c.MaintenanceInterval, "0 turns the loop off")
+	assert.Equal(t, testMaintenanceKey, c.MaintenanceKey)
+	mc = c.Maintenance()
+	assert.Equal(t, 0.5, mc.SendsPerSecond)
+	assert.Equal(t, 3, mc.Retry.MaxAttempts)
+	assert.Equal(t, 48*time.Hour, mc.TTL)
+
+	for env, value := range map[string]string{
+		"REEARTH_ACCOUNTS_MAINTENANCE_INTERVAL": "-1s",
+		"REEARTH_ACCOUNTS_MAILER_RATE":          "0",
+		"REEARTH_ACCOUNTS_MAILER_MAX_ATTEMPTS":  "0",
+		"REEARTH_ACCOUNTS_MAILER_OUTBOX_TTL":    "0s",
+		"REEARTH_ACCOUNTS_MAINTENANCE_KEY":      testMaintenanceKey[:31],
+	} {
+		t.Run(env, func(t *testing.T) {
+			t.Setenv(env, value)
+			_, err := ReadConfig(false)
+			assert.ErrorContains(t, err, env)
+		})
+	}
+}
+
+func TestReadConfig_MaintenanceKeyWithSurroundingWhitespace(t *testing.T) {
+	t.Setenv("SKIP_DOTENV", "1")
+	for _, key := range []string{testMaintenanceKey + "\n", testMaintenanceKey + " ", " " + testMaintenanceKey, "\t" + testMaintenanceKey} {
+		t.Setenv("REEARTH_ACCOUNTS_MAINTENANCE_KEY", key)
+		_, err := ReadConfig(false)
+		assert.ErrorContains(t, err, "REEARTH_ACCOUNTS_MAINTENANCE_KEY", "%q", key)
+	}
 }

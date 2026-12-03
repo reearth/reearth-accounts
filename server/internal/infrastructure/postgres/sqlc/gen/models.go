@@ -29,6 +29,23 @@ type Config struct {
 	DefaultPolicy *string
 }
 
+type MailOutbox struct {
+	Key              string
+	Kind             string
+	Subject          []byte
+	RecipientUserID  *string
+	RecipientAddress *string
+	State            string
+	Attempts         int32
+	NextAttemptAt    time.Time
+	ClaimToken       *string
+	ClaimUntil       *time.Time
+	Reason           string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	EndedAt          *time.Time
+}
+
 type Permittable struct {
 	ID        string
 	UserID    string
@@ -40,6 +57,35 @@ type PermittableWorkspaceRole struct {
 	PermittableID string
 	WorkspaceID   string
 	RoleID        string
+}
+
+type PolicyAcceptance struct {
+	UserID     string
+	Type       string
+	Version    string
+	AcceptedAt time.Time
+	Origin     string
+	UserAgent  string
+	Ip         string
+}
+
+type PolicyType struct {
+	Type           string
+	Revision       int64
+	AppliedAt      time.Time
+	AppliedVersion string
+	AppliedDigest  []byte
+	Versions       []byte
+}
+
+type PolicyVersion struct {
+	Type        string
+	Version     string
+	EffectiveAt time.Time
+	Required    bool
+	Title       []byte
+	Url         []byte
+	Revision    int64
 }
 
 type Role struct {
