@@ -438,7 +438,7 @@ func ownTokenErrorGQL() map[string]string {
 		`{ userByNameOrEmail(nameOrEmail: "svc-owner") { id } }`:                                     "not found",
 		`{ findUserByAlias(alias: "x") { id } }`:                                                     "not found",
 		`{ authConfig { __typename } }`:                                                              "",
-		`{ checkPermission(input: {service: "s", resource: "r", action: "read"}) { allowed } }`:      "internal system error",
+		`{ checkPermission(input: {service: "s", resource: "r", action: "read"}) { allowed } }`:      "operation denied",
 		`{ userByNameOrAlias(nameOrAlias: "x") { id } }`:                                             "not found",
 		`{ findByName(name: "shared") { id } }`:                                                      "",
 		`{ findByAlias(alias: "act-as-shared") { id } }`:                                             "",
