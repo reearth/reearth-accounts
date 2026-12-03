@@ -44,6 +44,8 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("User_CaseInsensitiveEmailAlias", func(t *testing.T) { testUserCaseInsensitiveEmailAlias(t, nc) })
 	t.Run("User_FindBySub", func(t *testing.T) { testUserFindBySub(t, nc) })
 	t.Run("User_FindBySubOrCreate", func(t *testing.T) { testUserFindBySubOrCreate(t, nc) })
+	t.Run("User_FindBySub_ExactSub", func(t *testing.T) { testUserFindBySubExactSub(t, nc) })
+	t.Run("User_FindBySubOrCreate_ExactSub", func(t *testing.T) { testUserFindBySubOrCreateExactSub(t, nc) })
 	t.Run("User_FindByVerification_PasswordReset", func(t *testing.T) { testUserFindByVerification(t, nc) })
 	t.Run("User_DuplicateEmail", func(t *testing.T) { testUserDuplicateEmail(t, nc) })
 	t.Run("User_FindByIDs_Ordering", func(t *testing.T) { testUserFindByIDsOrdering(t, nc) })
@@ -279,6 +281,61 @@ func testUserFindBySubOrCreate(t *testing.T, nc Factory) {
 	again, err := c.User.FindBySubOrCreate(ctx, newUser(t, "other", "other@example.com"), "sub-soc")
 	require.NoError(t, err)
 	assert.Equal(t, u.ID(), again.ID())
+}
+
+func testUserFindBySubExactSub(t *testing.T, nc Factory) {
+	c, _, done := nc(t)
+	defer done()
+	ctx := context.Background()
+	a, err := user.New().NewID().Name("suba").Email("suba@example.com").
+		Workspace(id.NewWorkspaceID()).Auths([]user.Auth{user.AuthFrom("auth0|aaa"), user.AuthFrom("bare-aaa")}).Build()
+	require.NoError(t, err)
+	require.NoError(t, c.User.Create(ctx, a))
+
+	for _, sub := range []string{"auth0|bbb", "bare-bbb"} {
+		_, err = c.User.FindBySub(ctx, sub)
+		assert.ErrorIs(t, err, rerror.ErrNotFound, "unknown sub %q must not match another user's sub", sub)
+	}
+
+	b, err := user.New().NewID().Name("subb").Email("subb@example.com").
+		Workspace(id.NewWorkspaceID()).Auths([]user.Auth{user.AuthFrom("auth0|bbb")}).Build()
+	require.NoError(t, err)
+	require.NoError(t, c.User.Create(ctx, b))
+
+	for range 20 {
+		got, err := c.User.FindBySub(ctx, "auth0|bbb")
+		require.NoError(t, err)
+		require.Equal(t, b.ID(), got.ID())
+		got, err = c.User.FindBySub(ctx, "auth0|aaa")
+		require.NoError(t, err)
+		require.Equal(t, a.ID(), got.ID())
+		got, err = c.User.FindBySub(ctx, "bare-aaa")
+		require.NoError(t, err)
+		require.Equal(t, a.ID(), got.ID())
+	}
+}
+
+func testUserFindBySubOrCreateExactSub(t *testing.T, nc Factory) {
+	c, _, done := nc(t)
+	defer done()
+	ctx := context.Background()
+	a, err := user.New().NewID().Name("soca").Email("soca@example.com").
+		Workspace(id.NewWorkspaceID()).Auths([]user.Auth{user.AuthFrom("auth0|soc-aaa"), user.AuthFrom("soc-bare-aaa")}).Build()
+	require.NoError(t, err)
+	require.NoError(t, c.User.Create(ctx, a))
+
+	for i, sub := range []string{"auth0|soc-bbb", "soc-bare-bbb"} {
+		b, err := user.New().NewID().Name(fmt.Sprintf("socb%d", i)).Email(fmt.Sprintf("socb%d@example.com", i)).
+			Workspace(id.NewWorkspaceID()).Auths([]user.Auth{user.AuthFrom(sub)}).Build()
+		require.NoError(t, err)
+		got, err := c.User.FindBySubOrCreate(ctx, b, sub)
+		require.NoError(t, err)
+		assert.Equal(t, b.ID(), got.ID(), "sub %q must create a new user, not return another user's", sub)
+
+		stored, err := c.User.FindByID(ctx, b.ID())
+		require.NoError(t, err)
+		assert.Equal(t, b.ID(), stored.ID())
+	}
 }
 
 func testUserFindByVerification(t *testing.T, nc Factory) {
