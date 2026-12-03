@@ -2,6 +2,9 @@ package gql
 
 import (
 	"context"
+	"fmt"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -14,25 +17,118 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/idx"
 	"github.com/stretchr/testify/assert"
+	"github.com/vektah/gqlparser/v2"
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
-// userDataTypes carry user data, so every field must declare @visibility.
-var userDataTypes = []string{"User", "Me", "UserMetadata", "Verification", "WorkspaceUserMember", "PublicWorkspaceMember", "PolicyAcceptance"}
+// noUserDataTypes are the object types that carry no user-owned data. Every
+// other object type carries user data, so each of its fields must declare
+// @visibility. A type that wraps a user-data type is listed here because the
+// wrapped type declares its own visibility.
+var noUserDataTypes = map[string]bool{
+	// Roots: each field resolves to a type that is classified on its own.
+	"Query": true, "Mutation": true,
 
-func TestSchema_UserDataFieldsDeclareVisibility(t *testing.T) {
-	s := NewExecutableSchema(Config{}).Schema()
-	for _, name := range userDataTypes {
-		def := s.Types[name]
-		if !assert.NotNil(t, def, name) {
+	// Payloads and pagination: they wrap other types, IDs or counts.
+	"AcceptPoliciesPayload": true, "AddUsersToWorkspacePayload": true, "CreateWorkspacePayload": true,
+	"DeleteMePayload": true, "DeleteWorkspacePayload": true, "LeaveAllWorkspacesPayload": true,
+	"RemoveIntegrationsFromWorkspacePayload": true, "RemoveMemberFromWorkspacePayload": true,
+	"RemoveMultipleMembersFromWorkspacePayload": true, "UpdateMePayload": true,
+	"UpdateMemberOfWorkspacePayload": true, "UpdateWorkspacePayload": true, "UserPayload": true,
+	"UsersWithPagination": true, "WorkspacesWithPagination": true,
+
+	// Workspace-owned data.
+	"Workspace": true, "PublicWorkspace": true,
+	// WorkspaceMetadata.billingEmail belongs to a workspace, and its resolver
+	// hides it from non-members. @visibility levels are relative to an owning
+	// user, so the directive does not fit.
+	"WorkspaceMetadata": true,
+
+	// MFA results, returned only to the calling user.
+	"MFAEnrollResult": true, "MFARecoveryCodeResult": true, "MFAStatus": true,
+
+	// Policy, auth and permission configuration.
+	"PolicyVersion": true, "AuthConfig": true, "CheckPermissionPayload": true,
+
+	// Integration data.
+	"ActingIntegration": true, "IntegrationWorkspace": true, "WorkspaceIntegrationMember": true,
+}
+
+func visibilityViolations(s *ast.Schema, exempt map[string]bool) []string {
+	var res []string
+	for name := range exempt {
+		if def := s.Types[name]; def == nil || def.Kind != ast.Object {
+			res = append(res, fmt.Sprintf("%s is in noUserDataTypes but is not an object type in the schema: remove it", name))
+		}
+	}
+	for name, def := range s.Types {
+		if def.Kind != ast.Object || strings.HasPrefix(name, "__") {
 			continue
 		}
+		var annotated, bare []string
 		for _, f := range def.Fields {
-			if f.Name == "__typename" {
+			if strings.HasPrefix(f.Name, "__") {
 				continue
 			}
-			assert.NotNil(t, f.Directives.ForName("visibility"), "%s.%s has no @visibility", name, f.Name)
+			if f.Directives.ForName("visibility") != nil {
+				annotated = append(annotated, f.Name)
+			} else {
+				bare = append(bare, f.Name)
+			}
 		}
+		switch {
+		case exempt[name] && len(annotated) > 0:
+			res = append(res, fmt.Sprintf("%s is in noUserDataTypes but declares @visibility on %v: annotate every field and remove it from noUserDataTypes", name, annotated))
+		case exempt[name]:
+		case len(annotated) == 0:
+			res = append(res, fmt.Sprintf("%s is unclassified: declare @visibility on every field, or add it to noUserDataTypes with a reason", name))
+		default:
+			for _, f := range bare {
+				res = append(res, fmt.Sprintf("%s.%s has no @visibility", name, f))
+			}
+		}
+	}
+	sort.Strings(res)
+	return res
+}
+
+func TestSchema_UserDataFieldsDeclareVisibility(t *testing.T) {
+	assert.Empty(t, visibilityViolations(NewExecutableSchema(Config{}).Schema(), noUserDataTypes))
+}
+
+func TestVisibilityViolations(t *testing.T) {
+	load := func(types string) *ast.Schema {
+		return gqlparser.MustLoadSchema(&ast.Source{Input: `
+directive @visibility(level: String!) on FIELD_DEFINITION
+type Query { a: A, b: B }
+type A { x: String @visibility(level: "PUBLIC"), y: String @visibility(level: "SELF") }
+type B { x: String }
+` + types})
+	}
+	exempt := map[string]bool{"Query": true, "B": true}
+
+	tests := []struct {
+		name   string
+		types  string
+		exempt map[string]bool
+		want   []string
+	}{
+		{"annotated and exempt types pass", "", exempt, nil},
+		{"a user-data type with an unannotated field fails", "type C { x: String @visibility(level: \"SELF\"), y: String }", exempt, []string{"C.y has no @visibility"}},
+		{"an unannotated type that is not exempt fails", "type C { x: String }", exempt, []string{"C is unclassified"}},
+		{"an exempt type with an annotated field fails", "type C { x: String @visibility(level: \"SELF\") }", map[string]bool{"Query": true, "B": true, "C": true}, []string{"C is in noUserDataTypes but declares @visibility"}},
+		{"an exempt type missing from the schema fails", "", map[string]bool{"Query": true, "B": true, "Gone": true}, []string{"Gone is in noUserDataTypes but is not an object type"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := visibilityViolations(load(tt.types), tt.exempt)
+			if !assert.Len(t, got, len(tt.want), got) {
+				return
+			}
+			for i, w := range tt.want {
+				assert.Contains(t, got[i], w)
+			}
+		})
 	}
 }
 
