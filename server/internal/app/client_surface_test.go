@@ -66,7 +66,7 @@ func newClientSurface(t *testing.T) clientSurface {
 	cfg.Gateways = &gateway.Container{}
 	tok := idp.sign(t, clientClaims("svc-flow"))
 	return clientSurface{
-		e:     initEcho(context.Background(), cfg),
+		e:     initEcho(context.Background(), cfg, nil),
 		cfg:   cfg,
 		kinds: map[string]workspace.SubjectKind{"anonymous": workspace.SubjectNone, "integration": workspace.SubjectIntegration},
 		tokenFor: func(kind string) map[string]string {
