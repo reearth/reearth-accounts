@@ -3,6 +3,8 @@ package gql
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -21,40 +23,60 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
-// noUserDataTypes are the object types that carry no user-owned data. Every
+// noUserDataTypes are the object types that carry no user-owned data, each
+// with its fields that return a scalar or enum, pinned by name. A new leaf
+// field on one of these types fails the schema test until someone classifies
+// it, because it may carry user data. Fields that return an object, interface
+// or union are not pinned: the returned type is classified on its own. Every
 // other object type carries user data, so each of its fields must declare
-// @visibility. A type that wraps a user-data type is listed here because the
-// wrapped type declares its own visibility.
-var noUserDataTypes = map[string]bool{
+// @visibility.
+var noUserDataTypes = map[string][]string{
 	// Roots: each field resolves to a type that is classified on its own.
-	"Query": true, "Mutation": true,
+	"Query":    nil,
+	"Mutation": {"createVerification", "disableMFA", "passwordReset", "startPasswordReset"},
 
 	// Payloads and pagination: they wrap other types, IDs or counts.
-	"AcceptPoliciesPayload": true, "AddUsersToWorkspacePayload": true, "CreateWorkspacePayload": true,
-	"DeleteMePayload": true, "DeleteWorkspacePayload": true, "LeaveAllWorkspacesPayload": true,
-	"RemoveIntegrationsFromWorkspacePayload": true, "RemoveMemberFromWorkspacePayload": true,
-	"RemoveMultipleMembersFromWorkspacePayload": true, "UpdateMePayload": true,
-	"UpdateMemberOfWorkspacePayload": true, "UpdateWorkspacePayload": true, "UserPayload": true,
-	"UsersWithPagination": true, "WorkspacesWithPagination": true,
+	"AcceptPoliciesPayload":                     nil,
+	"AddUsersToWorkspacePayload":                nil,
+	"CreateWorkspacePayload":                    nil,
+	"DeleteMePayload":                           {"userId"},
+	"DeleteWorkspacePayload":                    {"workspaceId"},
+	"LeaveAllWorkspacesPayload":                 {"failedWorkspaceIds", "removedWorkspaceIds"},
+	"RemoveIntegrationsFromWorkspacePayload":    nil,
+	"RemoveMemberFromWorkspacePayload":          nil,
+	"RemoveMultipleMembersFromWorkspacePayload": nil,
+	"UpdateMePayload":                           nil,
+	"UpdateMemberOfWorkspacePayload":            nil,
+	"UpdateWorkspacePayload":                    nil,
+	"UserPayload":                               nil,
+	"UsersWithPagination":                       {"totalCount"},
+	"WorkspacesWithPagination":                  {"totalCount"},
 
 	// Workspace-owned data.
-	"Workspace": true, "PublicWorkspace": true,
+	"Workspace":       {"alias", "id", "name", "personal"},
+	"PublicWorkspace": {"alias", "id", "name"},
 	// WorkspaceMetadata.billingEmail belongs to a workspace, and its resolver
 	// hides it from non-members. @visibility levels are relative to an owning
 	// user, so the directive does not fit.
-	"WorkspaceMetadata": true,
+	"WorkspaceMetadata": {"billingEmail", "description", "location", "photoURL", "website"},
 
 	// MFA results, returned only to the calling user.
-	"MFAEnrollResult": true, "MFARecoveryCodeResult": true, "MFAStatus": true,
+	"MFAEnrollResult":       {"enrollmentUrl"},
+	"MFARecoveryCodeResult": {"recoveryCode"},
+	"MFAStatus":             {"enrolled"},
 
 	// Policy, auth and permission configuration.
-	"PolicyVersion": true, "AuthConfig": true, "CheckPermissionPayload": true,
+	"PolicyVersion":          {"effectiveDate", "required", "title", "type", "url", "version"},
+	"AuthConfig":             {"auth0Audience", "auth0ClientId", "auth0Domain", "authProvider", "cipApiKey", "cipAuthDomain", "cipProjectId", "cipTenantId"},
+	"CheckPermissionPayload": {"allowed"},
 
 	// Integration data.
-	"ActingIntegration": true, "IntegrationWorkspace": true, "WorkspaceIntegrationMember": true,
+	"ActingIntegration":          {"id"},
+	"IntegrationWorkspace":       {"role"},
+	"WorkspaceIntegrationMember": {"active", "integrationId", "invitedById", "role"},
 }
 
-func visibilityViolations(s *ast.Schema, exempt map[string]bool) []string {
+func visibilityViolations(s *ast.Schema, exempt map[string][]string) []string {
 	var res []string
 	for name := range exempt {
 		if def := s.Types[name]; def == nil || def.Kind != ast.Object {
@@ -65,7 +87,8 @@ func visibilityViolations(s *ast.Schema, exempt map[string]bool) []string {
 		if def.Kind != ast.Object || strings.HasPrefix(name, "__") {
 			continue
 		}
-		var annotated, bare []string
+		pinned, isExempt := exempt[name]
+		var annotated, bare, leaves []string
 		for _, f := range def.Fields {
 			if strings.HasPrefix(f.Name, "__") {
 				continue
@@ -75,11 +98,24 @@ func visibilityViolations(s *ast.Schema, exempt map[string]bool) []string {
 			} else {
 				bare = append(bare, f.Name)
 			}
+			if k := s.Types[f.Type.Name()].Kind; k == ast.Scalar || k == ast.Enum {
+				leaves = append(leaves, f.Name)
+			}
 		}
 		switch {
-		case exempt[name] && len(annotated) > 0:
+		case isExempt && len(annotated) > 0:
 			res = append(res, fmt.Sprintf("%s is in noUserDataTypes but declares @visibility on %v: annotate every field and remove it from noUserDataTypes", name, annotated))
-		case exempt[name]:
+		case isExempt:
+			for _, f := range leaves {
+				if !slices.Contains(pinned, f) {
+					res = append(res, fmt.Sprintf("%s.%s is a new field on a type exempt from @visibility: add @visibility to the type's fields, or list the field in noUserDataTypes", name, f))
+				}
+			}
+			for _, f := range pinned {
+				if !slices.Contains(leaves, f) {
+					res = append(res, fmt.Sprintf("%s.%s is listed in noUserDataTypes but is not a scalar or enum field of %s: remove it", name, f, name))
+				}
+			}
 		case len(annotated) == 0:
 			res = append(res, fmt.Sprintf("%s is unclassified: declare @visibility on every field, or add it to noUserDataTypes with a reason", name))
 		default:
@@ -105,19 +141,28 @@ type A { x: String @visibility(level: "PUBLIC"), y: String @visibility(level: "S
 type B { x: String }
 ` + types})
 	}
-	exempt := map[string]bool{"Query": true, "B": true}
+	exempt := map[string][]string{"Query": nil, "B": {"x"}}
+	with := func(name string, fields ...string) map[string][]string {
+		m := maps.Clone(exempt)
+		m[name] = fields
+		return m
+	}
 
 	tests := []struct {
 		name   string
 		types  string
-		exempt map[string]bool
+		exempt map[string][]string
 		want   []string
 	}{
 		{"annotated and exempt types pass", "", exempt, nil},
 		{"a user-data type with an unannotated field fails", "type C { x: String @visibility(level: \"SELF\"), y: String }", exempt, []string{"C.y has no @visibility"}},
 		{"an unannotated type that is not exempt fails", "type C { x: String }", exempt, []string{"C is unclassified"}},
-		{"an exempt type with an annotated field fails", "type C { x: String @visibility(level: \"SELF\") }", map[string]bool{"Query": true, "B": true, "C": true}, []string{"C is in noUserDataTypes but declares @visibility"}},
-		{"an exempt type missing from the schema fails", "", map[string]bool{"Query": true, "B": true, "Gone": true}, []string{"Gone is in noUserDataTypes but is not an object type"}},
+		{"an exempt type with an annotated field fails", "type C { x: String @visibility(level: \"SELF\") }", with("C", "x"), []string{"C is in noUserDataTypes but declares @visibility"}},
+		{"an exempt type missing from the schema fails", "", with("Gone"), []string{"Gone is in noUserDataTypes but is not an object type"}},
+		{"a new leaf field on an exempt type fails", "enum E { V }\nextend type B { y: [E!]! }", exempt, []string{"B.y is a new field on a type exempt from @visibility"}},
+		{"a new object field on an exempt type passes", "extend type B { a: [A!]! }", exempt, nil},
+		{"a pinned field that no longer exists fails", "", with("B", "x", "gone"), []string{"B.gone is listed in noUserDataTypes but is not a scalar or enum field"}},
+		{"a new leaf field on Query fails", "extend type Query { n: Int }", exempt, []string{"Query.n is a new field on a type exempt from @visibility"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
