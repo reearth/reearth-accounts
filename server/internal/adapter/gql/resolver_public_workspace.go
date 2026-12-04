@@ -38,6 +38,7 @@ func (r *queryResolver) PublicWorkspace(ctx context.Context, wid *gqlmodel.ID, a
 	}
 
 	members := make([]*gqlmodel.PublicWorkspaceMember, 0, len(users))
+	photos := make([]*string, 0, len(users))
 	nonReaders := 0
 	for _, u := range users {
 		if u == nil {
@@ -46,13 +47,16 @@ func (r *queryResolver) PublicWorkspace(ctx context.Context, wid *gqlmodel.ID, a
 		if roles[u.ID()].Role != role.RoleReader {
 			nonReaders++
 		}
-		members = append(members, &gqlmodel.PublicWorkspaceMember{
+		m := &gqlmodel.PublicWorkspaceMember{
 			ID:       gqlmodel.IDFrom(u.ID()),
 			Name:     u.Name(),
 			Alias:    u.Alias(),
 			PhotoURL: photoURL(u),
-		})
+		}
+		members = append(members, m)
+		photos = append(photos, &m.PhotoURL)
 	}
+	r.Photos.SignAll(ctx, photos)
 	sort.Slice(members, func(i, j int) bool { return members[i].Alias < members[j].Alias })
 
 	res := &gqlmodel.PublicWorkspace{

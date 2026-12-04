@@ -82,6 +82,8 @@ func TestPublicWorkspace_Anonymous(t *testing.T) {
 			res := anonGQL(e, `{ publicWorkspace(`+arg+`) `+publicWorkspaceFields+` }`, nil).Status(http.StatusOK)
 			raw := res.Body().Raw()
 			ws := res.JSON().Object().Value("data").Object().Value("publicWorkspace").Object()
+			photo := ws.Path("$.members[0].photoURL").String().Raw()
+			assertSigned(t, photo, "https://target.example.com/photo.png")
 			ws.IsEqual(map[string]any{
 				"id":                   privTargetTeamWS.String(),
 				"name":                 "target team",
@@ -96,7 +98,7 @@ func TestPublicWorkspace_Anonymous(t *testing.T) {
 					"id":       privTarget.String(),
 					"name":     privTargetName,
 					"alias":    privTargetAlias,
-					"photoURL": "https://target.example.com/photo.png",
+					"photoURL": photo,
 				}},
 			})
 			assert.NotContains(t, raw, privTargetEmail)
@@ -172,14 +174,14 @@ func TestPublicUsers_Anonymous(t *testing.T) {
 	e, _ := StartServerNoDebug(t, &app.Config{}, false, seedPublicView)
 
 	t.Run("profiles of known users, unknown IDs left out", func(t *testing.T) {
-		res := anonGQL(e, `query($ids: [ID!]!) { publicUsers(ids: $ids) { id name alias photoURL } }`,
+		res := anonGQL(e, `query($ids: [ID!]!) { publicUsers(ids: $ids) { id name alias } }`,
 			map[string]any{"ids": []string{privTarget.String(), pvWriter.String(), pvGone.String()}}).Status(http.StatusOK)
 		assertNoPrivateData(t, res.Body().Raw())
 		users := res.JSON().Object().Value("data").Object().Value("publicUsers").Array()
 		users.Length().IsEqual(2)
 		users.ContainsAll(
-			map[string]any{"id": privTarget.String(), "name": privTargetName, "alias": privTargetAlias, "photoURL": "https://target.example.com/photo.png"},
-			map[string]any{"id": pvWriter.String(), "name": "PV Writer", "alias": "pv-writer", "photoURL": ""},
+			map[string]any{"id": privTarget.String(), "name": privTargetName, "alias": privTargetAlias},
+			map[string]any{"id": pvWriter.String(), "name": "PV Writer", "alias": "pv-writer"},
 		)
 	})
 

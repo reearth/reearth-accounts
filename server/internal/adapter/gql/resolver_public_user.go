@@ -26,16 +26,20 @@ func (r *queryResolver) PublicUsers(ctx context.Context, ids []gqlmodel.ID) ([]*
 		return nil, err
 	}
 	res := make([]*gqlmodel.PublicUser, 0, len(users))
+	photos := make([]*string, 0, len(users))
 	for _, u := range users {
 		if u == nil {
 			continue
 		}
-		res = append(res, &gqlmodel.PublicUser{
+		pu := &gqlmodel.PublicUser{
 			ID:       gqlmodel.IDFrom(u.ID()),
 			Name:     u.Name(),
 			Alias:    u.Alias(),
 			PhotoURL: photoURL(u),
-		})
+		}
+		res = append(res, pu)
+		photos = append(photos, &pu.PhotoURL)
 	}
+	r.Photos.SignAll(ctx, photos)
 	return res, nil
 }

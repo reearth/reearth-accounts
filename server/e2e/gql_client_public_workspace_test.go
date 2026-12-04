@@ -18,7 +18,7 @@ func TestGQLClient_PublicWorkspaceWithoutToken(t *testing.T) {
 	ctx := context.Background()
 	repos := memory.New()
 	require.NoError(t, seedPublicView(ctx, repos))
-	url := startServerURL(t, &app.Config{}, repos, nil, false)
+	url := startServerURL(t, &app.Config{StorageIsLocal: true}, repos, nil, false)
 	c := gqlclient.NewClient(url, 10, gqlclient.NewAccountsTransport(http.DefaultTransport, "dashboard-api"))
 
 	want := &gqlworkspace.PublicWorkspace{
@@ -28,20 +28,26 @@ func TestGQLClient_PublicWorkspaceWithoutToken(t *testing.T) {
 		MemberCount:          1,
 		NonReaderMemberCount: 1,
 		Members: []gqlworkspace.PublicWorkspaceMember{
-			{ID: privTarget, Name: privTargetName, Alias: privTargetAlias, PhotoURL: "https://target.example.com/photo.png"},
+			{ID: privTarget, Name: privTargetName, Alias: privTargetAlias},
 		},
+	}
+	assertWant := func(t *testing.T, got *gqlworkspace.PublicWorkspace) {
+		require.Len(t, got.Members, 1)
+		assertSigned(t, got.Members[0].PhotoURL, "https://target.example.com/photo.png")
+		got.Members[0].PhotoURL = ""
+		require.Equal(t, want, got)
 	}
 
 	t.Run("by id", func(t *testing.T) {
 		got, err := c.WorkspaceRepo.FindPublicByID(ctx, privTargetTeamWS.String())
 		require.NoError(t, err)
-		require.Equal(t, want, got)
+		assertWant(t, got)
 	})
 
 	t.Run("by alias", func(t *testing.T) {
 		got, err := c.WorkspaceRepo.FindPublicByAlias(ctx, "privacy-target-team")
 		require.NoError(t, err)
-		require.Equal(t, want, got)
+		assertWant(t, got)
 	})
 
 	t.Run("profile and counts", func(t *testing.T) {
@@ -49,6 +55,7 @@ func TestGQLClient_PublicWorkspaceWithoutToken(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "pv description", got.Description)
 		require.Equal(t, "https://pv.example.com", got.Website)
+		assertSigned(t, got.PhotoURL, "workspaces/pv.webp")
 		require.Equal(t, 3, got.MemberCount)
 		require.Equal(t, 2, got.NonReaderMemberCount)
 		require.Len(t, got.Members, 3)
