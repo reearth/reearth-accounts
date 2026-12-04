@@ -22,6 +22,14 @@ type findByAliasQuery struct {
 	Workspace gqlmodel.Workspace `graphql:"findByAlias(alias: $alias)"`
 }
 
+type publicWorkspaceByIDQuery struct {
+	PublicWorkspace *publicWorkspace `graphql:"publicWorkspace(id: $id)"`
+}
+
+type publicWorkspaceByAliasQuery struct {
+	PublicWorkspace *publicWorkspace `graphql:"publicWorkspace(alias: $alias)"`
+}
+
 type FindByUserWithPaginationQuery struct {
 	FindByUserWithPagination struct {
 		Workspaces []gqlmodel.Workspace `graphql:"workspaces"`
