@@ -8,8 +8,32 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/mongodoc"
 	"github.com/reearth/reearthx/mongox"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	mongodriver "go.mongodb.org/mongo-driver/mongo"
 )
+
+func TestAddCaseInsensitiveUserAliasIndex_DuplicatesAreLoggedWithoutAliases(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	ctx := context.Background()
+	db := mongo.Connect(t)(t)
+	col := db.Collection("user")
+	for _, u := range []mongodoc.UserDocument{
+		{ID: "user1", Name: "User 1", Alias: "quokka", Email: "u1@example.com"},
+		{ID: "user2", Name: "User 2", Alias: "QUOKKA", Email: "u2@example.com"},
+	} {
+		_, err := col.InsertOne(ctx, u)
+		require.NoError(t, err)
+	}
+	logs := captureLog(t)
+
+	require.NoError(t, AddCaseInsensitiveUserAliasIndex(ctx, mongox.NewClientWithDatabase(db)))
+
+	assert.Contains(t, logs.String(), "Duplicate user aliases found")
+	assertLogLacks(t, logs.String(), "quokka")
+}
 
 func TestAddCaseInsensitiveUserAliasIndex_CaseInsensitiveUniqueness(t *testing.T) {
 	if testing.Short() {
