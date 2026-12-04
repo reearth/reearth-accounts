@@ -52,5 +52,9 @@ func (h *PermissionHandler) Check(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	// A nil result means no Cerbos gateway is wired, so there is no decision to report.
+	if res == nil {
+		return interfaces.ErrOperationDenied
+	}
 	return c.JSON(http.StatusOK, httpmodel.CheckPermissionResponse{Allowed: res.Allowed})
 }

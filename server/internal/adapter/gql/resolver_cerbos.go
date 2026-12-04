@@ -24,6 +24,10 @@ func (r *queryResolver) CheckPermission(ctx context.Context, input gqlmodel.Chec
 	if err != nil {
 		return nil, err
 	}
+	// A nil result means no Cerbos gateway is wired, so there is no decision to report.
+	if res == nil {
+		return nil, interfaces.ErrOperationDenied
+	}
 
 	return &gqlmodel.CheckPermissionPayload{
 		Allowed: res.Allowed,
