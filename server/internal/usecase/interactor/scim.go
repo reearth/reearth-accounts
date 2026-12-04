@@ -438,6 +438,11 @@ func (i *Scim) ProvisionScimUser(ctx context.Context, param interfaces.Provision
 		if err != nil {
 			return nil, err
 		}
+		if !param.Disabled {
+			if _, err := i.findRole(ctx, roleType.String()); err != nil {
+				return nil, err
+			}
+		}
 		if err := i.repos.User.Create(ctx, newUser); err != nil {
 			return nil, err
 		}
