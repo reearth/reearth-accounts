@@ -49,6 +49,7 @@ func ErrMessage(v string) Field       { return field("error", v) }
 func UserID(v any) Field          { return field("user_id", stringer(v)) }
 func WorkspaceID(v any) Field     { return field("workspace_id", stringer(v)) }
 func WorkspaceIDs(v any) Field    { return field("workspace_ids", v) }
+func UserIDs(v any) Field         { return field("user_ids", v) }
 func AdminID(v any) Field         { return field("admin_id", stringer(v)) }
 func NewOwnerID(v any) Field      { return field("new_owner_id", stringer(v)) }
 func DemotedUserIDs(v any) Field  { return field("demoted_user_ids", v) }
@@ -85,6 +86,7 @@ func Count(v int) Field     { return field("count", v) }
 
 func RemovedCount(v int) Field { return field("removed_count", v) }
 func FailedCount(v int) Field  { return field("failed_count", v) }
+func SkippedCount(v int) Field { return field("skipped_count", v) }
 
 // Infrastructure.
 
@@ -105,3 +107,5 @@ func SamplingRatio(v float64) Field      { return field("sampling_ratio", v) }
 func BatchTimeout(v time.Duration) Field { return field("batch_timeout", v.String()) }
 func MaxExportBatchSize(v int) Field     { return field("max_export_batch_size", v) }
 func MaxQueueSize(v int) Field           { return field("max_queue_size", v) }
+func Collection(v string) Field          { return field("collection", v) }
+func IndexName(v string) Field           { return field("index_name", v) }

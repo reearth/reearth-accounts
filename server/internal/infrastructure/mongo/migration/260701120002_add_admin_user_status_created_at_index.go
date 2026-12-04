@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -26,6 +27,6 @@ func AddAdminUserStatusCreatedAtIndex(ctx context.Context, c DBClient) error {
 	if _, err := col.Indexes().CreateOne(ctx, indexModel); err != nil {
 		return fmt.Errorf("failed to create index on adminuser.status/createdat: %w", err)
 	}
-	fmt.Println("Created index on adminuser.status/createdat")
+	applog.Info(ctx, "Created index on adminuser.status/createdat", applog.Collection("adminuser"), applog.IndexName("adminuser_status_createdat"))
 	return nil
 }

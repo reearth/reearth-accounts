@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 )
@@ -27,7 +28,7 @@ func AddWorkspaceMembersWildcardIndex(ctx context.Context, c DBClient) error {
 	if err != nil {
 		return fmt.Errorf("failed to create wildcard index on workspace.members: %w", err)
 	}
-	fmt.Printf("Created wildcard index %q on workspace.members\n", name)
+	applog.Info(ctx, "Created wildcard index on workspace.members", applog.Collection("workspace"), applog.IndexName(name))
 	return nil
 }
 
