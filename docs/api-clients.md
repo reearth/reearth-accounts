@@ -213,6 +213,8 @@ The user must exist and must not be deactivated, or the call gets `401`. Every o
 
 A client token without `X-Reearth-Act-As` is anonymous. It reaches `GET /api/auth/config` and the public GraphQL queries listed in [What a client token can reach](#what-a-client-token-can-reach). It can call no mutation.
 
+For a public page, read `publicWorkspace(id:)` or `publicWorkspace(alias:)` and `publicUsers(ids:)`. They return a workspace's profile, its member counts, and the user ID, name, alias and photo of each member or user, never a role or an email. `publicUsers` takes at most 100 IDs, leaves out unknown IDs, and counts as a user lookup (see [Rate limits](#rate-limits)).
+
 An anonymous GraphQL operation must select the public fields directly at the top level. A fragment or `__typename` at the top level makes accounts answer `403`, even around a public field.
 
 ## Run it on a laptop
@@ -349,6 +351,7 @@ This table does not limit a user token. For a user token, the user's roles decid
 | GraphQL query `me` |  |  | yes |
 | GraphQL query `node` |  | yes |  |
 | GraphQL query `nodes` |  | yes |  |
+| GraphQL query `publicUsers` | yes |  |  |
 | GraphQL query `publicWorkspace` | yes | yes |  |
 | GraphQL mutation `deleteWorkspace` |  | yes |  |
 | GraphQL mutation `leaveAllWorkspaces` |  | yes |  |
@@ -385,7 +388,7 @@ Decide on the HTTP status, not the error text. A server in dev mode, which inclu
 
 ### Rate limits
 
-Accounts limits user lookups. Each user-lookup field in a GraphQL operation costs one token, so an alias repeated ten times costs ten. The lookup fields are `node`, `nodes`, `user`, `searchUser`, `findUserByAlias`, `findUsersByIDs`, `findUsersByIDsWithPagination`, `userByNameOrAlias`, and `userByNameOrEmail`. The REST user-lookup routes are closed to client tokens.
+Accounts limits user lookups. Each user-lookup field in a GraphQL operation costs one token, so an alias repeated ten times costs ten. The lookup fields are `node`, `nodes`, `user`, `searchUser`, `findUserByAlias`, `findUsersByIDs`, `findUsersByIDsWithPagination`, `publicUsers`, `userByNameOrAlias`, and `userByNameOrEmail`. The REST user-lookup routes are closed to client tokens.
 
 All calls with one client token share one bucket, keyed by the issuer and the client ID, whatever subject they act for and whatever IP address they come from. A user token has its own bucket. A request with no token is bucketed by IP address.
 

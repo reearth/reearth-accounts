@@ -54,7 +54,7 @@ var noUserDataTypes = map[string][]string{
 
 	// Workspace-owned data.
 	"Workspace":       {"alias", "id", "name", "personal"},
-	"PublicWorkspace": {"alias", "id", "name"},
+	"PublicWorkspace": {"alias", "description", "id", "memberCount", "name", "nonReaderMemberCount", "personal", "photoURL", "website"},
 	// WorkspaceMetadata.billingEmail belongs to a workspace, and its resolver
 	// hides it from non-members. @visibility levels are relative to an owning
 	// user, so the directive does not fit.
