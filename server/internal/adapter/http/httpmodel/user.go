@@ -129,10 +129,10 @@ type EmailViewer struct {
 	billingEmailAsMember bool
 }
 
-// ViewerOf shows the caller's own email only. A nil caller sees none. A
-// client acting for the caller sees the caller's own fields but nothing the
-// caller sees only as a workspace member, such as a billing email (ADR-0002
-// decision 6).
+// ViewerOf shows the caller's own email and login providers only. A nil
+// caller sees none. A client acting for the caller sees the caller's own
+// fields but nothing the caller sees only as a workspace member, such as a
+// billing email (ADR-0002 decision 6).
 func ViewerOf(caller *user.User, op *workspace.Operator) EmailViewer {
 	if caller == nil {
 		return EmailViewer{}

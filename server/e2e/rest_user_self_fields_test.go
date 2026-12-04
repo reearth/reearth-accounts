@@ -60,8 +60,7 @@ func seedUsersWithAuths(ctx context.Context, r *repo.Container) error {
 }
 
 type restUserLookup struct {
-	get func() *httpexpect.Object
-	// absent names keys the response shape does not carry at all.
+	get    func() *httpexpect.Object
 	absent []string
 }
 
