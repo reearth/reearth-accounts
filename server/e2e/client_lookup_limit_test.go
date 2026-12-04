@@ -13,7 +13,7 @@ import (
 )
 
 func TestUserLookupLimit_GraphQLCountsAClientCallAgainstTheClient(t *testing.T) {
-	anonLookup := `{ findUsersByIDsWithPagination(ids: ["` + privTarget.String() + `"], pagination: {page: 1, size: 1}) { totalCount } }`
+	anonLookup := `{ publicUsers(ids: ["` + privTarget.String() + `"]) { id } }`
 	intLookup := `{ node(id: "` + auShared.String() + `", type: WORKSPACE) { id } }`
 	userLookup := `{ me { id } findUsersByIDsWithPagination(ids: ["` + privTarget.String() + `"], pagination: {page: 1, size: 1}) { totalCount } }`
 	asInt := "integration:" + svcIntegration.String()

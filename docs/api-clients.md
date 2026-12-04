@@ -341,13 +341,12 @@ This table does not limit a user token. For a user token, the user's roles decid
 | REST `POST /api/workspaces/:id/restore` |  | yes |  |
 | GraphQL query `actingIntegration` |  | yes |  |
 | GraphQL query `authConfig` | yes | yes |  |
-| GraphQL query `findByAlias` | yes | yes |  |
-| GraphQL query `findByID` | yes | yes |  |
-| GraphQL query `findByIDs` | yes | yes |  |
+| GraphQL query `findByAlias` |  | yes |  |
+| GraphQL query `findByID` |  | yes |  |
+| GraphQL query `findByIDs` |  | yes |  |
 | GraphQL query `findByName` |  | yes |  |
 | GraphQL query `findByUser` |  | yes | yes |
 | GraphQL query `findByUserWithPagination` |  | yes | yes |
-| GraphQL query `findUsersByIDsWithPagination` | yes |  |  |
 | GraphQL query `me` |  |  | yes |
 | GraphQL query `node` |  | yes |  |
 | GraphQL query `nodes` |  | yes |  |

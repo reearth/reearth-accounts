@@ -53,17 +53,13 @@ func TestGQLPrivateFieldsRejectAnonymous(t *testing.T) {
 // A valid anonymous call for each @public field. A new @public field fails
 // this test until it gets an entry here.
 var publicFieldCalls = map[string]GraphQLRequest{
-	"authConfig":                   {Query: `{ authConfig { auth0Domain } }`},
-	"findByID":                     {Query: `query($id: ID!) { findByID(id: $id) { id } }`, Variables: map[string]any{"id": wId.String()}},
-	"findByIDs":                    {Query: `query($ids: [ID!]!) { findByIDs(ids: $ids) { id } }`, Variables: map[string]any{"ids": []string{wId.String()}}},
-	"findByAlias":                  {Query: `{ findByAlias(alias: "nope") { id } }`},
-	"findUsersByIDsWithPagination": {Query: `query($ids: [ID!]!) { findUsersByIDsWithPagination(ids: $ids, pagination: {page: 1, size: 10}) { totalCount } }`, Variables: map[string]any{"ids": []string{uId.String()}}},
-	"publicWorkspace":              {Query: `{ publicWorkspace(alias: "nope") { id } }`},
-	"publicUsers":                  {Query: `query($ids: [ID!]!) { publicUsers(ids: $ids) { id } }`, Variables: map[string]any{"ids": []string{uId.String()}}},
-	"createVerification":           {Query: `mutation { createVerification(input: {email: "nobody@example.com"}) }`},
-	"startPasswordReset":           {Query: `mutation { startPasswordReset(input: {email: "nobody@example.com"}) }`},
-	"signup":                       {Query: `mutation { signup(input: {name: "anon", email: "anon@example.com", password: "Passw0rd!Passw0rd"}) { user { id } } }`},
-	"signupOIDC":                   {Query: `mutation { signupOIDC(input: {name: "anon2", email: "anon2@example.com", sub: "auth0|anon2"}) { user { id } } }`},
+	"authConfig":         {Query: `{ authConfig { auth0Domain } }`},
+	"publicWorkspace":    {Query: `{ publicWorkspace(alias: "nope") { id } }`},
+	"publicUsers":        {Query: `query($ids: [ID!]!) { publicUsers(ids: $ids) { id } }`, Variables: map[string]any{"ids": []string{uId.String()}}},
+	"createVerification": {Query: `mutation { createVerification(input: {email: "nobody@example.com"}) }`},
+	"startPasswordReset": {Query: `mutation { startPasswordReset(input: {email: "nobody@example.com"}) }`},
+	"signup":             {Query: `mutation { signup(input: {name: "anon", email: "anon@example.com", password: "Passw0rd!Passw0rd"}) { user { id } } }`},
+	"signupOIDC":         {Query: `mutation { signupOIDC(input: {name: "anon2", email: "anon2@example.com", sub: "auth0|anon2"}) { user { id } } }`},
 }
 
 func TestGQLPublicFieldsAllowAnonymous(t *testing.T) {

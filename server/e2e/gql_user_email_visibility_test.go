@@ -57,37 +57,21 @@ func postGQL(t *testing.T, e *httpexpect.Expect, viewer *id.UserID, query string
 	return o.Value("data").Object()
 }
 
-var anonymousEmailQueries = map[string]string{
-	"findUsersByIDsWithPagination": `{ r: findUsersByIDsWithPagination(ids:["` + uId.String() + `"], pagination:{page:1,size:10}) { users { email } } }`,
-	"findByID":                     `{ r: findByID(id:"` + wId.String() + `") { members { ... on WorkspaceUserMember { user { email } } } } }`,
-	"findByIDs":                    `{ r: findByIDs(ids:["` + wId.String() + `"]) { members { ... on WorkspaceUserMember { user { email } } } } }`,
-	"findByAlias":                  `{ r: findByAlias(alias:"team-alias") { members { ... on WorkspaceUserMember { user { email } } } } }`,
-}
-
-func TestUserEmail_HiddenFromAnonymousCallers(t *testing.T) {
-	e, _ := StartServerNoDebug(t, &app.Config{}, false, seedEmailVisibility)
-	for name, q := range anonymousEmailQueries {
-		t.Run(name, func(t *testing.T) {
-			raw := postGQL(t, e, nil, q).Raw()
-			b, _ := json.Marshal(raw)
-			require.NotContains(t, string(b), victimEmail)
-			require.Contains(t, string(b), `"email":""`)
-		})
-	}
-}
-
 func TestUserEmail_HiddenFromOtherSignedInUsers(t *testing.T) {
 	e, _ := StartServer(t, &app.Config{}, false, seedEmailVisibility)
 	viewer := uId2
 
 	for name, q := range map[string]string{
-		"findUsersByIDs":    `{ r: findUsersByIDs(ids:["` + uId.String() + `"]) { email } }`,
-		"user":              `{ r: user(id:"` + uId.String() + `") { email } }`,
-		"findUserByAlias":   `{ r: findUserByAlias(alias:"victim") { email } }`,
-		"userByNameOrAlias": `{ r: userByNameOrAlias(nameOrAlias:"victim") { email } }`,
-		"userByNameOrEmail": `{ r: userByNameOrEmail(nameOrEmail:"` + victimEmail + `") { email } }`,
-		"searchUserByName":  `{ r: searchUser(keyword:"victim") { email } }`,
-		"workspaceMembers":  `{ r: findByID(id:"` + wId.String() + `") { members { ... on WorkspaceUserMember { user { email } } } } }`,
+		"findUsersByIDs":               `{ r: findUsersByIDs(ids:["` + uId.String() + `"]) { email } }`,
+		"user":                         `{ r: user(id:"` + uId.String() + `") { email } }`,
+		"findUserByAlias":              `{ r: findUserByAlias(alias:"victim") { email } }`,
+		"userByNameOrAlias":            `{ r: userByNameOrAlias(nameOrAlias:"victim") { email } }`,
+		"userByNameOrEmail":            `{ r: userByNameOrEmail(nameOrEmail:"` + victimEmail + `") { email } }`,
+		"searchUserByName":             `{ r: searchUser(keyword:"victim") { email } }`,
+		"findUsersByIDsWithPagination": `{ r: findUsersByIDsWithPagination(ids:["` + uId.String() + `"], pagination:{page:1,size:10}) { users { email } } }`,
+		"findByID":                     `{ r: findByID(id:"` + wId.String() + `") { members { ... on WorkspaceUserMember { user { email } } } } }`,
+		"findByIDs":                    `{ r: findByIDs(ids:["` + wId.String() + `"]) { members { ... on WorkspaceUserMember { user { email } } } } }`,
+		"findByAlias":                  `{ r: findByAlias(alias:"team-alias") { members { ... on WorkspaceUserMember { user { email } } } } }`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := postGQL(t, e, &viewer, q).Raw()

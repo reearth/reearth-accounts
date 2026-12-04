@@ -7,13 +7,12 @@ graphql mutation updateUserOfWorkspace                               integration
 graphql mutation updateWorkspace                                     integration
 graphql query actingIntegration                                      integration
 graphql query authConfig                                             anonymous,integration
-graphql query findByAlias                                            anonymous,integration
-graphql query findByID                                               anonymous,integration
-graphql query findByIDs                                              anonymous,integration
+graphql query findByAlias                                            integration
+graphql query findByID                                               integration
+graphql query findByIDs                                              integration
 graphql query findByName                                             integration
 graphql query findByUser                                             integration,user
 graphql query findByUserWithPagination                               integration,user
-graphql query findUsersByIDsWithPagination                           anonymous
 graphql query me                                                     user
 graphql query node                                                   integration
 graphql query nodes                                                  integration
