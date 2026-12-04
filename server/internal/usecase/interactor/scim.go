@@ -430,6 +430,19 @@ func (i *Scim) ProvisionScimUser(ctx context.Context, param interfaces.Provision
 		if err != nil {
 			return nil, err
 		}
+		roleSelf, err := i.findRole(ctx, role.RoleSelf.String())
+		if err != nil {
+			return nil, err
+		}
+		roleOwner, err := i.findRole(ctx, role.RoleOwner.String())
+		if err != nil {
+			return nil, err
+		}
+		if !param.Disabled {
+			if _, err := i.findRole(ctx, roleType.String()); err != nil {
+				return nil, err
+			}
+		}
 		if err := i.repos.User.Create(ctx, newUser); err != nil {
 			return nil, err
 		}
@@ -440,14 +453,6 @@ func (i *Scim) ProvisionScimUser(ctx context.Context, param interfaces.Provision
 		// Bootstrap permittable with the self role and personal workspace owner
 		// role, mirroring what normal signup paths do so the user can access
 		// their own personal workspace through Cerbos.
-		roleSelf, err := i.findRole(ctx, role.RoleSelf.String())
-		if err != nil {
-			return nil, err
-		}
-		roleOwner, err := i.findRole(ctx, role.RoleOwner.String())
-		if err != nil {
-			return nil, err
-		}
 		personalWsRole := permittable.NewWorkspaceRole(personalWS.ID(), roleOwner.ID())
 		perm := permittable.New().NewID().
 			RoleIDs([]id.RoleID{roleSelf.ID()}).
