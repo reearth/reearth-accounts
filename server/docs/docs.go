@@ -2820,6 +2820,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "auths": {
+                    "description": "Auths lists the user's login providers. Like Email, it is empty unless\nthe caller is this user.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -3288,6 +3289,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "auths": {
+                    "description": "Auths lists the user's login providers. Like Email, it is empty unless\nthe caller is this user.",
                     "type": "array",
                     "items": {
                         "type": "string"

@@ -222,6 +222,9 @@ definitions:
       alias:
         type: string
       auths:
+        description: |-
+          Auths lists the user's login providers. Like Email, it is empty unless
+          the caller is this user.
         items:
           type: string
         type: array
@@ -536,6 +539,9 @@ definitions:
       alias:
         type: string
       auths:
+        description: |-
+          Auths lists the user's login providers. Like Email, it is empty unless
+          the caller is this user.
         items:
           type: string
         type: array
