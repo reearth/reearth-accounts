@@ -7,7 +7,8 @@ import (
 )
 
 // Every log call in the server goes through applog with typed fields
-// (ADR-0003 decision 9). This fails when a printf-style call comes back.
+// (ADR-0003 decision 9). This fails when a printf-style log call or a
+// fmt.Print call comes back.
 func TestNoPrintfStyleLogCalls(t *testing.T) {
 	n, skipped, err := run([]string{"../../internal", "../../pkg", "../../cmd/reearth-accounts-admin"}, false)
 	if err != nil {
