@@ -8,6 +8,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/app"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
 	"github.com/reearth/reearth-accounts/server/pkg/gqlclient"
+	gqluser "github.com/reearth/reearth-accounts/server/pkg/gqlclient/user"
 	gqlworkspace "github.com/reearth/reearth-accounts/server/pkg/gqlclient/workspace"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/stretchr/testify/require"
@@ -16,16 +17,18 @@ import (
 func TestGQLClient_PublicWorkspaceWithoutToken(t *testing.T) {
 	ctx := context.Background()
 	repos := memory.New()
-	require.NoError(t, seedPrivacy(ctx, repos))
+	require.NoError(t, seedPublicView(ctx, repos))
 	url := startServerURL(t, &app.Config{}, repos, nil, false)
 	c := gqlclient.NewClient(url, 10, gqlclient.NewAccountsTransport(http.DefaultTransport, "dashboard-api"))
 
 	want := &gqlworkspace.PublicWorkspace{
-		ID:    privTargetTeamWS,
-		Name:  "target team",
-		Alias: "privacy-target-team",
+		ID:                   privTargetTeamWS,
+		Name:                 "target team",
+		Alias:                "privacy-target-team",
+		MemberCount:          1,
+		NonReaderMemberCount: 1,
 		Members: []gqlworkspace.PublicWorkspaceMember{
-			{Name: privTargetName, Alias: privTargetAlias, PhotoURL: "https://target.example.com/photo.png"},
+			{ID: privTarget, Name: privTargetName, Alias: privTargetAlias, PhotoURL: "https://target.example.com/photo.png"},
 		},
 	}
 
@@ -41,10 +44,32 @@ func TestGQLClient_PublicWorkspaceWithoutToken(t *testing.T) {
 		require.Equal(t, want, got)
 	})
 
+	t.Run("profile and counts", func(t *testing.T) {
+		got, err := c.WorkspaceRepo.FindPublicByID(ctx, pvWS.String())
+		require.NoError(t, err)
+		require.Equal(t, "pv description", got.Description)
+		require.Equal(t, "https://pv.example.com", got.Website)
+		require.Equal(t, 3, got.MemberCount)
+		require.Equal(t, 2, got.NonReaderMemberCount)
+		require.Len(t, got.Members, 3)
+	})
+
 	t.Run("not found", func(t *testing.T) {
 		_, err := c.WorkspaceRepo.FindPublicByAlias(ctx, "no-such-workspace")
 		require.True(t, gqlworkspace.ErrWorkspaceNotFound(err), "got %v", err)
 		_, err = c.WorkspaceRepo.FindPublicByID(ctx, id.NewWorkspaceID().String())
 		require.True(t, gqlworkspace.ErrWorkspaceNotFound(err), "got %v", err)
 	})
+}
+
+func TestGQLClient_PublicUsersWithoutToken(t *testing.T) {
+	ctx := context.Background()
+	repos := memory.New()
+	require.NoError(t, seedPublicView(ctx, repos))
+	url := startServerURL(t, &app.Config{}, repos, nil, false)
+	c := gqlclient.NewClient(url, 10, gqlclient.NewAccountsTransport(http.DefaultTransport, "dashboard-api"))
+
+	got, err := c.UserRepo.FindPublicByIDs(ctx, []string{pvWriter.String(), pvGone.String()})
+	require.NoError(t, err)
+	require.Equal(t, []gqluser.PublicUser{{ID: pvWriter, Name: "PV Writer", Alias: "pv-writer"}}, got)
 }
