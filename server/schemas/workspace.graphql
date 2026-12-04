@@ -34,16 +34,26 @@ type WorkspaceMetadata {
 
 """
 A workspace as an anonymous caller may see it. It leaves out member roles,
-emails and user IDs (ADR-0003 decision 2).
+emails and integrations (ADR-0003 decision 2).
 """
 type PublicWorkspace {
     id: ID!
     name: String!
     alias: String!
+    personal: Boolean!
+    description: String!
+    website: String!
+    photoURL: String!
+    "Number of user members whose account still exists, the length of members."
+    memberCount: Int!
+    "Number of those members whose role is not reader."
+    nonReaderMemberCount: Int!
     members: [PublicWorkspaceMember!]!
 }
 
 type PublicWorkspaceMember {
+    "The member's user ID."
+    id: ID! @visibility(level: PUBLIC)
     name: String! @visibility(level: PUBLIC)
     alias: String! @visibility(level: PUBLIC)
     photoURL: String! @visibility(level: PUBLIC)

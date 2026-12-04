@@ -196,16 +196,34 @@ type PolicyVersion struct {
 	Version       string    `json:"version"`
 }
 
+// A user as any caller may see it (ADR-0003 decision 2).
+type PublicUser struct {
+	ID       ID     `json:"id"`
+	Name     string `json:"name"`
+	Alias    string `json:"alias"`
+	PhotoURL string `json:"photoURL"`
+}
+
 // A workspace as an anonymous caller may see it. It leaves out member roles,
-// emails and user IDs (ADR-0003 decision 2).
+// emails and integrations (ADR-0003 decision 2).
 type PublicWorkspace struct {
-	ID      ID                       `json:"id"`
-	Name    string                   `json:"name"`
-	Alias   string                   `json:"alias"`
-	Members []*PublicWorkspaceMember `json:"members"`
+	ID          ID     `json:"id"`
+	Name        string `json:"name"`
+	Alias       string `json:"alias"`
+	Personal    bool   `json:"personal"`
+	Description string `json:"description"`
+	Website     string `json:"website"`
+	PhotoURL    string `json:"photoURL"`
+	// Number of user members whose account still exists, the length of members.
+	MemberCount int `json:"memberCount"`
+	// Number of those members whose role is not reader.
+	NonReaderMemberCount int                      `json:"nonReaderMemberCount"`
+	Members              []*PublicWorkspaceMember `json:"members"`
 }
 
 type PublicWorkspaceMember struct {
+	// The member's user ID.
+	ID       ID     `json:"id"`
 	Name     string `json:"name"`
 	Alias    string `json:"alias"`
 	PhotoURL string `json:"photoURL"`

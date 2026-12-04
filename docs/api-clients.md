@@ -349,6 +349,7 @@ This table does not limit a user token. For a user token, the user's roles decid
 | GraphQL query `me` |  |  | yes |
 | GraphQL query `node` |  | yes |  |
 | GraphQL query `nodes` |  | yes |  |
+| GraphQL query `publicUsers` | yes |  |  |
 | GraphQL query `publicWorkspace` | yes | yes |  |
 | GraphQL mutation `deleteWorkspace` |  | yes |  |
 | GraphQL mutation `leaveAllWorkspaces` |  | yes |  |
