@@ -29,7 +29,7 @@ workflows:
         - 'golangci/golangci-lint-action@v6.5.2'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/deploy_server_nightly.yml':
-        - 'google-github-actions/auth@v2.1.13'
+        - 'google-github-actions/auth@v3.0.0'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/pr_title.yml':
         - 'actions/labeler@v4.3.0'
@@ -47,7 +47,7 @@ workflows:
         - 'softprops/action-gh-release@v2.6.2'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/run-migration.yml':
-        - 'google-github-actions/auth@v2.1.13'
+        - 'google-github-actions/auth@v3.0.0'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/staging.yml':
         - 'actions/checkout@v6.0.1'
@@ -114,9 +114,9 @@ dependencies:
         commit: 'sha1-55c2c1448f86e01eaae002a5a3a9624417608d84'
         owner_id: 35628013
         repo_id: 232539879
-    'google-github-actions/auth@v2.1.13':
-        ref: 'v2.1.13'
-        commit: 'sha1-c200f3691d83b41bf9bbd8638997a462592937ed'
+    'google-github-actions/auth@v3.0.0':
+        ref: 'v3.0.0'
+        commit: 'sha1-7c6bc770dae815cd3e89ee6cdf493a5fab2cc093'
         owner_id: 71461757
         repo_id: 407242578
     'mathieudutour/github-tag-action@v6.2':
