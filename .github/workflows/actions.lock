@@ -35,7 +35,7 @@ workflows:
         - 'actions/labeler@v4.3.0'
         - 'amannn/action-semantic-pull-request@v6.1.1'
         - 'step-security/harden-runner@v2.16.1'
-        - 'toshimaru/auto-author-assign@v2.1.0'
+        - 'toshimaru/auto-author-assign@v3.1.1'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
@@ -139,8 +139,8 @@ dependencies:
         commit: 'sha1-fe104658747b27e96e4f7e80cd0a94068e53901d'
         owner_id: 88700172
         repo_id: 422287306
-    'toshimaru/auto-author-assign@v2.1.0':
-        ref: 'v2.1.0'
-        commit: 'sha1-ebd30f10fb56e46eb0759a14951f36991426fed0'
+    'toshimaru/auto-author-assign@v3.1.1':
+        ref: 'v3.1.1'
+        commit: 'sha1-415448809ea5ba0e171b251632720b009df3d8d6'
         owner_id: 803398
         repo_id: 255515795
