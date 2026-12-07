@@ -143,10 +143,10 @@ func TestWorkspace_LeaveAllAsIntegration_SkipsAConcurrentRemoval(t *testing.T) {
 	ids := keysOf(f.roles)
 	gone := ids[0]
 	f.db.Workspace = &afterFindByIntegration{Repo: f.db.Workspace, hook: func() {
-		ws, err := f.db.Workspace.(*afterFindByIntegration).Repo.FindByID(ctx, gone)
+		ws, err := f.db.Workspace.(*afterFindByIntegration).FindByID(ctx, gone)
 		require.NoError(t, err)
 		require.NoError(t, ws.Members().DeleteIntegration(f.iid))
-		require.NoError(t, f.db.Workspace.(*afterFindByIntegration).Repo.Save(ctx, ws))
+		require.NoError(t, f.db.Workspace.(*afterFindByIntegration).Save(ctx, ws))
 	}}
 	uc := NewWorkspace(f.db, nil, &fakeCerbos{allowed: true})
 

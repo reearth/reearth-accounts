@@ -89,7 +89,7 @@ func (i *Scim) removePermittable(ctx context.Context, workspaceID workspace.ID, 
 	}
 	before := p.UpdatedAt()
 	p.RemoveWorkspaceRole(workspaceID)
-	if p.UpdatedAt() == before {
+	if p.UpdatedAt().Equal(before) {
 		return nil
 	}
 	return i.permittableRepo.Save(ctx, *p)

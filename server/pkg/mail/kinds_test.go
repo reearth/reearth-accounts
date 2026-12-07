@@ -15,6 +15,7 @@ import (
 
 func TestKindsListsEveryDeclaredKind(t *testing.T) {
 	fset := token.NewFileSet()
+	//nolint:staticcheck // ParseDir's build-tag blind spot does not matter here: no file in this package is build-tagged.
 	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool {
 		return !strings.HasSuffix(fi.Name(), "_test.go")
 	}, 0)
