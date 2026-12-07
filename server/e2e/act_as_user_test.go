@@ -475,12 +475,20 @@ func seedActAsUserWithPermission(ctx context.Context, r *repo.Container) error {
 	if err := seedActAsUser(ctx, r); err != nil {
 		return err
 	}
-	for uid, name := range map[user.ID]string{auSubject: "role1", privTarget: "role2"} {
-		rl := role.New().NewID().Name(name).MustBuild()
+	editor := role.New().NewID().Name("workspace_editor").MustBuild()
+	if err := r.Role.Save(ctx, *editor); err != nil {
+		return err
+	}
+	for uid, grant := range map[user.ID]struct {
+		role string
+		ws   id.WorkspaceID
+	}{auSubject: {"role1", auShared}, privTarget: {"role2", privTargetTeamWS}} {
+		rl := role.New().NewID().Name(grant.role).MustBuild()
 		if err := r.Role.Save(ctx, *rl); err != nil {
 			return err
 		}
-		p, err := permittable.New().NewID().UserID(uid).RoleIDs([]id.RoleID{rl.ID()}).Build()
+		p, err := permittable.New().NewID().UserID(uid).RoleIDs([]id.RoleID{rl.ID()}).
+			WorkspaceRoles([]permittable.WorkspaceRole{permittable.NewWorkspaceRole(grant.ws, editor.ID())}).Build()
 		if err != nil {
 			return err
 		}
@@ -491,6 +499,10 @@ func seedActAsUserWithPermission(ctx context.Context, r *repo.Container) error {
 	return nil
 }
 
+type permissionCheck struct {
+	action, workspaceAlias string
+}
+
 func TestActAsUser_CheckPermission(t *testing.T) {
 	cerbos, err := newCerbosContainer()
 	require.NoError(t, err)
@@ -498,33 +510,56 @@ func TestActAsUser_CheckPermission(t *testing.T) {
 	s := startActAsUserServerWith(t, false, cerbos.getAddress(), seedActAsUserWithPermission)
 	asTarget := actingFor(s.idp.clientToken(t, "svc-users"), "user:"+privTarget.String())
 
-	rest := func(s actAsUserServer, h map[string]string, action string) *httpexpect.Object {
-		return s.e.POST("/api/permissions/check").WithHeaders(h).
-			WithJSON(map[string]any{"service": "service", "resource": "resource", "action": action}).
+	rest := func(s actAsUserServer, h map[string]string, c permissionCheck) *httpexpect.Object {
+		body := map[string]any{"service": "service", "resource": "resource", "action": c.action}
+		if c.workspaceAlias != "" {
+			body["workspace_alias"] = c.workspaceAlias
+		}
+		return s.e.POST("/api/permissions/check").WithHeaders(h).WithJSON(body).
 			Expect().Status(http.StatusOK).JSON().Object()
 	}
-	graphql := func(t *testing.T, s actAsUserServer, h map[string]string, action string) *httpexpect.Object {
-		o, raw := s.gql(h, `{ checkPermission(input: {service: "service", resource: "resource", action: "`+action+`"}) { allowed } }`)
+	graphql := func(t *testing.T, s actAsUserServer, h map[string]string, c permissionCheck) *httpexpect.Object {
+		alias := ""
+		if c.workspaceAlias != "" {
+			alias = `, workspaceAlias: "` + c.workspaceAlias + `"`
+		}
+		o, raw := s.gql(h, `{ checkPermission(input: {service: "service", resource: "resource", action: "`+c.action+`"`+alias+`}) { allowed } }`)
 		require.Nil(t, o.Raw()["errors"], raw)
 		return o.Value("data").Object().Value("checkPermission").Object()
 	}
+	expect := func(t *testing.T, h map[string]string, want map[permissionCheck]bool) {
+		s := s.at(t)
+		for c, allowed := range want {
+			rest(s, h, c).HasValue("allowed", allowed)
+			graphql(t, s, h, c).HasValue("allowed", allowed)
+		}
+	}
 
+	subjectDecisions := map[permissionCheck]bool{
+		{action: "read"}: true,
+		{action: "edit"}: false,
+		{action: "edit", workspaceAlias: "act-as-shared"}:       true,
+		{action: "edit", workspaceAlias: "privacy-target-team"}: false,
+	}
 	callers := s.callers()
 	callers["the subject's own token"] = s.ownTokens
 	for name, h := range callers {
-		t.Run(name+" gets the subject's decision", func(t *testing.T) {
-			s := s.at(t)
-			for action, allowed := range map[string]bool{"read": true, "edit": false} {
-				rest(s, h, action).HasValue("allowed", allowed)
-				graphql(t, s, h, action).HasValue("allowed", allowed)
-			}
-		})
+		t.Run(name+" gets the subject's decision", func(t *testing.T) { expect(t, h, subjectDecisions) })
 	}
 
+	t.Run("a rule that requires the user's token allows only the user's own token", func(t *testing.T) {
+		expect(t, s.ownTokens, map[permissionCheck]bool{{action: "read_with_token"}: true})
+		for _, h := range s.callers() {
+			expect(t, h, map[permissionCheck]bool{{action: "read_with_token"}: false})
+		}
+	})
+
 	t.Run("a client acting for another user gets that user's decision", func(t *testing.T) {
-		s := s.at(t)
-		rest(s, asTarget, "read").HasValue("allowed", false)
-		graphql(t, s, asTarget, "read").HasValue("allowed", false)
+		expect(t, asTarget, map[permissionCheck]bool{
+			{action: "read"}: false,
+			{action: "edit", workspaceAlias: "privacy-target-team"}: true,
+			{action: "edit", workspaceAlias: "act-as-shared"}:       false,
+		})
 	})
 }
 
