@@ -55,4 +55,4 @@ jobs:
           uses: step-security/harden-runner@v2.16.1
           with:
             egress-policy: audit
-        - uses: toshimaru/auto-author-assign@v2.1.0
+        - uses: toshimaru/auto-author-assign@v3.1.1
