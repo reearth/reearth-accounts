@@ -1,67 +1,67 @@
 module github.com/reearth/reearth-accounts/server
 
-go 1.26.11
+go 1.27.4
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0
-	cloud.google.com/go/storage v1.57.2
-	firebase.google.com/go/v4 v4.19.0
-	github.com/99designs/gqlgen v0.17.84
+	cloud.google.com/go/storage v1.71.1
+	firebase.google.com/go/v4 v4.23.0
+	github.com/99designs/gqlgen v0.17.98
 	github.com/Khan/genqlient v0.8.1
-	github.com/avast/retry-go/v4 v4.7.0
-	github.com/cerbos/cerbos-sdk-go v0.3.13
-	github.com/cerbos/cerbos/api/genpb v0.47.0
-	github.com/exaring/otelpgx v0.9.3
+	github.com/avast/retry-go/v5 v5.1.1
+	github.com/cerbos/cerbos-sdk-go v0.4.5
+	github.com/cerbos/cerbos/api/genpb v0.58.0
+	github.com/exaring/otelpgx v0.13.0
 	github.com/gavv/httpexpect/v2 v2.17.0
-	github.com/go-playground/locales v0.14.1
-	github.com/go-playground/universal-translator v0.18.1
-	github.com/go-playground/validator/v10 v10.28.0
-	github.com/goforj/wire v1.2.0
+	github.com/go-playground/locales v0.14.2
+	github.com/go-playground/universal-translator v0.18.2
+	github.com/go-playground/validator/v10 v10.30.6
+	github.com/goforj/wire v1.3.1
 	github.com/golang-jwt/jwt v3.2.2+incompatible
 	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/golang-migrate/migrate/v4 v4.19.1
+	github.com/golang-migrate/migrate/v4 v4.20.1
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
-	github.com/hasura/go-graphql-client v0.15.0
-	github.com/invopop/jsonschema v0.13.0
-	github.com/jackc/pgx/v5 v5.9.2
-	github.com/jarcoal/httpmock v1.4.1
+	github.com/hasura/go-graphql-client v0.16.0
+	github.com/invopop/jsonschema v0.14.0
+	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jarcoal/httpmock v1.4.2
 	github.com/joho/godotenv v1.5.1
 	github.com/kelseyhightower/envconfig v1.4.0
-	github.com/labstack/echo/v4 v4.16.3
+	github.com/labstack/echo/v5 v5.4.7
 	github.com/labstack/gommon v0.5.0
-	github.com/oklog/ulid v1.3.1
+	github.com/oklog/ulid/v2 v2.1.2
 	github.com/reearth/reearthx v0.0.0-20261204051044-42244804b833
-	github.com/samber/lo v1.52.0
+	github.com/samber/lo v1.53.0
 	github.com/sourcegraph/conc v0.3.0
 	github.com/square/mongo-lock v0.0.0-20230808145049-cfcf499f6bf0
 	github.com/stretchr/testify v1.12.1
-	github.com/swaggo/echo-swagger v1.5.2
+	github.com/swaggo/echo-swagger/v2 v2.0.1
 	github.com/swaggo/swag v1.16.6
-	github.com/testcontainers/testcontainers-go v0.40.0
-	github.com/testcontainers/testcontainers-go/modules/mongodb v0.40.0
-	github.com/testcontainers/testcontainers-go/modules/postgres v0.40.0
+	github.com/testcontainers/testcontainers-go v0.45.0
+	github.com/testcontainers/testcontainers-go/modules/mongodb v0.45.0
+	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	github.com/vektah/dataloaden v0.3.0
-	github.com/vektah/gqlparser/v2 v2.5.31
-	go.mongodb.org/mongo-driver v1.17.9
+	github.com/vektah/gqlparser/v2 v2.5.64
+	go.mongodb.org/mongo-driver/v2 v2.10.1
 	go.opentelemetry.io/contrib/detectors/gcp v1.47.0
-	go.opentelemetry.io/contrib/instrumentation/github.com/labstack/echo/otelecho v0.70.0
-	go.opentelemetry.io/contrib/instrumentation/go.mongodb.org/mongo-driver/mongo/otelmongo v0.71.0
-	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.71.0
+	go.opentelemetry.io/contrib/instrumentation/github.com/labstack/echo/otelecho v0.71.0
+	go.opentelemetry.io/contrib/instrumentation/go.mongodb.org/mongo-driver/mongo/otelmongo v0.72.0
+	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.uber.org/mock v0.6.0
 	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.62.0
-	golang.org/x/oauth2 v0.37.0
+	golang.org/x/net v0.63.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/text v0.44.0
-	golang.org/x/time v0.15.0
-	golang.org/x/tools v0.52.0
-	google.golang.org/api v0.264.0
-	google.golang.org/grpc v1.83.2
-	gopkg.in/go-jose/go-jose.v2 v2.6.3
+	golang.org/x/time v0.16.0
+	golang.org/x/tools v0.53.0
+	google.golang.org/api v0.317.0
+	google.golang.org/grpc v1.85.0
+	gopkg.in/go-jose/go-jose.v4 v4.1.9
 )
 
 require (
