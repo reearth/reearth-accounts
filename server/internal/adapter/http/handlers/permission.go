@@ -17,22 +17,18 @@ func NewPermissionHandler() *PermissionHandler { return &PermissionHandler{} }
 
 // Check godoc
 // @Tags Permission
-// @Summary Check a permission for the current user
+// @Summary Check a permission for the current user, or for the user a client acts for
 // @Security BearerAuth
 // @Accept json
 // @Produce json
 // @Param body body httpmodel.CheckPermissionRequest true "service/resource/action"
 // @Success 200 {object} httpmodel.CheckPermissionResponse
 // @Failure 401 {object} internal.ErrorResponse
+// @Failure 403 {object} internal.ErrorResponse
 // @Router /api/permissions/check [post]
-//
-// The route is gated by APIKeyOrAuth, but the interactor needs a concrete user, so a
-// resolved user is still required: when absent the handler returns 401 Unauthorized
-// (the REST-appropriate status; the GraphQL resolver instead returns ErrNotFound).
-// M2M callers must therefore present a user token; the API-key gate only governs route entry.
 func (h *PermissionHandler) Check(c echo.Context) error {
 	ctx := c.Request().Context()
-	if adapter.ClientCallOf(ctx) != nil {
+	if !adapter.ClientAdmitted(ctx, adapter.UserClients) {
 		return httpinternal.ErrClientRouteClosed
 	}
 	req := &httpmodel.CheckPermissionRequest{}

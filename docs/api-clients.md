@@ -335,10 +335,12 @@ This table does not limit a user token. For a user token, the user's roles decid
 | REST `PATCH /api/workspaces/:id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/integrations/:integration_id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/members/:user_id` |  | yes |  |
+| REST `POST /api/permissions/check` |  |  | yes |
 | REST `POST /api/workspaces/:id/deactivate` |  | yes |  |
 | REST `POST /api/workspaces/:id/restore` |  | yes |  |
 | GraphQL query `actingIntegration` |  | yes |  |
 | GraphQL query `authConfig` | yes | yes |  |
+| GraphQL query `checkPermission` |  |  | yes |
 | GraphQL query `findByAlias` | yes | yes |  |
 | GraphQL query `findByID` | yes | yes |  |
 | GraphQL query `findByIDs` | yes | yes |  |

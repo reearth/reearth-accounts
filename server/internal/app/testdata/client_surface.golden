@@ -7,6 +7,7 @@ graphql mutation updateUserOfWorkspace                               integration
 graphql mutation updateWorkspace                                     integration
 graphql query actingIntegration                                      integration
 graphql query authConfig                                             anonymous,integration
+graphql query checkPermission                                        user
 graphql query findByAlias                                            anonymous,integration
 graphql query findByID                                               anonymous,integration
 graphql query findByIDs                                              anonymous,integration
@@ -33,5 +34,6 @@ rest    PATCH /api/service/workspaces/:id/members/:user_id           integration
 rest    PATCH /api/workspaces/:id                                    integration
 rest    PATCH /api/workspaces/:id/integrations/:integration_id       integration
 rest    PATCH /api/workspaces/:id/members/:user_id                   integration
+rest    POST /api/permissions/check                                  user
 rest    POST /api/workspaces/:id/deactivate                          integration
 rest    POST /api/workspaces/:id/restore                             integration

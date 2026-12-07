@@ -65,8 +65,8 @@ func TestClientSurface_UserReadList(t *testing.T) {
 			fields = append(fields, string(f.op)+" "+f.name)
 		}
 	}
-	assert.ElementsMatch(t, []string{"GET /api/users/me", "GET /api/workspaces"}, rest)
-	assert.ElementsMatch(t, []string{"query me", "query findByUser", "query findByUserWithPagination"}, fields)
+	assert.ElementsMatch(t, []string{"GET /api/users/me", "GET /api/workspaces", "POST /api/permissions/check"}, rest)
+	assert.ElementsMatch(t, []string{"query me", "query findByUser", "query findByUserWithPagination", "query checkPermission"}, fields)
 }
 
 type clientSurface struct {

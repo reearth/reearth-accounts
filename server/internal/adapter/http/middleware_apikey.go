@@ -45,14 +45,10 @@ func skipJWTOnAPIKey(jwt echo.MiddlewareFunc, apiKeys ...string) echo.Middleware
 	}
 }
 
-// APIKeyOrAuth allows a request through if EITHER a valid M2M API key is presented
-// (Authorization: Bearer <key> matching cfgKey) OR the user is already authenticated
-// by a preceding JWT middleware. Used for service-to-service routes (findOrCreate,
-// checkPermission) that accept JWT or M2M.
-func APIKeyOrAuth(cfgKey string) echo.MiddlewareFunc {
+func APIKeyOrAuth(cfgKey string, clients adapter.ClientAccess) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			if adapter.ClientCallOf(c.Request().Context()) != nil {
+			if !adapter.ClientAdmitted(c.Request().Context(), clients) {
 				return httpinternal.ErrClientRouteClosed
 			}
 			if httpinternal.User(c) != nil {

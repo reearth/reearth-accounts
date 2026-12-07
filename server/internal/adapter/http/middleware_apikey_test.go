@@ -93,7 +93,7 @@ func TestAPIKeyOrAuth(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		c := e.NewContext(req, rec)
-		mw := APIKeyOrAuth(cfgKey)
+		mw := APIKeyOrAuth(cfgKey, 0)
 		if err := mw(ok)(c); err != nil {
 			httpinternal.CustomHTTPErrorHandler(err, c)
 		}
@@ -121,20 +121,20 @@ func TestAPIKeyOrAuth(t *testing.T) {
 	})
 }
 
-func TestAPIKeyOrAuth_RefusesClientCalls(t *testing.T) {
+func TestAPIKeyOrAuth_ClientCalls(t *testing.T) {
 	u := user.New().NewID().Name("u").Email("u@example.com").MustBuild()
 	uid := u.ID()
 	iid := id.NewIntegrationID()
 	svc := &workspace.Client{ID: "svc", Name: "svc"}
 	ok := func(c echo.Context) error { return c.String(http.StatusOK, "ok") }
-	call := func(ctx context.Context, authHeader string) int {
+	call := func(clients adapter.ClientAccess, ctx context.Context, authHeader string) int {
 		req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
 		if authHeader != "" {
 			req.Header.Set(echo.HeaderAuthorization, authHeader)
 		}
 		rec := httptest.NewRecorder()
 		c := echo.New().NewContext(req, rec)
-		if err := APIKeyOrAuth("secret")(ok)(c); err != nil {
+		if err := APIKeyOrAuth("secret", clients)(ok)(c); err != nil {
 			httpinternal.CustomHTTPErrorHandler(err, c)
 		}
 		return rec.Code
@@ -150,8 +150,14 @@ func TestAPIKeyOrAuth_RefusesClientCalls(t *testing.T) {
 	}).Attach(bg)
 	plainUser := adapter.AttachOperator(adapter.AttachUser(bg, u), &workspace.Operator{User: &uid})
 
-	assert.Equal(t, http.StatusForbidden, call(actingForUser, ""), "a client acting for a user")
-	assert.Equal(t, http.StatusForbidden, call(actingForIntegration, ""), "a client acting for an integration")
-	assert.Equal(t, http.StatusOK, call(plainUser, ""), "a user's own token")
-	assert.Equal(t, http.StatusOK, call(bg, bearerPrefix+"secret"), "the static key")
+	anonymous := (&adapter.ClientCall{Client: svc}).Attach(bg)
+
+	for _, clients := range []adapter.ClientAccess{0, adapter.UserClients} {
+		assert.Equal(t, http.StatusForbidden, call(clients, actingForIntegration, ""), "a client acting for an integration, admitting %s", clients)
+		assert.Equal(t, http.StatusForbidden, call(clients, anonymous, ""), "an anonymous client, admitting %s", clients)
+		assert.Equal(t, http.StatusOK, call(clients, plainUser, ""), "a user's own token, admitting %s", clients)
+		assert.Equal(t, http.StatusOK, call(clients, bg, bearerPrefix+"secret"), "the static key, admitting %s", clients)
+	}
+	assert.Equal(t, http.StatusForbidden, call(0, actingForUser, ""), "a client acting for a user where no client is admitted")
+	assert.Equal(t, http.StatusOK, call(adapter.UserClients, actingForUser, ""), "a client acting for a user where user clients are admitted")
 }
