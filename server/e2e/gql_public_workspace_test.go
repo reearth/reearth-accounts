@@ -153,7 +153,7 @@ func TestPublicWorkspace_Anonymous(t *testing.T) {
 // A caller that moves from findByID to the public view sees the same member
 // count, and the same count of members who are not readers.
 func TestPublicWorkspace_CountsMatchTheFullQuery(t *testing.T) {
-	e, _ := StartServer(t, &app.Config{}, false, seedPublicView)
+	e, _ := StartServer(t, &app.Config{StorageIsLocal: true}, false, seedPublicView)
 
 	full := postGQL(t, e, &privTarget, `{ findByID(id: "`+pvWS.String()+`") { members { ... on WorkspaceUserMember { role } } } }`).
 		Value("findByID").Object().Value("members").Array()
@@ -171,7 +171,7 @@ func TestPublicWorkspace_CountsMatchTheFullQuery(t *testing.T) {
 }
 
 func TestPublicUsers_Anonymous(t *testing.T) {
-	e, _ := StartServerNoDebug(t, &app.Config{}, false, seedPublicView)
+	e, _ := StartServerNoDebug(t, &app.Config{StorageIsLocal: true}, false, seedPublicView)
 
 	t.Run("profiles of known users, unknown IDs left out", func(t *testing.T) {
 		res := anonGQL(e, `query($ids: [ID!]!) { publicUsers(ids: $ids) { id name alias } }`,
@@ -209,6 +209,7 @@ func TestPublicUsers_Anonymous(t *testing.T) {
 
 func TestPublicUsers_CountsAsAUserLookup(t *testing.T) {
 	e, _ := StartServer(t, &app.Config{
+		StorageIsLocal:  true,
 		UserLookupLimit: ratelimit.Config{Enforce: true, PerMinute: 1, Burst: 2},
 	}, false, seedPublicView)
 	q := fmt.Sprintf(`{ publicUsers(ids: ["%s"]) { id } }`, privTarget)
