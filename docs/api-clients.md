@@ -200,7 +200,7 @@ With `user:<id>`, accounts authorizes the call as that user, but only on the rea
 | REST `GET /api/workspaces?user_id=<user ID>` | The user's workspaces. `user_id` must be the same user, or the call gets `403`. With `ids`, `name`, or `alias` instead, you get only workspaces that the user belongs to. |
 | GraphQL `me` | The user's profile and personal workspace. |
 | GraphQL `findByUser`, `findByUserWithPagination` | The user's workspaces with member IDs and roles. `userId` must be the same user. |
-| REST `POST /api/permissions/check`, GraphQL `checkPermission` | The user's permission decision: whether that user may take the action. The decision is always for the user in the header. |
+| REST `POST /api/permissions/check`, GraphQL `checkPermission` | The user's permission decision: whether that user may take the action. The decision is always for the user in the header, and it is made without the user's token, so a policy rule that requires the token denies it. |
 
 ```sh
 curl -H "Authorization: Bearer $CLIENT_TOKEN" \
