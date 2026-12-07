@@ -438,7 +438,7 @@ func (e *ClientSubject) UnmarshalGQL(v any) error {
 }
 
 func (e ClientSubject) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *ClientSubject) UnmarshalJSON(b []byte) error {
@@ -493,7 +493,7 @@ func (e *NodeType) UnmarshalGQL(v any) error {
 }
 
 func (e NodeType) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *NodeType) UnmarshalJSON(b []byte) error {
@@ -552,7 +552,7 @@ func (e *Role) UnmarshalGQL(v any) error {
 }
 
 func (e Role) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *Role) UnmarshalJSON(b []byte) error {
@@ -609,7 +609,7 @@ func (e *Theme) UnmarshalGQL(v any) error {
 }
 
 func (e Theme) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *Theme) UnmarshalJSON(b []byte) error {
@@ -671,7 +671,7 @@ func (e *VisibilityLevel) UnmarshalGQL(v any) error {
 }
 
 func (e VisibilityLevel) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
 }
 
 func (e *VisibilityLevel) UnmarshalJSON(b []byte) error {

@@ -2,5 +2,28 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>reearth/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "Major Go module bumps change import paths (echo/v5, mongo-driver/v2, ...) and need code changes, so keep them out of the grouped minor/patch PR and give each its own PR.",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["major"],
+      "groupName": null,
+      "groupSlug": null
+    },
+    {
+      "description": "Bump the Go toolchain on its own: the go directive in server/go.mod and the golang images move together, and go.work plus GO_VERSION in ci_server.yml must be updated in the same PR by hand.",
+      "matchDepNames": ["go", "golang"],
+      "matchManagers": ["gomod", "dockerfile"],
+      "groupName": "Go toolchain",
+      "groupSlug": "go-toolchain"
+    },
+    {
+      "description": "gopkg.in/go-jose/go-jose.v4 does not exist (v3+ lives at github.com/go-jose/go-jose/vN); Renovate's path rewrite breaks go.sum. Migrate by hand.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["gopkg.in/go-jose/go-jose.v2"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
   ]
 }

@@ -165,7 +165,7 @@ type linkOverrideClient struct {
 }
 
 func (l *linkOverrideClient) EmailVerificationLink(_ context.Context, email string) (string, error) {
-	l.fakeAuthClient.verifyLinkEmail = email
+	l.verifyLinkEmail = email
 	return l.link, nil
 }
 
