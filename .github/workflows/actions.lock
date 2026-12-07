@@ -29,13 +29,13 @@ workflows:
         - 'golangci/golangci-lint-action@v9.3.0'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/deploy_server_nightly.yml':
-        - 'google-github-actions/auth@v2.1.13'
+        - 'google-github-actions/auth@v3.0.0'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/pr_title.yml':
         - 'actions/labeler@v4.3.0'
         - 'amannn/action-semantic-pull-request@v6.1.1'
         - 'step-security/harden-runner@v2.16.1'
-        - 'toshimaru/auto-author-assign@v2.1.0'
+        - 'toshimaru/auto-author-assign@v3.1.1'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
@@ -44,29 +44,24 @@ workflows:
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
         - 'mathieudutour/github-tag-action@v6.2'
-        - 'softprops/action-gh-release@v2.6.2'
+        - 'softprops/action-gh-release@v3.0.5'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/run-migration.yml':
-        - 'google-github-actions/auth@v2.1.13'
+        - 'google-github-actions/auth@v3.0.0'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/staging.yml':
-        - 'actions/checkout@v6.0.1'
-        - 'actions/create-github-app-token@v2.2.1'
+        - 'actions/checkout@v7.0.1'
+        - 'actions/create-github-app-token@v3.4.0'
         - 'step-security/harden-runner@v2.16.1'
 dependencies:
-    'actions/checkout@v6.0.1':
-        ref: 'v6.0.1'
-        commit: 'sha1-8e8c483db84b4bee98b60c0593521ed34d9990e8'
-        owner_id: 44036562
-        repo_id: 197814629
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'actions/create-github-app-token@v2.2.1':
-        ref: 'v2.2.1'
-        commit: 'sha1-29824e69f54612133e76f7eaac726eef6c875baf'
+    'actions/create-github-app-token@v3.4.0':
+        ref: 'v3.4.0'
+        commit: 'sha1-f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
         owner_id: 44036562
         repo_id: 642580244
     'actions/download-artifact@v8.0.2':
@@ -114,9 +109,9 @@ dependencies:
         commit: 'sha1-ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a'
         owner_id: 35628013
         repo_id: 232539879
-    'google-github-actions/auth@v2.1.13':
-        ref: 'v2.1.13'
-        commit: 'sha1-c200f3691d83b41bf9bbd8638997a462592937ed'
+    'google-github-actions/auth@v3.0.0':
+        ref: 'v3.0.0'
+        commit: 'sha1-7c6bc770dae815cd3e89ee6cdf493a5fab2cc093'
         owner_id: 71461757
         repo_id: 407242578
     'mathieudutour/github-tag-action@v6.2':
@@ -129,9 +124,9 @@ dependencies:
         commit: 'sha1-9200e69727eb73eb060652b19946b8a2fdfb654b'
         owner_id: 78837781
         repo_id: 948925260
-    'softprops/action-gh-release@v2.6.2':
-        ref: 'v2.6.2'
-        commit: 'sha1-3bb12739c298aeb8a4eeaf626c5b8d85266b0e65'
+    'softprops/action-gh-release@v3.0.5':
+        ref: 'v3.0.5'
+        commit: 'sha1-88b783939ccdbabad21b9a37510aed7fad5f2e60'
         owner_id: 2242
         repo_id: 204253808
     'step-security/harden-runner@v2.16.1':
@@ -139,8 +134,8 @@ dependencies:
         commit: 'sha1-fe104658747b27e96e4f7e80cd0a94068e53901d'
         owner_id: 88700172
         repo_id: 422287306
-    'toshimaru/auto-author-assign@v2.1.0':
-        ref: 'v2.1.0'
-        commit: 'sha1-ebd30f10fb56e46eb0759a14951f36991426fed0'
+    'toshimaru/auto-author-assign@v3.1.1':
+        ref: 'v3.1.1'
+        commit: 'sha1-415448809ea5ba0e171b251632720b009df3d8d6'
         owner_id: 803398
         repo_id: 255515795
