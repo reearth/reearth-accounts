@@ -44,7 +44,7 @@ workflows:
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
         - 'mathieudutour/github-tag-action@v6.2'
-        - 'softprops/action-gh-release@v2.6.2'
+        - 'softprops/action-gh-release@v3.0.5'
         - 'step-security/harden-runner@v2.16.1'
     '.github/workflows/run-migration.yml':
         - 'google-github-actions/auth@v2.1.13'
@@ -129,9 +129,9 @@ dependencies:
         commit: 'sha1-9200e69727eb73eb060652b19946b8a2fdfb654b'
         owner_id: 78837781
         repo_id: 948925260
-    'softprops/action-gh-release@v2.6.2':
-        ref: 'v2.6.2'
-        commit: 'sha1-3bb12739c298aeb8a4eeaf626c5b8d85266b0e65'
+    'softprops/action-gh-release@v3.0.5':
+        ref: 'v3.0.5'
+        commit: 'sha1-88b783939ccdbabad21b9a37510aed7fad5f2e60'
         owner_id: 2242
         repo_id: 204253808
     'step-security/harden-runner@v2.16.1':
