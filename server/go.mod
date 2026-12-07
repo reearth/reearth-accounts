@@ -1,12 +1,12 @@
 module github.com/reearth/reearth-accounts/server
 
-go 1.27.4
+go 1.26.11
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0
 	cloud.google.com/go/storage v1.71.1
 	firebase.google.com/go/v4 v4.23.0
-	github.com/99designs/gqlgen v0.17.98
+	github.com/99designs/gqlgen v0.17.84
 	github.com/Khan/genqlient v0.8.1
 	github.com/avast/retry-go/v4 v4.7.0
 	github.com/cerbos/cerbos-sdk-go v0.4.5
@@ -42,7 +42,7 @@ require (
 	github.com/testcontainers/testcontainers-go/modules/mongodb v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	github.com/vektah/dataloaden v0.3.0
-	github.com/vektah/gqlparser/v2 v2.5.64
+	github.com/vektah/gqlparser/v2 v2.5.31
 	go.mongodb.org/mongo-driver v1.17.10
 	go.opentelemetry.io/contrib/detectors/gcp v1.47.0
 	go.opentelemetry.io/contrib/instrumentation/github.com/labstack/echo/otelecho v0.71.0

@@ -12,7 +12,14 @@
       "groupSlug": null
     },
     {
-      "description": "Bump the Go toolchain on its own: the go directive in server/go.mod and the golang images move together, and go.work plus GO_VERSION in ci_server.yml must be updated in the same PR by hand.",
+      "description": "gqlgen/gqlparser bumps propagate to every repo that imports this module (reearth-visualizer, reearth-flow, reearth-cms) and break their generated.go until they regenerate, so keep them in a separate PR to coordinate with those repos.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/99designs/gqlgen", "github.com/vektah/gqlparser/v2"],
+      "groupName": "gqlgen",
+      "groupSlug": "gqlgen"
+    },
+    {
+      "description": "Bump the Go toolchain on its own: raising the go directive in server/go.mod forces every importing repo to that Go version, the golang images move with it, and go.work plus GO_VERSION in ci_server.yml must be updated in the same PR by hand.",
       "matchDepNames": ["go", "golang"],
       "matchManagers": ["gomod", "dockerfile"],
       "groupName": "Go toolchain",
