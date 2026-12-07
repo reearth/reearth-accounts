@@ -84,8 +84,8 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	required := RequiredAuth(cfg.AuthResolver)
 	userOnly := RequiredUser(cfg.AuthResolver)
 	optional := OptionalAuth(cfg.AuthResolver)
-	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, 0)
-	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, 0)
+	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
+	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
 
 	api := e.Group("/api", base...)

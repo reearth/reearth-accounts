@@ -45,6 +45,8 @@ func skipJWTOnAPIKey(jwt echo.MiddlewareFunc, apiKeys ...string) echo.Middleware
 	}
 }
 
+// APIKeyOrAuth admits a request that carries the static key cfgKey or has an attached user,
+// and admits a client call only when clients admits its subject kind.
 func APIKeyOrAuth(cfgKey string, clients adapter.ClientAccess) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {

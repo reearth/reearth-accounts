@@ -93,7 +93,7 @@ func TestAPIKeyOrAuth(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		c := e.NewContext(req, rec)
-		mw := APIKeyOrAuth(cfgKey, 0)
+		mw := APIKeyOrAuth(cfgKey, adapter.NoClients)
 		if err := mw(ok)(c); err != nil {
 			httpinternal.CustomHTTPErrorHandler(err, c)
 		}
@@ -152,12 +152,12 @@ func TestAPIKeyOrAuth_ClientCalls(t *testing.T) {
 
 	anonymous := (&adapter.ClientCall{Client: svc}).Attach(bg)
 
-	for _, clients := range []adapter.ClientAccess{0, adapter.UserClients} {
+	for _, clients := range []adapter.ClientAccess{adapter.NoClients, adapter.UserClients} {
 		assert.Equal(t, http.StatusForbidden, call(clients, actingForIntegration, ""), "a client acting for an integration, admitting %s", clients)
 		assert.Equal(t, http.StatusForbidden, call(clients, anonymous, ""), "an anonymous client, admitting %s", clients)
 		assert.Equal(t, http.StatusOK, call(clients, plainUser, ""), "a user's own token, admitting %s", clients)
 		assert.Equal(t, http.StatusOK, call(clients, bg, bearerPrefix+"secret"), "the static key, admitting %s", clients)
 	}
-	assert.Equal(t, http.StatusForbidden, call(0, actingForUser, ""), "a client acting for a user where no client is admitted")
+	assert.Equal(t, http.StatusForbidden, call(adapter.NoClients, actingForUser, ""), "a client acting for a user where no client is admitted")
 	assert.Equal(t, http.StatusOK, call(adapter.UserClients, actingForUser, ""), "a client acting for a user where user clients are admitted")
 }
