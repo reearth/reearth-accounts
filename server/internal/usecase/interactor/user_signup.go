@@ -578,46 +578,38 @@ func (i *User) findOrCreateRole(ctx context.Context, roleName string, mockAuth b
 	return nil, err
 }
 
+// CreateVerification resends the verification email. For IdP users the
+// email comes from the IdP, and the local verification only records when it
+// was last sent so a resend is allowed once per 24h. The record is written
+// after a successful send, as in SyncSSOUser: writing it first left a failed
+// send looking sent, so every retry for 24h returned success without sending
+// anything (compliance REL-03/REL-06).
 func (i *User) CreateVerification(ctx context.Context, email string) error {
+	u, err := i.repos.User.FindByEmail(ctx, email)
+	if err != nil {
+		return err
+	}
+
+	if u.Verification().IsVerified() {
+		applog.Warn(ctx, "user is already verified")
+		return nil
+	}
+
+	if !u.Verification().IsExpired() {
+		applog.Warn(ctx, "user verification is not expired")
+		return nil
+	}
+
 	var idpAuth gateway.Authenticator
 	var target gateway.VerificationTarget
-
-	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
-		u, err := i.repos.User.FindByEmail(ctx, email)
-		if err != nil {
-			return err
+	for _, a := range u.Auths() {
+		auth := i.gateways.AuthenticatorFor(a.Provider)
+		if auth == nil {
+			continue
 		}
-
-		if u.Verification().IsVerified() {
-			applog.Warn(ctx, "user is already verified")
-			return nil
-		}
-
-		if !u.Verification().IsExpired() {
-			applog.Warn(ctx, "user verification is not expired")
-			return nil
-		}
-
-		vr := user.NewVerification()
-		u.SetVerification(vr)
-
-		if err = i.repos.User.Save(ctx, u); err != nil {
-			return err
-		}
-
-		for _, a := range u.Auths() {
-			auth := i.gateways.AuthenticatorFor(a.Provider)
-			if auth == nil {
-				continue
-			}
-			idpAuth = auth
-			target = gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: a.Sub, UserID: u.ID()}
-			break
-		}
-
-		return nil
-	}); err != nil {
-		return err
+		idpAuth = auth
+		target = gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: a.Sub, UserID: u.ID()}
+		break
 	}
 
 	if idpAuth != nil {
@@ -626,5 +618,24 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 		}
 	}
 
-	return nil
+	// Reload inside the transaction so a change made while the IdP call was
+	// in flight (e.g. SyncSSOUser marking the user verified) is not overwritten.
+	err = Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+		cur, err := i.repos.User.FindByID(ctx, u.ID())
+		if err != nil {
+			return err
+		}
+		if cur.Verification().IsVerified() {
+			return nil
+		}
+		cur.SetVerification(user.NewVerification())
+		return i.repos.User.Save(ctx, cur)
+	})
+	if err != nil && idpAuth != nil {
+		// The email has gone out. Missing the record only lets the next
+		// resend skip the 24h wait, so don't report the send as failed.
+		applog.Error(ctx, "create verification: record verification after send", applog.Err(err))
+		return nil
+	}
+	return err
 }
