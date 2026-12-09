@@ -46,6 +46,8 @@ The service exposes GraphQL APIs for:
 
 Schema files are located in the `schemas/` directory.
 
+To call the API from a service, a background job, an integration, or a CLI, see [Calling the accounts API](docs/api-clients.md). It covers which token to send, how a client is registered, and what each caller can reach.
+
 ## Getting Started
 
 ### Prerequisites
@@ -188,6 +190,8 @@ This generates:
 ```bash
 make run-migration
 ```
+
+Before you point a deployment at PostgreSQL, follow [Switching the database backend to PostgreSQL](docs/runbooks/database-backend-switch.md). Accounts must stay on MongoDB while any other service still reads that database.
 
 ## Environment Compatibility
 

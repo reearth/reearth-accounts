@@ -44,6 +44,9 @@ func Start(debug bool) {
 		applog.Fatal(ctx, "failed to read config", applog.Err(cerr))
 	}
 	applog.Info(ctx, "config", applog.Config(conf.Print()))
+	if conf.LocalIssuer {
+		applog.Warn(ctx, "REEARTH_ACCOUNTS_LOCAL_ISSUER is on: token issuers on loopback and single-label hosts are trusted. Never use it in a deployed environment")
+	}
 	log.GCPProject = gcpProject(ctx, conf)
 
 	// Init OpenTelemetry tracer
@@ -147,6 +150,10 @@ func Start(debug bool) {
 				applog.Fatal(ctx, "failed to run migration", applog.Err(migrationErr))
 			}
 			return
+		}
+
+		if err := EnsureMongoRoles(ctx, mongox.NewClient(conf.DBName, client)); err != nil {
+			applog.Error(ctx, "built-in roles could not be ensured; signups will fail until they exist", applog.Err(err))
 		}
 	}
 

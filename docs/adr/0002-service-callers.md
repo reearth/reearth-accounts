@@ -1,7 +1,7 @@
 # ADR-0002: Service callers for the accounts API
 
-- **Status:** Accepted 2026-11-10. Amendment proposed 2026-11-19.
-- **Date:** 2026-11-10 (amended 2026-11-19)
+- **Status:** Accepted 2026-11-10. Amended 2026-11-19. Decision 11 items 6 and 7 amended 2026-11-27.
+- **Date:** 2026-11-10 (amended 2026-11-19 and 2026-11-27)
 - **Deciders:** @pyshx
 
 ## Amendment summary
@@ -25,7 +25,7 @@ Accounts accepts only end-user tokens. Work without a user token therefore goes 
 
 Accounts also has two static keys, `REEARTH_ACCOUNTS_REST_API_KEY` and `REEARTH_ACCOUNTS_SYNC_SSO_API_KEY`. Each one is a long-lived shared secret with no identity, no scope, and no expiry.
 
-The callers run on more than one platform. Most run on Cloud Run, and Re:Earth Serve runs on Cloudflare Workers. A self-hosted deployment can bring its own OIDC provider, and terraform configures the identity provider for each environment. The scheme therefore cannot depend on one cloud's runtime identity.
+The callers run on more than one platform, such as Cloud Run, or Cloudflare Workers for Re:Earth Serve. A self-hosted deployment can bring its own OIDC provider, and terraform configures the identity provider for each environment. The scheme therefore cannot depend on one cloud's runtime identity.
 
 Each product will also ship a CLI, and agents will run most of those CLIs. They need credentials too.
 
@@ -34,7 +34,7 @@ Each product will also ship a CLI, and agents will run most of those CLIs. They 
 ```mermaid
 flowchart LR
   subgraph today[Today]
-    D[dashboard] -- "static token and user-id" --> FI[Flow internal gRPC]
+    D[management service] -- "static token and user-id" --> FI[Flow internal gRPC]
     D -- "static token and user-id" --> VI[Visualizer internal gRPC]
     D -- "static token and user-id" --> CI[CMS internal gRPC]
     PS["Pub/Sub push"] -- "file named by user ID" --> VA[Visualizer API]
@@ -50,7 +50,7 @@ flowchart LR
 
 | Kind of access | Callers | What the caller needs from accounts |
 |---|---|---|
-| A user started the request | Flow, Visualizer, and CMS internal gRPC, which the dashboard calls for a signed-in user | The user, the user's workspaces and roles, and permission decisions for that user |
+| A user started the request | Flow, Visualizer, and CMS internal gRPC, which a management service calls for a signed-in user | The user, the user's workspaces and roles, and permission decisions for that user |
 | A CMS integration | The CMS integration API, which builds its operator from the integration's memberships. When an integration is deleted, CMS removes it from every workspace. | The integration's workspaces and roles, and a way to remove the integration's memberships |
 | A user who is not present | The Visualizer project import, which a Pub/Sub push starts for an uploaded file | The user that the upload names |
 | Anonymous | Public project and workspace pages | A public workspace by alias, which accounts already serves without a token |
@@ -155,8 +155,8 @@ To rotate a key, follow these steps:
 
 When a user started the request, the user's own access token goes with the call to accounts:
 
-- A product's web app and its CLI call that product's API directly with the user's token. Neither one goes through the dashboard.
-- The dashboard calls the Flow, Visualizer, and CMS internal gRPC APIs only for its own pages. It sends the signed-in user's token in the gRPC metadata. The static service token then guards only the hop from the dashboard to the service. Each service stops reading `user-id` once it reads the token, and the dashboard stops sending `user-id` once all three do.
+- A product's web app and its CLI call that product's API directly with the user's token. Neither one goes through a management service.
+- A management service that calls the Flow, Visualizer, or CMS internal gRPC API for a signed-in user sends that user's token in the gRPC metadata. The static service token then guards only the hop from the management service to the product. Each product stops reading `user-id` once it reads the token, and the management service stops sending `user-id` once all three do.
 - The service forwards the token to accounts on the normal user path.
 
 Case A uses no client token, and accounts needs no change for it. A service that needs only case A gets no identity provider client.
@@ -168,8 +168,8 @@ An MCP server in front of a product API must not forward the user's token at all
 ```mermaid
 sequenceDiagram
   participant C as Product web app or CLI
-  participant DW as Dashboard web app
-  participant D as Dashboard API
+  participant DW as Management front end
+  participant D as Management service
   participant S as Flow, Visualizer, or CMS
   participant AC as Accounts API
   C->>S: Bearer user access token
@@ -189,6 +189,8 @@ Accounts adds two endpoints for this case, in both REST and GraphQL:
 
 - A lookup of the acting integration's workspaces and roles.
 - A removal of the acting integration from all its workspaces, for use when the integration is deleted.
+
+The removal needs only membership, whatever the integration's role, because it lowers the caller's own access.
 
 ### 6. Acting for a user who is not present is a rare, explicit grant
 
@@ -229,16 +231,16 @@ On every call with a client token, accounts logs the client ID, the registered n
 ```mermaid
 flowchart LR
   H[Person at a terminal] -- "device flow (RFC 8628)" --> T1["User access token<br/>and rotating refresh token"]
-  AG[Agent or CI job] -- "a workspace owner creates it<br/>in the accounts web app" --> T2["Restricted key<br/>with workspaces, role, expiry, and agent tag"]
+  AG[Agent or CI job] -- "a workspace owner creates it<br/>through the accounts API" --> T2["Restricted key<br/>with workspaces, role, expiry, and agent tag"]
   T1 --> CLI[Product CLI]
   T2 --> CLI
-  CLI -- "direct, not through the dashboard" --> API[Product API]
+  CLI -- "direct, not through a management service" --> API[Product API]
   API -- "forwards the user token (decision 4)" --> AC[Accounts API]
   API -- "forwards the restricted key" --> AC
 ```
 
 1. A person signs in to a product CLI with the device authorization flow. The CLI stores the access token and a rotating refresh token. Its calls follow decision 4.
-2. An agent or a CI job uses a restricted key that accounts issues and a workspace owner creates. The key names its workspaces and its role. It expires after 90 days by default, carries an agent tag, and appears in a list where the owner can revoke it. An accounts integration backs each key, so the key can do no more than that integration's role in those workspaces. The product forwards the key, and accounts resolves it to the integration's operator, as in decision 5.
+2. An agent or a CI job uses a restricted key that accounts issues and a workspace owner creates. The key names its workspaces and its role. It expires after 90 days by default, carries an agent tag, and appears in a list where the owner can revoke it. Accounts offers create, list, and revoke for these keys through its API, and the workspace owner's user token authorizes each call. Any client that holds that token can make these calls. An accounts integration backs each key, so the key can do no more than that integration's role in those workspaces. The product forwards the key, and accounts resolves it to the integration's operator, as in decision 5.
 3. No agent gets a client's credentials or a copy of a user token.
 4. A product's MCP server follows the MCP authorization specification: it publishes protected resource metadata (RFC 9728), accepts only tokens issued for its own audience (RFC 8707), and calls accounts through the On-Behalf-Of exchange (decision 4).
 
@@ -260,8 +262,8 @@ No product uses the static keys on a laptop today. Locally, Flow, Visualizer, an
 3. The local issuer is one more entry in `REEARTH_AUTH`. Each local client is an entry in `REEARTH_ACCOUNTS_SERVICE_CALLERS` that names that issuer. Every check in decision 2 runs, and accounts has no separate code path for local tokens.
 4. A service reaches the local issuer through the same `servicetoken` settings as in a deployed environment: the token URL, the client ID, the private key, and the accounts audience. `servicetoken` already takes the token URL as config and does not require `https`.
 5. Accounts and every caller use one issuer URL, built on the mock's compose service name. The mock builds `iss` from the host in the request, and accounts matches `iss` exactly, so a token fetched through another hostname gets `401`. A caller that runs outside compose maps the service name to `127.0.0.1` in its hosts file.
-6. Unless `Config.Dev` is on, accounts refuses to start when any URL it trusts for tokens fails an allowlist. That covers every configured issuer, every issuer that a service caller names, and every `JWKSURI` in `REEARTH_AUTH`, because accounts fetches signing keys from that URL instead of the issuer's. A URL passes only when its parsed scheme is `https` and its host is a DNS name with at least one dot, not an IP address, and not `localhost` or a name under it. The check runs on the parsed URL, so `HTTP://` counts as `http`.
-7. `REEARTH_DEV` turns on `Config.Dev`, and so does any build without the `release` tag. The production image builds with that tag. `REEARTH_ACCOUNTS_DEV`, which accounts reads outside its config, does not open the local issuer. Accounts checks this when it reads its config, so a wrong setting stops the deploy instead of failing at the first request. Accounts accepts an `http` issuer, and a `JWKSURI` of any scheme, in any environment today, so this check is new code.
+6. At every startup, in every build, accounts refuses to start when any URL it trusts for tokens fails an allowlist. That covers every configured issuer, every issuer that a service caller names, and every `JWKSURI` in `REEARTH_AUTH`, because accounts fetches signing keys from that URL instead of the issuer's. A URL passes only when its parsed scheme is `https` and its host is a DNS name with at least one dot, not an IP address, and not `localhost` or a name under it. The check runs on the parsed URL, so `HTTP://` counts as `http`.
+7. Dev mode does not relax the check. Dev mode is a build and configuration flag, not proof of a developer machine, so `Config.Dev`, the build tag, `REEARTH_ACCOUNTS_DEV`, and `REEARTH_MOCK_AUTH` have no effect on it. Only a dedicated switch, `REEARTH_ACCOUNTS_LOCAL_ISSUER`, relaxes it, and only for a URL whose host is a loopback address, `localhost`, or a single-label name such as a compose service. Every other URL must still pass item 6 with the switch on. Accounts refuses the switch on a managed platform, and it logs a warning at startup when the switch is on. Accounts checks all of this when it reads its config, so a wrong setting stops the deploy instead of failing at the first request. Accounts accepted an `http` issuer, and a `JWKSURI` of any scheme, in any environment before this check.
 8. A seed step generates one dev-only key pair for each local client into a directory that git ignores. It writes the local `REEARTH_AUTH` and `REEARTH_ACCOUNTS_SERVICE_CALLERS` for accounts, and it prints each service's client settings. No deployed environment registers these keys.
 9. `REEARTH_MOCK_AUTH` stays user-only and gets no client path. It skips token validation, so a laptop that tests client calls runs accounts with mock auth off. The local issuer adds nothing to mock auth or to the debug headers.
 
@@ -278,13 +280,13 @@ Local development does not decide open question 1. If services keep client crede
 - Identity providers can meter client credentials tokens. Each instance fetches a token only when it needs one and caches it, so the count stays low.
 - Removing the static keys breaks any caller of them that we do not know about. No local setup uses them.
 - A laptop makes case B and case C calls against a local issuer, and every accounts check runs. The laptop does not test the identity provider's check of the client assertion.
-- An `http`, IP-address, or `localhost` issuer or key URL in a deployed environment stops accounts at startup.
+- An `http`, IP-address, or `localhost` issuer or key URL stops accounts at startup, unless the local issuer switch is on and the host is local.
 - A service that stops reading the database directly can see less data than before, because accounts now authorizes its calls.
 - A leaked key of a case B client can act for any integration that the client can name. A leaked key of a case C client can read any user's profile and workspaces, and nothing more (decision 6). Both leaks expose less than a leaked database connection string or the static gRPC token, and accounts logs the client on every call.
 
 ### A user who copies their own token gets no extra rights
 
-A signed-in user can call the accounts API directly with their own token. The accounts web app makes the same calls. The token must give that user nothing beyond their own rights.
+A signed-in user can call the accounts API directly with their own token. Any client that sends the same user token gets the same answer, whether it is a product API or a management service under decision 4, or the user. The token must give that user nothing beyond their own rights.
 
 | Risk | Control |
 |---|---|
@@ -306,7 +308,7 @@ Every environment that registers a client follows these rules.
 | Who can get a client token | Nobody, for the accounts audience | Only a registered client, with a `private_key_jwt` assertion and only for the accounts audience. No client secret exists. |
 | What the internal gRPC token can do | Act as any user, by sending `user-id` | Nothing on its own. The service gets the user from the user's token (decision 4). The static token is removed once all three services read the token. |
 | What a service can read from the accounts database | Every tenant's data | Nothing. Decision 10 removes the connection strings. |
-| Where accounts gets the keys it trusts | Any configured issuer or `JWKSURI`, `http` and IP addresses included, in any environment | Outside dev mode, only `https` URLs on a DNS name. Accounts refuses to start otherwise (decision 11). |
+| Where accounts gets the keys it trusts | Any configured issuer or `JWKSURI`, `http` and IP addresses included, in any environment | Only `https` URLs on a DNS name. With the local issuer switch on, also loopback and single-label hosts. Accounts refuses to start otherwise (decision 11). |
 
 Identities and roles:
 
@@ -327,7 +329,7 @@ These risks are accepted, each with its mitigation:
 3. Case A forwards a bearer user token until audiences split (decision 4).
 4. The static internal token stays until all three services read the user's token.
 5. If a tenant cannot use `private_key_jwt` and takes the fallback in open question 1, accounts checks replay and token lifetime in its own code. That code needs its own tests and security review.
-6. On a laptop, any process that reaches the local issuer can get a token for any local client, because the mock does not check the client assertion. The issuer listens on loopback only, and accounts trusts it only in dev mode (decision 11).
+6. On a laptop, any process that reaches the local issuer can get a token for any local client, because the mock does not check the client assertion. The issuer listens on loopback only, and accounts trusts it only with the local issuer switch on (decision 11).
 
 ## Open questions
 

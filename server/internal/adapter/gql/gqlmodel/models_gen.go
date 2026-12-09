@@ -23,6 +23,12 @@ type AcceptPoliciesPayload struct {
 	Me *Me `json:"me"`
 }
 
+// The integration a client token acts for through X-Reearth-Act-As.
+type ActingIntegration struct {
+	ID         ID                      `json:"id"`
+	Workspaces []*IntegrationWorkspace `json:"workspaces"`
+}
+
 type AddIntegrationToWorkspaceInput struct {
 	WorkspaceID   ID   `json:"workspaceId"`
 	IntegrationID ID   `json:"integrationId"`
@@ -104,6 +110,19 @@ type FindOrCreateInput struct {
 	Sub   string `json:"sub"`
 	Iss   string `json:"iss"`
 	Token string `json:"token"`
+}
+
+// A workspace the acting integration belongs to, with its role there.
+type IntegrationWorkspace struct {
+	Workspace *Workspace `json:"workspace"`
+	Role      Role       `json:"role"`
+}
+
+// The workspaces leaveAllWorkspaces removed the acting integration from, and
+// those it could not. Retrying the mutation removes only what is left.
+type LeaveAllWorkspacesPayload struct {
+	RemovedWorkspaceIds []ID `json:"removedWorkspaceIds"`
+	FailedWorkspaceIds  []ID `json:"failedWorkspaceIds"`
 }
 
 type MFAEnrollResult struct {
@@ -378,6 +397,62 @@ func (WorkspaceUserMember) IsWorkspaceMember() {}
 type WorkspacesWithPagination struct {
 	Workspaces []*Workspace `json:"workspaces"`
 	TotalCount int          `json:"totalCount"`
+}
+
+// What a registered client token acts for (ADR-0002).
+type ClientSubject string
+
+const (
+	ClientSubjectIntegration ClientSubject = "INTEGRATION"
+	ClientSubjectUser        ClientSubject = "USER"
+)
+
+var AllClientSubject = []ClientSubject{
+	ClientSubjectIntegration,
+	ClientSubjectUser,
+}
+
+func (e ClientSubject) IsValid() bool {
+	switch e {
+	case ClientSubjectIntegration, ClientSubjectUser:
+		return true
+	}
+	return false
+}
+
+func (e ClientSubject) String() string {
+	return string(e)
+}
+
+func (e *ClientSubject) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ClientSubject(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ClientSubject", str)
+	}
+	return nil
+}
+
+func (e ClientSubject) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ClientSubject) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ClientSubject) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type NodeType string

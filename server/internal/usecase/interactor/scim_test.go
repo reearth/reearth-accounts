@@ -335,7 +335,7 @@ func TestSyncScimGroup_AddAndRemove(t *testing.T) {
 	removed := user.New().ID(removedID).Name("removed").Email("removed@example.com").Workspace(user.NewWorkspaceID()).MustBuild()
 	require.NoError(t, db.User.Save(ctx, removed))
 
-	// A new user to be added
+	// A member the IdP provisioned through POST /Users, now pushed in a group
 	newID := user.NewID()
 	newUser := user.New().ID(newID).Name("newuser").Email("new@example.com").Workspace(user.NewWorkspaceID()).MustBuild()
 	require.NoError(t, db.User.Save(ctx, newUser))
@@ -352,6 +352,7 @@ func TestSyncScimGroup_AddAndRemove(t *testing.T) {
 		Members(map[user.ID]workspace.Member{
 			ownerID:   {Role: role.RoleOwner, InvitedBy: ownerID},
 			removedID: {Role: role.RoleWriter, InvitedBy: ownerID, ExternalID: "ext-removed-001"},
+			newID:     {Role: role.RoleReader, InvitedBy: newID},
 		}).
 		ScimConfig(cfg).
 		MustBuild()
@@ -367,8 +368,11 @@ func TestSyncScimGroup_AddAndRemove(t *testing.T) {
 	saved, err := db.Workspace.FindByID(ctx, ws.ID())
 	require.NoError(t, err)
 
-	// new user must be a member
-	assert.True(t, saved.Members().HasUser(newID))
+	// the group member takes the group's role and is linked to its external ID
+	assert.Equal(t, role.RoleWriter, saved.Members().UserRole(newID))
+	linked, ok := saved.Members().UserByExternalID("ext-new-001")
+	assert.True(t, ok)
+	assert.Equal(t, newID, linked)
 
 	// removed user must be soft-disabled
 	m := saved.Members().User(removedID)
@@ -422,6 +426,73 @@ func TestGenerateScimToken(t *testing.T) {
 	hash2 := saved2.ScimConfig().TokenHash()
 	assert.NotEmpty(t, hash2)
 	assert.NotEqual(t, hash1, hash2)
+}
+
+// TestSyncScimGroup_SkipsNonMembers covers compliance SEC-06: group sync must
+// not join an account that was never provisioned into the workspace, which
+// would expose that account's email through SCIM /Users.
+func TestSyncScimGroup_SkipsNonMembers(t *testing.T) {
+	ctx := context.Background()
+	db := accountmemory.New()
+	seedRoles(ctx, t, db)
+
+	ownerID := user.NewID()
+	owner := user.New().ID(ownerID).Name("owner").Email("owner@example.com").Workspace(user.NewWorkspaceID()).MustBuild()
+	require.NoError(t, db.User.Save(ctx, owner))
+
+	outsiderID := user.NewID()
+	outsider := user.New().ID(outsiderID).Name("outsider").Email("outsider@example.com").Workspace(user.NewWorkspaceID()).MustBuild()
+	require.NoError(t, db.User.Save(ctx, outsider))
+
+	ws := newScimEnabledWorkspace(ownerID)
+	require.NoError(t, db.Workspace.Save(ctx, ws))
+
+	uc := NewScim(db, nil)
+	require.NoError(t, uc.SyncScimGroup(ctx, ws.ID(), "group-id", "engineers", []interfaces.ScimGroupMember{
+		{UserID: &outsiderID},
+	}))
+
+	saved, err := db.Workspace.FindByID(ctx, ws.ID())
+	require.NoError(t, err)
+	assert.False(t, saved.Members().HasUser(outsiderID))
+	_, err = db.Permittable.FindByUserID(ctx, outsiderID)
+	assert.ErrorIs(t, err, rerror.ErrNotFound)
+}
+
+// TestScimSetup_RequiresAdminApproval covers compliance SEC-06: a workspace
+// maintainer cannot create a SCIM config, so SCIM stays off until a platform
+// admin calls SetWorkspaceScimAvailable.
+func TestScimSetup_RequiresAdminApproval(t *testing.T) {
+	ctx := context.Background()
+	db := accountmemory.New()
+
+	ownerID := user.NewID()
+	owner := user.New().ID(ownerID).Name("owner").Email("owner@example.com").Workspace(user.NewWorkspaceID()).MustBuild()
+	require.NoError(t, db.User.Save(ctx, owner))
+
+	ws := workspace.New().NewID().Name("personal").Alias("personal").Personal(true).
+		Members(map[user.ID]workspace.Member{ownerID: {Role: role.RoleOwner, InvitedBy: ownerID}}).
+		MustBuild()
+	require.NoError(t, db.Workspace.Save(ctx, ws))
+
+	op := &workspace.Operator{
+		User:                   &ownerID,
+		MaintainableWorkspaces: []workspace.ID{ws.ID()},
+		OwningWorkspaces:       []workspace.ID{ws.ID()},
+	}
+	uc := NewScim(db, nil)
+
+	token, err := uc.GenerateScimToken(ctx, ws.ID(), op)
+	assert.ErrorIs(t, err, interfaces.ErrSCIMNotEnabled)
+	assert.Empty(t, token)
+
+	cfg, err := uc.UpdateScimConfig(ctx, ws.ID(), true, nil, op)
+	assert.ErrorIs(t, err, interfaces.ErrSCIMNotEnabled)
+	assert.Nil(t, cfg)
+
+	saved, err := db.Workspace.FindByID(ctx, ws.ID())
+	require.NoError(t, err)
+	assert.False(t, saved.ScimAvailable())
 }
 
 func newScimWorkspaceWithCoOwner(ctx context.Context, t *testing.T, db *repo.Container, coOwnerMember workspace.Member) (*workspace.Workspace, *user.User) {
@@ -524,6 +595,41 @@ func TestProvisionScimUser_RefusesOwnerRole(t *testing.T) {
 
 	_, err = db.User.FindByEmail(ctx, "eve@example.com")
 	assert.ErrorIs(t, err, rerror.ErrNotFound)
+}
+
+func TestProvisionScimUser_MissingWorkspaceRoleSavesNothing(t *testing.T) {
+	ctx := context.Background()
+	db := accountmemory.New()
+	for _, name := range []role.RoleType{role.RoleSelf, role.RoleOwner} {
+		require.NoError(t, db.Role.Save(ctx, *role.New().NewID().Name(string(name)).MustBuild()))
+	}
+	ws := newScimEnabledWorkspace(user.NewID())
+	require.NoError(t, db.Workspace.Save(ctx, ws))
+	membersBefore := len(ws.Members().Users())
+
+	provision := func() error {
+		_, err := NewScim(db, nil).ProvisionScimUser(ctx, interfaces.ProvisionScimUserParam{
+			Email:       "frank@example.com",
+			ExternalID:  "ext-frank",
+			Name:        "Frank",
+			WorkspaceID: ws.ID(),
+		})
+		return err
+	}
+
+	require.ErrorIs(t, provision(), rerror.ErrNotFound, "provisioning must fail while the reader role is missing")
+
+	_, err := db.User.FindByEmail(ctx, "frank@example.com")
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed provisioning must not leave the user behind")
+	saved, err := db.Workspace.FindByID(ctx, ws.ID())
+	require.NoError(t, err)
+	assert.Len(t, saved.Members().Users(), membersBefore, "a failed provisioning must not add a workspace member")
+	_, ok := saved.Members().UserByExternalID("ext-frank")
+	assert.False(t, ok, "a failed provisioning must not record the external ID")
+
+	assert.ErrorIs(t, provision(), rerror.ErrNotFound, "a retry must fail for the same reason, not as a duplicate")
+	_, err = db.User.FindByEmail(ctx, "frank@example.com")
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a retry must not leave the user behind either")
 }
 
 func TestListScimUsers_SkipsMembersWithoutAUser(t *testing.T) {

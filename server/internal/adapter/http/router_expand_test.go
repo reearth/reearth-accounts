@@ -200,7 +200,7 @@ func assertEmbeddedUsers(t *testing.T, f expandFixture, w map[string]json.RawMes
 		"alias":     "",
 		"email":     "",
 		"workspace": f.gone.Workspace().String(),
-		"auths":     nil,
+		"auths":     []any{},
 		"metadata": map[string]any{
 			"description": "", "website": "", "photo_url": "", "lang": "und", "theme": "default",
 		},

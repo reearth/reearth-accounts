@@ -2,13 +2,13 @@ package migration
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/mongodoc"
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"github.com/reearth/reearthx/mongox"
 	"go.mongodb.org/mongo-driver/bson"
 )
@@ -19,12 +19,16 @@ const (
 	// if the migration is re-timestamped again.
 	syncPersonalWorkspaceAliasKey int64 = 260422140204
 
-	// aliasSyncSkipMarker prefixes every skipped-workspace log line so the
-	// records can be pulled out of Cloud Logging with a single text filter:
-	//   gcloud logging read 'textPayload:"ALIAS_SYNC_SKIPPED"'
+	// aliasSyncSkipMarker is the message of every skipped-workspace log entry,
+	// whose only field is workspace_id, so the entries can be pulled out of
+	// Cloud Logging with a single filter:
+	//   gcloud logging read 'jsonPayload.message="ALIAS_SYNC_SKIPPED"'
+	// The aliases are not logged; they are in aliasSyncSkipCollection.
 	aliasSyncSkipMarker = "ALIAS_SYNC_SKIPPED"
 
-	// aliasSyncUpdateMarker does the same for workspaces that were updated.
+	// aliasSyncUpdateMarker does the same for workspaces that were updated:
+	//   gcloud logging read 'jsonPayload.message="ALIAS_SYNC_UPDATED"'
+	// The new alias is the workspace's current alias, read by ID.
 	aliasSyncUpdateMarker = "ALIAS_SYNC_UPDATED"
 
 	// aliasSyncSkipCollection persists the skip records. Logs expire with the
@@ -74,8 +78,8 @@ type aliasSyncCandidate struct {
 // and user aliases live in a separate namespace from workspace aliases, so a
 // user's alias can already be held by an unrelated workspace. Writing it
 // anyway aborts the whole migration with E11000, so conflicting workspaces are
-// left untouched and reported instead: one JSON line per workspace on stdout,
-// plus a durable record in aliasSyncSkipCollection.
+// left untouched and reported instead: one log entry per workspace, carrying
+// only its ID, plus a durable record in aliasSyncSkipCollection.
 func SyncPersonalWorkspaceAlias(ctx context.Context, c DBClient) error {
 	userCol := c.Collection("user")
 	workspaceCol := c.Collection("workspace")
@@ -206,10 +210,8 @@ func SyncPersonalWorkspaceAlias(ctx context.Context, c DBClient) error {
 		return err
 	}
 
-	fmt.Printf(
-		"SyncPersonalWorkspaceAlias: %d personal workspace(s) updated, %d skipped (skip records: %s, log marker: %s)\n",
-		len(updateOrder), len(skips), aliasSyncSkipCollection, aliasSyncSkipMarker,
-	)
+	applog.Info(ctx, "SyncPersonalWorkspaceAlias: personal workspace aliases synced",
+		applog.Count(len(updateOrder)), applog.SkippedCount(len(skips)), applog.Collection(aliasSyncSkipCollection))
 	return nil
 }
 
@@ -260,15 +262,7 @@ func applyAliasSyncUpdates(ctx context.Context, col *mongox.Collection, order []
 				continue
 			}
 
-			b, err := json.Marshal(map[string]string{
-				"workspaceId": id,
-				"fromAlias":   doc.Alias,
-				"toAlias":     newAlias,
-			})
-			if err != nil {
-				return fmt.Errorf("failed to marshal alias sync update for workspace %s: %w", id, err)
-			}
-			fmt.Printf("%s %s\n", aliasSyncUpdateMarker, b)
+			applog.Info(ctx, aliasSyncUpdateMarker, applog.WorkspaceID(id))
 
 			doc.Alias = newAlias
 			ids = append(ids, id)
@@ -285,8 +279,8 @@ func applyAliasSyncUpdates(ctx context.Context, col *mongox.Collection, order []
 	return nil
 }
 
-// recordAliasSyncSkips prints every skipped workspace as a single JSON line and
-// upserts the same records into aliasSyncSkipCollection.
+// recordAliasSyncSkips logs the ID of every skipped workspace and upserts the
+// full records into aliasSyncSkipCollection.
 func recordAliasSyncSkips(ctx context.Context, c DBClient, skips []AliasSyncSkipRecord) error {
 	if len(skips) == 0 {
 		return nil
@@ -295,11 +289,7 @@ func recordAliasSyncSkips(ctx context.Context, c DBClient, skips []AliasSyncSkip
 	ids := make([]string, 0, len(skips))
 	rows := make([]interface{}, 0, len(skips))
 	for _, s := range skips {
-		b, err := json.Marshal(s)
-		if err != nil {
-			return fmt.Errorf("failed to marshal alias sync skip record for workspace %s: %w", s.WorkspaceID, err)
-		}
-		fmt.Printf("%s %s\n", aliasSyncSkipMarker, b)
+		applog.Warn(ctx, aliasSyncSkipMarker, applog.WorkspaceID(s.WorkspaceID))
 
 		ids = append(ids, s.ID)
 		rows = append(rows, s)

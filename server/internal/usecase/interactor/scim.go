@@ -89,7 +89,7 @@ func (i *Scim) removePermittable(ctx context.Context, workspaceID workspace.ID, 
 	}
 	before := p.UpdatedAt()
 	p.RemoveWorkspaceRole(workspaceID)
-	if p.UpdatedAt() == before {
+	if p.UpdatedAt().Equal(before) {
 		return nil
 	}
 	return i.permittableRepo.Save(ctx, *p)
@@ -172,6 +172,9 @@ func (i *Scim) DeprovisionScimUserByUserID(ctx context.Context, workspaceID work
 }
 
 func (i *Scim) GenerateScimToken(ctx context.Context, workspaceID workspace.ID, operator *workspace.Operator) (string, error) {
+	if !operator.IsUserSelf() {
+		return "", interfaces.ErrInvalidOperator
+	}
 	return Run1(ctx, operator, i.repos, Usecase().Transaction().WithMaintainableWorkspaces(workspaceID), func(ctx context.Context) (string, error) {
 		ws, err := i.repos.Workspace.FindByIDForUpdate(ctx, workspaceID)
 		if err != nil {
@@ -192,9 +195,13 @@ func (i *Scim) GenerateScimToken(ctx context.Context, workspaceID workspace.ID, 
 		sum := sha256.Sum256([]byte(plaintext))
 		tokenHash := hex.EncodeToString(sum[:])
 
+		// A SCIM config exists only once a platform admin has made SCIM
+		// available for the workspace (SetWorkspaceScimAvailable). Creating it
+		// here would let any workspace maintainer, including the owner of a
+		// personal workspace, skip that approval (compliance SEC-06).
 		cfg := ws.ScimConfig()
 		if cfg == nil {
-			cfg = workspace.NewScimConfig()
+			return "", interfaces.ErrSCIMNotEnabled
 		}
 		cfg.SetTokenHash(tokenHash)
 		ws.SetScimConfig(cfg)
@@ -208,6 +215,9 @@ func (i *Scim) GenerateScimToken(ctx context.Context, workspaceID workspace.ID, 
 }
 
 func (i *Scim) GetScimConfig(ctx context.Context, workspaceID workspace.ID, operator *workspace.Operator) (*workspace.ScimConfig, error) {
+	if !operator.IsUserSelf() {
+		return nil, interfaces.ErrInvalidOperator
+	}
 	return Run1(ctx, operator, i.repos, Usecase().WithMaintainableWorkspaces(workspaceID), func(ctx context.Context) (*workspace.ScimConfig, error) {
 		ws, err := i.repos.Workspace.FindByID(ctx, workspaceID)
 		if err != nil {
@@ -420,6 +430,19 @@ func (i *Scim) ProvisionScimUser(ctx context.Context, param interfaces.Provision
 		if err != nil {
 			return nil, err
 		}
+		roleSelf, err := i.findRole(ctx, role.RoleSelf.String())
+		if err != nil {
+			return nil, err
+		}
+		roleOwner, err := i.findRole(ctx, role.RoleOwner.String())
+		if err != nil {
+			return nil, err
+		}
+		if !param.Disabled {
+			if _, err := i.findRole(ctx, roleType.String()); err != nil {
+				return nil, err
+			}
+		}
 		if err := i.repos.User.Create(ctx, newUser); err != nil {
 			return nil, err
 		}
@@ -430,14 +453,6 @@ func (i *Scim) ProvisionScimUser(ctx context.Context, param interfaces.Provision
 		// Bootstrap permittable with the self role and personal workspace owner
 		// role, mirroring what normal signup paths do so the user can access
 		// their own personal workspace through Cerbos.
-		roleSelf, err := i.findRole(ctx, role.RoleSelf.String())
-		if err != nil {
-			return nil, err
-		}
-		roleOwner, err := i.findRole(ctx, role.RoleOwner.String())
-		if err != nil {
-			return nil, err
-		}
 		personalWsRole := permittable.NewWorkspaceRole(personalWS.ID(), roleOwner.ID())
 		perm := permittable.New().NewID().
 			RoleIDs([]id.RoleID{roleSelf.ID()}).
@@ -501,6 +516,9 @@ func (i *Scim) ReactivateScimUserByUserID(ctx context.Context, workspaceID works
 }
 
 func (i *Scim) RevokeScimToken(ctx context.Context, workspaceID workspace.ID, operator *workspace.Operator) error {
+	if !operator.IsUserSelf() {
+		return interfaces.ErrInvalidOperator
+	}
 	return Run0(ctx, operator, i.repos, Usecase().Transaction().WithMaintainableWorkspaces(workspaceID), func(ctx context.Context) error {
 		ws, err := i.repos.Workspace.FindByIDForUpdate(ctx, workspaceID)
 		if err != nil {
@@ -603,26 +621,29 @@ func (i *Scim) SyncScimGroup(ctx context.Context, workspaceID workspace.ID, _, g
 				continue
 			}
 
+			// Group sync only manages users who are already members, which are
+			// the users this workspace's SCIM /Users endpoint exposes. Joining an
+			// arbitrary account by ID would add users without their consent and
+			// expose their email through /Users (compliance SEC-06). An IdP
+			// provisions a user through POST /Users before referencing it in a
+			// group, so legitimate members are never skipped here.
 			if !ws.Members().HasUser(targetUser.ID()) {
-				if err := ws.Members().Join(targetUser, groupRole, targetUser.ID()); err != nil {
+				continue
+			}
+			mem := ws.Members().User(targetUser.ID())
+			// Re-enable existing member if disabled.
+			if mem != nil && mem.Disabled {
+				if err := ws.Members().SetUserDisabled(targetUser.ID(), false); err != nil {
 					return err
 				}
-			} else {
-				mem := ws.Members().User(targetUser.ID())
-				// Re-enable existing member if disabled.
-				if mem != nil && mem.Disabled {
-					if err := ws.Members().SetUserDisabled(targetUser.ID(), false); err != nil {
+			}
+			if currentRole := ws.Members().UserRole(targetUser.ID()); currentRole != groupRole {
+				// SCIM never changes an owner's role: skip the role update but
+				// still link the ExternalID and sync Permittable with the
+				// retained role so the user can be reconciled on later syncs.
+				if currentRole != role.RoleOwner {
+					if err := ws.Members().UpdateUserRole(targetUser.ID(), groupRole); err != nil {
 						return err
-					}
-				}
-				if currentRole := ws.Members().UserRole(targetUser.ID()); currentRole != groupRole {
-					// SCIM never changes an owner's role: skip the role update but
-					// still link the ExternalID and sync Permittable with the
-					// retained role so the user can be reconciled on later syncs.
-					if currentRole != role.RoleOwner {
-						if err := ws.Members().UpdateUserRole(targetUser.ID(), groupRole); err != nil {
-							return err
-						}
 					}
 				}
 			}
@@ -675,6 +696,9 @@ func (i *Scim) SyncScimGroup(ctx context.Context, workspaceID workspace.ID, _, g
 }
 
 func (i *Scim) UpdateScimConfig(ctx context.Context, workspaceID workspace.ID, enabled bool, groupRoleMapping map[string]role.RoleType, operator *workspace.Operator) (*workspace.ScimConfig, error) {
+	if !operator.IsUserSelf() {
+		return nil, interfaces.ErrInvalidOperator
+	}
 	return Run1(ctx, operator, i.repos, Usecase().Transaction().WithMaintainableWorkspaces(workspaceID), func(ctx context.Context) (*workspace.ScimConfig, error) {
 		ws, err := i.repos.Workspace.FindByIDForUpdate(ctx, workspaceID)
 		if err != nil {
@@ -693,9 +717,10 @@ func (i *Scim) UpdateScimConfig(ctx context.Context, workspaceID workspace.ID, e
 			}
 		}
 
+		// See GenerateScimToken: only a platform admin makes SCIM available.
 		cfg := ws.ScimConfig()
 		if cfg == nil {
-			cfg = workspace.NewScimConfig()
+			return nil, interfaces.ErrSCIMNotEnabled
 		}
 		cfg.SetEnabled(enabled)
 		cfg.SetGroupRoleMapping(groupRoleMapping)
@@ -763,7 +788,7 @@ func (i *Scim) SetWorkspaceScimAvailable(ctx context.Context, workspaceID worksp
 // checkMaintainerPermission gates admin SCIM operations to platform-level
 // maintainer/owner principals, mirroring the same check used by User.Deactivate.
 func (i *Scim) checkMaintainerPermission(ctx context.Context, operator *workspace.Operator) error {
-	if operator == nil || operator.User == nil {
+	if !operator.IsUserSelf() {
 		return interfaces.ErrPermissionDenied
 	}
 

@@ -284,7 +284,7 @@ func getNestedType(parentType any, jsonFieldName string) any {
 	}
 
 	t := reflect.TypeOf(parentType)
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -303,7 +303,7 @@ func getNestedType(parentType any, jsonFieldName string) any {
 	}
 
 	fieldType := field.Type
-	if fieldType.Kind() == reflect.Ptr {
+	if fieldType.Kind() == reflect.Pointer {
 		fieldType = fieldType.Elem()
 	}
 
@@ -320,7 +320,7 @@ func getMapValueType(parentType any, jsonFieldName string) any {
 	}
 
 	t := reflect.TypeOf(parentType)
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -349,7 +349,7 @@ func isPointerField(parentType any, jsonFieldName string) bool {
 	}
 
 	t := reflect.TypeOf(parentType)
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -361,7 +361,7 @@ func isPointerField(parentType any, jsonFieldName string) bool {
 		return false
 	}
 
-	return field.Type.Kind() == reflect.Ptr
+	return field.Type.Kind() == reflect.Pointer
 }
 
 func hasBsonOmitempty(parentType any, jsonFieldName string) bool {
@@ -370,7 +370,7 @@ func hasBsonOmitempty(parentType any, jsonFieldName string) bool {
 	}
 
 	t := reflect.TypeOf(parentType)
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -392,7 +392,7 @@ func isTimeField(parentType any, jsonFieldName string) bool {
 	}
 
 	t := reflect.TypeOf(parentType)
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -405,7 +405,7 @@ func isTimeField(parentType any, jsonFieldName string) bool {
 	}
 
 	fieldType := field.Type
-	if fieldType.Kind() == reflect.Ptr {
+	if fieldType.Kind() == reflect.Pointer {
 		fieldType = fieldType.Elem()
 	}
 
@@ -418,7 +418,7 @@ func isByteSlice(parentType any, jsonFieldName string) bool {
 	}
 
 	t := reflect.TypeOf(parentType)
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -443,7 +443,7 @@ func getTagValue(parentType any, jsonFieldName string, key string) string {
 	}
 
 	t := reflect.TypeOf(parentType)
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -486,7 +486,7 @@ func getRequiredFieldsFromType(t any) []string {
 	}
 
 	rt := reflect.TypeOf(t)
-	if rt.Kind() == reflect.Ptr {
+	if rt.Kind() == reflect.Pointer {
 		rt = rt.Elem()
 	}
 	if rt.Kind() != reflect.Struct {
