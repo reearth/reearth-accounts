@@ -158,6 +158,21 @@ func TestSource_TokenEndpointError(t *testing.T) {
 	assert.ErrorContains(t, err, "401")
 }
 
+func TestSource_TokenEndpointErrorLeavesOutTheResponseBody(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte("echo: " + r.PostForm.Get("client_assertion")))
+	}))
+	t.Cleanup(srv.Close)
+	s, err := New(Config{TokenURL: srv.URL, ClientID: "c", Audience: "a", Key: key})
+	require.NoError(t, err)
+	_, err = s.Token(context.Background())
+	require.Error(t, err)
+	assert.Equal(t, "servicetoken: token endpoint returned 400", err.Error())
+}
+
 func TestTransport_AddsServiceTokenOnlyWithoutUser(t *testing.T) {
 	s, _ := newSource(t)
 	var seen []string
