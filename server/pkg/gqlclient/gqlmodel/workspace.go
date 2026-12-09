@@ -36,10 +36,13 @@ func ToWorkspace(ctx context.Context, w Workspace) (*workspace.Workspace, error)
 				applog.Error(ctx, "[ToWorkspace] failed to convert integration id", applog.IntegrationID(m.IntegrationMember.IntegrationID))
 				return nil, gqlerror.ReturnAccountsError(ctx, err)
 			}
-			invitedBy, err := workspace.UserIDFrom(string(m.IntegrationMember.InvitedByID))
-			if err != nil {
-				applog.Error(ctx, "[ToWorkspace] failed to convert inviter id", applog.UserID(m.IntegrationMember.InvitedByID))
-				return nil, gqlerror.ReturnAccountsError(ctx, err)
+			var invitedBy workspace.UserID
+			if m.IntegrationMember.InvitedByID != "" {
+				invitedBy, err = workspace.UserIDFrom(string(m.IntegrationMember.InvitedByID))
+				if err != nil {
+					applog.Error(ctx, "[ToWorkspace] failed to convert inviter id", applog.UserID(m.IntegrationMember.InvitedByID))
+					return nil, gqlerror.ReturnAccountsError(ctx, err)
+				}
 			}
 			integrations[integrationID] = workspace.Member{
 				Role:      role.RoleType(m.IntegrationMember.Role),

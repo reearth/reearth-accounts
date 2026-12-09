@@ -26,7 +26,7 @@ func TestToWorkspace_MembersOfBothKinds(t *testing.T) {
 		Members: []gqlmodel.WorkspaceMember{
 			{Typename: "WorkspaceUserMember", UserMember: gqlmodel.WorkspaceUserMember{UserID: graphql.ID(userID.String()), Role: "owner"}},
 			{Typename: "WorkspaceIntegrationMember", IntegrationMember: gqlmodel.WorkspaceIntegrationMember{IntegrationID: graphql.ID(integrationID.String()), Role: "writer", Active: true, InvitedByID: graphql.ID(inviterID.String())}},
-			{Typename: "WorkspaceIntegrationMember", IntegrationMember: gqlmodel.WorkspaceIntegrationMember{IntegrationID: graphql.ID(inactiveID.String()), Role: "reader", Active: false, InvitedByID: graphql.ID(inviterID.String())}},
+			{Typename: "WorkspaceIntegrationMember", IntegrationMember: gqlmodel.WorkspaceIntegrationMember{IntegrationID: graphql.ID(inactiveID.String()), Role: "reader", Active: false}},
 		},
 	})
 	require.NoError(t, err)
@@ -37,6 +37,7 @@ func TestToWorkspace_MembersOfBothKinds(t *testing.T) {
 	assert.Equal(t, inviterID, ws.Members().Integration(integrationID).InvitedBy)
 	assert.False(t, ws.Members().Integration(integrationID).Disabled)
 	assert.True(t, ws.Members().Integration(inactiveID).Disabled)
+	assert.True(t, ws.Members().Integration(inactiveID).InvitedBy.IsNil())
 }
 
 func TestToWorkspaces_KeepsWorkspaceWithIntegrationMember(t *testing.T) {
