@@ -166,6 +166,7 @@ func (s *Source) fetch(ctx context.Context) (string, time.Duration, error) {
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
 		return "", 0, fmt.Errorf("servicetoken: token endpoint returned %d", res.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
