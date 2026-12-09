@@ -48,6 +48,14 @@ type MFARecoveryCodeResult {
   recoveryCode: String!
 }
 
+"A user as any caller may see it (ADR-0003 decision 2)."
+type PublicUser {
+  id: ID! @visibility(level: PUBLIC)
+  name: String! @visibility(level: PUBLIC)
+  alias: String! @visibility(level: PUBLIC)
+  photoURL: String! @visibility(level: PUBLIC)
+}
+
 type UsersWithPagination {
   users: [User!]!
   totalCount: Int!
@@ -128,6 +136,8 @@ extend type Query {
   findUsersByIDs(ids: [ID!]!): [User!]!
   me: Me @client(as: [USER])
   mfaStatus: MFAStatus!
+  "Public profiles of the given users. Unknown IDs are left out."
+  publicUsers(ids: [ID!]!): [PublicUser!]! @public
   searchUser(keyword: String!): [User!]!
   user(id: ID!): User
   userByNameOrAlias(nameOrAlias: String!): [User!]!

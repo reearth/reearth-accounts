@@ -23,6 +23,7 @@ var userLookupFields = map[string]struct{}{
 	"findUserByAlias":              {},
 	"findUsersByIDs":               {},
 	"findUsersByIDsWithPagination": {},
+	"publicUsers":                  {},
 	"userByNameOrAlias":            {},
 	"userByNameOrEmail":            {},
 }

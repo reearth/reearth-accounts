@@ -184,6 +184,8 @@ func TestClientGate_AuthConfigIsOpenToIntegrations(t *testing.T) {
 	publicGraphQL(e, flow).Status(http.StatusOK).JSON().Object().Value("data").Object().ContainsKey("authConfig")
 	refusedGQL(t, e, flow, `query($u: [ID!]!) { findUsersByIDsWithPagination(ids: $u, pagination: {page: 1, size: 1}) { totalCount } }`,
 		map[string]any{"u": []string{svcOwnerUID.String()}})
+	refusedGQL(t, e, flow, `query($u: [ID!]!) { publicUsers(ids: $u) { id } }`,
+		map[string]any{"u": []string{svcOwnerUID.String()}})
 }
 
 func TestClientGate_CheckPermissionIsOpenOnlyToUserClients(t *testing.T) {

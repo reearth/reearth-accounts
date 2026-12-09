@@ -44,6 +44,10 @@ type findByNameOrAliasQuery struct {
 	Users []gqlmodel.User `graphql:"userByNameOrAlias(nameOrAlias: $nameOrAlias)"`
 }
 
+type publicUsersQuery struct {
+	PublicUsers []publicUser `graphql:"publicUsers(ids: $ids)"`
+}
+
 type FindUsersByIDsWithPaginationQuery struct {
 	FindUsersByIDsWithPagination struct {
 		Users      []gqlmodel.User `graphql:"users"`

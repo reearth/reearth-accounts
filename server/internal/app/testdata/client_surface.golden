@@ -18,6 +18,7 @@ graphql query findUsersByIDsWithPagination                           anonymous
 graphql query me                                                     user
 graphql query node                                                   integration
 graphql query nodes                                                  integration
+graphql query publicUsers                                            anonymous
 graphql query publicWorkspace                                        anonymous,integration
 rest    DELETE /api/integrations/self/workspaces                     integration
 rest    DELETE /api/workspaces/:id                                   integration
