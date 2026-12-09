@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"testing"
 
+	httpexpect "github.com/gavv/httpexpect/v2"
 	"github.com/reearth/reearth-accounts/server/internal/app"
+	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
+	mongorepo "github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
@@ -19,10 +22,11 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/idx"
-	"github.com/reearth/reearthx/mailer"
+	"github.com/reearth/reearthx/mongox"
 	"github.com/reearth/reearthx/rerror"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // seedRoles creates the required roles for RBAC
@@ -444,9 +448,9 @@ func TestUpdateMe_Website(t *testing.T) {
 }
 
 func TestUpdateMe_PhotoURL(t *testing.T) {
-	e, r := StartServer(t, &app.Config{}, true, baseSeederOneUser)
+	e, r := StartServer(t, &app.Config{StorageIsLocal: true}, true, baseSeederOneUser)
 
-	query := `mutation { updateMe(input: {photoURL: "https://example.com/photo.jpg"}){ me{ id metadata { photoURL } } }}`
+	query := `mutation { updateMe(input: {photoURL: "users/me/photo.jpg"}){ me{ id metadata { photoURL } } }}`
 	request := GraphQLRequest{
 		Query: query,
 	}
@@ -458,23 +462,50 @@ func TestUpdateMe_PhotoURL(t *testing.T) {
 		WithHeader("Content-Type", "application/json").
 		WithHeader("X-Reearth-Debug-User", uId.String()).
 		WithBytes(jsonData).Expect().Status(http.StatusOK).JSON().Object().Value("data").Object().Value("updateMe").Object().Value("me").Object()
-	o.Value("metadata").Object().Value("photoURL").String().IsEqual("https://example.com/photo.jpg")
+	assertSigned(t, o.Value("metadata").Object().Value("photoURL").String().Raw(), "users/me/photo.jpg")
+
+	u, err := r.User.FindByID(context.Background(), uId)
+	assert.NoError(t, err)
+	assert.Equal(t, "users/me/photo.jpg", u.Metadata().PhotoURL())
 
 	// Verify workspace metadata is also updated (personal workspace)
 	ws, err := r.Workspace.FindByID(context.Background(), wId)
 	assert.NoError(t, err)
-	assert.Equal(t, "https://example.com/photo.jpg", ws.Metadata().PhotoURL())
+	assert.Equal(t, "users/me/photo.jpg", ws.Metadata().PhotoURL())
+}
+
+func TestUpdateMe_RejectsAbsolutePhotoURL(t *testing.T) {
+	e, r := StartServer(t, &app.Config{}, true, baseSeederOneUser)
+
+	jsonData, err := json.Marshal(GraphQLRequest{
+		Query: `mutation { updateMe(input: {photoURL: "https://example.com/photo.jpg"}){ me{ id } }}`,
+	})
+	assert.NoError(t, err)
+
+	e.POST("/api/graphql").
+		WithHeader("authorization", "Bearer test").
+		WithHeader("Content-Type", "application/json").
+		WithHeader("X-Reearth-Debug-User", uId.String()).
+		WithBytes(jsonData).Expect().Status(http.StatusOK).JSON().Object().
+		Value("errors").Array().NotEmpty()
+
+	u, err := r.User.FindByID(context.Background(), uId)
+	assert.NoError(t, err)
+	assert.Empty(t, u.Metadata().PhotoURL())
+	ws, err := r.Workspace.FindByID(context.Background(), wId)
+	assert.NoError(t, err)
+	assert.Empty(t, ws.Metadata().PhotoURL())
 }
 
 func TestUpdateMe_AllMetadataFields(t *testing.T) {
-	e, r := StartServer(t, &app.Config{}, true, baseSeederOneUser)
+	e, r := StartServer(t, &app.Config{StorageIsLocal: true}, true, baseSeederOneUser)
 
 	query := `mutation {
 		updateMe(input: {
 			alias: "fullalias",
 			description: "Full description",
 			website: "https://fullsite.com",
-			photoURL: "https://fullsite.com/avatar.png"
+			photoURL: "users/me/avatar.png"
 		}){
 			me{
 				id
@@ -498,11 +529,12 @@ func TestUpdateMe_AllMetadataFields(t *testing.T) {
 	o.Value("alias").String().IsEqual("fullalias")
 	o.Value("metadata").Object().Value("description").String().IsEqual("Full description")
 	o.Value("metadata").Object().Value("website").String().IsEqual("https://fullsite.com")
-	o.Value("metadata").Object().Value("photoURL").String().IsEqual("https://fullsite.com/avatar.png")
+	assertSigned(t, o.Value("metadata").Object().Value("photoURL").String().Raw(), "users/me/avatar.png")
 
 	// Verify user in database
 	u, err := r.User.FindByID(context.Background(), uId)
 	assert.NoError(t, err)
+	assert.Equal(t, "users/me/avatar.png", u.Metadata().PhotoURL())
 	assert.Equal(t, "fullalias", u.Alias())
 	assert.Equal(t, "Full description", u.Metadata().Description())
 
@@ -511,7 +543,7 @@ func TestUpdateMe_AllMetadataFields(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "Full description", ws.Metadata().Description())
 	assert.Equal(t, "https://fullsite.com", ws.Metadata().Website())
-	assert.Equal(t, "https://fullsite.com/avatar.png", ws.Metadata().PhotoURL())
+	assert.Equal(t, "users/me/avatar.png", ws.Metadata().PhotoURL())
 }
 
 func TestUpdateMe_NameUpdatesWorkspace(t *testing.T) {
@@ -837,6 +869,70 @@ func TestSignupOIDC(t *testing.T) {
 	o.Value("email").String().IsEqual(email)
 }
 
+func TestSignupOIDC_EmptyDatabase(t *testing.T) {
+	ctx := context.Background()
+	e, r := StartServer(t, &app.Config{}, true, nil)
+	email := "empty-db-signup-oidc@example.com"
+	wsID := id.NewWorkspaceID()
+	input := map[string]any{
+		"email":       email,
+		"name":        "empty db user",
+		"sub":         "oidc|empty-db",
+		"workspaceId": wsID.String(),
+	}
+
+	signupError := func() *httpexpect.String {
+		return signupOIDC(e, input).Value("errors").Array().Value(0).Object().Value("message").String()
+	}
+
+	signupError().IsEqual("not found")
+
+	_, err := r.User.FindByEmail(ctx, email)
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave the user behind")
+	_, err = r.Workspace.FindByID(ctx, wsID)
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave a workspace behind")
+
+	signupError().IsEqual("not found")
+}
+
+func TestSignupOIDC_EmptyDatabaseAfterEnsureRoles(t *testing.T) {
+	ctx := context.Background()
+	db := mongorepo.Connect(t)(t)
+	require.NoError(t, app.EnsureMongoRoles(ctx, mongox.NewClientWithDatabase(db)))
+	r, err := mongorepo.New(ctx, db, false, false, nil)
+	require.NoError(t, err)
+	e := StartServerWithRepos(t, &app.Config{}, r)
+
+	email := "ensured-roles-signup-oidc@example.com"
+	input := map[string]any{
+		"email": email,
+		"name":  "ensured roles user",
+		"sub":   "oidc|ensured-roles",
+	}
+
+	first := signupOIDC(e, input)
+	first.NotContainsKey("errors")
+	first.Value("data").Object().Value("signupOIDC").Object().Value("user").Object().Value("email").String().IsEqual(email)
+
+	u, err := r.User.FindByEmail(ctx, email)
+	require.NoError(t, err)
+	p, err := r.Permittable.FindByUserID(ctx, u.ID())
+	require.NoError(t, err)
+	assert.Len(t, p.WorkspaceRoles(), 1, "the new user owns its personal workspace")
+
+	signupOIDC(e, input).Value("errors").Array().Value(0).Object().Value("message").String().IsEqual("duplicated user")
+}
+
+func signupOIDC(e *httpexpect.Expect, input map[string]any) *httpexpect.Object {
+	return e.POST("/api/graphql").
+		WithHeader("authorization", "Bearer test").
+		WithJSON(GraphQLRequest{
+			Query:     `mutation($input: SignupOIDCInput!) { signupOIDC(input: $input) { user { id email } } }`,
+			Variables: map[string]any{"input": input},
+		}).
+		Expect().Status(http.StatusOK).JSON().Object()
+}
+
 func TestUpdateUserOfWorkspace_MaintainerCanSelfDemoteToWriter(t *testing.T) {
 	e, r := StartServer(t, &app.Config{}, true, baseSeederSelfRoleChange)
 
@@ -1115,12 +1211,6 @@ func TestPasswordReset(t *testing.T) {
 	assert.True(t, ok, "password should be updated")
 }
 
-type errMailer struct{ err error }
-
-func (m *errMailer) SendMail(_ context.Context, _ []mailer.Contact, _, _, _ string) error {
-	return m.err
-}
-
 // TestStartPasswordReset_TokenPersistedOnMailerFailure verifies that the
 // password-reset token is committed to the DB before SendMail is called,
 // so a mailer failure does not leave the user with an emailed token that
@@ -1134,7 +1224,7 @@ func TestStartPasswordReset_TokenPersistedOnMailerFailure(t *testing.T) {
 
 	smtpErr := errors.New("smtp unavailable")
 	e := StartServerWithGateway(t, &app.Config{}, repos, &gateway.Container{
-		Mailer: &errMailer{err: smtpErr},
+		Mail: &mailprovider.Mock{Err: smtpErr},
 	})
 
 	body, err := json.Marshal(GraphQLRequest{

@@ -10,7 +10,6 @@ import (
 	adapterhttp "github.com/reearth/reearth-accounts/server/internal/adapter/http"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
 	gatewaymock "github.com/reearth/reearth-accounts/server/internal/usecase/gateway/mock"
-	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/appx"
@@ -37,7 +36,14 @@ func cacheControlMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
+func noClients(_ echo.Context, _ *appx.AuthInfo) (*adapter.ClientCall, error) {
+	return nil, nil
+}
+
 func newRESTEcho(cfg adapterhttp.RouterConfig) *echo.Echo {
+	if cfg.ClientResolver == nil {
+		cfg.ClientResolver = noClients
+	}
 	e := echo.New()
 	adapterhttp.RegisterRESTRouter(e, cfg)
 	return e
@@ -86,25 +92,30 @@ func TestRegisterRESTRouter_NoCacheControlWithoutMiddleware(t *testing.T) {
 	assert.Empty(t, rec.Header().Get("Cache-Control"))
 }
 
-// TestServiceRoutes_AuthGate verifies that the routes the static M2M keys used to
-// guard admit a user or a service caller and reject a bearer the resolver does
-// not accept, such as a former static key (ADR-0002 decision 7.1).
+// TestServiceRoutes_AuthGate verifies that the routes the static keys used to
+// guard refuse a former static key, and that sync-sso admits only a client with
+// the sync_sso grant (ADR-0002 decision 10).
 func TestServiceRoutes_AuthGate(t *testing.T) {
-	hook, other := id.NewIntegrationID(), id.NewIntegrationID()
-	resolver := func(c echo.Context, _ *appx.AuthInfo) (*user.User, *workspace.Operator, error) {
+	clientCall := func(id string) *adapter.ClientCall {
+		return &adapter.ClientCall{Client: &workspace.Client{ID: id, Name: id}}
+	}
+	clients := func(c echo.Context, _ *appx.AuthInfo) (*adapter.ClientCall, error) {
 		switch c.Request().Header.Get(echo.HeaderAuthorization) {
-		case "Bearer service-token":
-			return nil, &workspace.Operator{Integration: &hook}, nil
-		case "Bearer other-service-token":
-			return nil, &workspace.Operator{Integration: &other}, nil
+		case "Bearer hook-token":
+			return clientCall("hook"), nil
+		case "Bearer other-token":
+			return clientCall("other"), nil
 		}
-		return nil, nil, nil
+		return nil, nil
 	}
 	e := newRESTEcho(adapterhttp.RouterConfig{
 		AuthConfigProvider: stubAuthConfigProvider{},
 		Photos:             noSigning(t),
-		AuthResolver:       resolver,
-		SyncSSOAllowed:     func(op *workspace.Operator) bool { return *op.Integration == hook },
+		AuthResolver: func(echo.Context, *appx.AuthInfo) (*user.User, *workspace.Operator, error) {
+			return nil, nil, nil
+		},
+		ClientResolver: clients,
+		SyncSSOAllowed: func(cc *adapter.ClientCall) bool { return cc.Client.ID == "hook" },
 	})
 
 	do := func(path, authHeader string) int {
@@ -121,10 +132,10 @@ func TestServiceRoutes_AuthGate(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, do(path, ""), "%s: no credentials", path)
 		assert.Equal(t, http.StatusUnauthorized, do(path, "Bearer former-static-key"), "%s: a static key is no longer accepted", path)
 	}
-	for _, path := range []string{"/api/users/sync-sso", "/api/users/find-or-create"} {
-		code := do(path, "Bearer service-token")
-		assert.NotContains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, code, "%s: an allowed service caller passes the gate", path)
+	code := do("/api/users/sync-sso", "Bearer hook-token")
+	assert.NotContains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, code, "a client with the sync_sso grant passes the gate")
+	assert.Equal(t, http.StatusForbidden, do("/api/users/sync-sso", "Bearer other-token"), "sync-sso refuses a client without the grant")
+	for _, path := range []string{"/api/users/find-or-create", "/api/permissions/check"} {
+		assert.Equal(t, http.StatusForbidden, do(path, "Bearer hook-token"), "%s: closed to anonymous client calls", path)
 	}
-	assert.Equal(t, http.StatusForbidden, do("/api/users/sync-sso", "Bearer other-service-token"), "sync-sso admits only allowed service callers")
-	assert.NotEqual(t, http.StatusForbidden, do("/api/users/find-or-create", "Bearer other-service-token"))
 }

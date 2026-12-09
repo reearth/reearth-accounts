@@ -11,12 +11,13 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 )
 
+var BuiltinRoleNames = []string{"reader", "writer", "maintainer", "owner", "self"}
+
 func AddRoles(ctx context.Context, c DBClient) error {
 	roleCol := c.Collection("role")
 	return roleCol.Find(ctx, bson.D{}, &mongox.BatchConsumer{
 		Size: 1000,
 		Callback: func(rows []bson.Raw) error {
-			roleToAdd := []string{"reader", "writer", "maintainer", "owner", "self"}
 			existingRoles := make(map[string]bool)
 			for _, row := range rows {
 				var roleDoc mongodoc.RoleDocument
@@ -26,7 +27,7 @@ func AddRoles(ctx context.Context, c DBClient) error {
 				existingRoles[roleDoc.Name] = true
 			}
 
-			for _, roleName := range roleToAdd {
+			for _, roleName := range BuiltinRoleNames {
 				if !existingRoles[roleName] {
 					id := strings.ToLower(ulid.MustNew(ulid.Now(), rand.Reader).String())
 					err := roleCol.SaveOne(ctx, id, &mongodoc.RoleDocument{

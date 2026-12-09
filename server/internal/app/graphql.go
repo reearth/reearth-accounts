@@ -11,6 +11,7 @@ import (
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/reearth/reearth-accounts/server/internal/adapter"
 	"github.com/reearth/reearth-accounts/server/internal/adapter/gql"
+	adapterhttp "github.com/reearth/reearth-accounts/server/internal/adapter/http"
 	"github.com/reearth/reearth-accounts/server/internal/adapter/ratelimit"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/storage"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
@@ -18,7 +19,6 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/vektah/gqlparser/v2/ast"
-	"github.com/vektah/gqlparser/v2/gqlerror"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -66,6 +66,7 @@ func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.Logi
 	srv.AroundOperations(detailedOperationTracer())
 	srv.AroundOperations(recordGraphQLOperation)
 
+	srv.Use(clientFieldGate{fields: clientFields})
 	if conf.GraphQL.ComplexityLimit > 0 {
 		srv.Use(extension.FixedComplexityLimit(conf.GraphQL.ComplexityLimit))
 	}
@@ -77,8 +78,6 @@ func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.Logi
 	srv.Use(extension.AutomaticPersistedQuery{
 		Cache: lru.New[string](30),
 	})
-
-	srv.SetErrorPresenter(gqlErrorPresenter(dev))
 
 	if dev {
 		srv.Use(extension.Introspection{})
@@ -112,20 +111,12 @@ func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.Logi
 		usecases := adapter.Usecases(ctx)
 		ctx = gql.AttachUsecases(ctx, usecases, photos, enableDataLoaders)
 		ctx = adapter.AttachConfig(ctx, conf)
-		ctx = withLookupState(ctx, ratelimit.ViewerKey(adapter.User(ctx), c.RealIP()), c.Response())
+		ctx = adapter.AttachClient(ctx, adapterhttp.ClientOf(c))
+		ctx = withResponseStatus(ctx, c.Response())
+		ctx = withLookupViewer(ctx, ratelimit.ViewerKey(adapter.ClientCallOf(ctx), adapter.User(ctx), c.RealIP()))
 		c.SetRequest(req.WithContext(ctx))
 
 		srv.ServeHTTP(c.Response(), c.Request())
 		return nil
-	}
-}
-
-func gqlErrorPresenter(dev bool) graphql.ErrorPresenterFunc {
-	return func(ctx context.Context, e error) *gqlerror.Error {
-		if dev {
-			return gqlerror.ErrorPathf(graphql.GetFieldContext(ctx).Path(), "%s", e.Error())
-		}
-
-		return graphql.DefaultErrorPresenter(ctx, e)
 	}
 }

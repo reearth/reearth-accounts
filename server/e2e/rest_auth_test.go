@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavv/httpexpect/v2"
 	"github.com/golang-jwt/jwt"
 	"github.com/jarcoal/httpmock"
 	"github.com/reearth/reearth-accounts/server/internal/app"
@@ -281,17 +282,17 @@ func flipLastChar(s string) string {
 	return s[:len(s)-1] + "A"
 }
 
-// TestREST_ServiceCallerReplacesStaticKeys covers the routes the static M2M keys
-// used to guard: a service caller reaches them and a non-JWT bearer, such as a
-// former static key, is rejected (ADR-0002 decision 7.1).
+// TestREST_ServiceCallerReplacesStaticKeys covers the routes the static keys
+// used to guard: only a client with the sync_sso grant reaches sync-sso, and a
+// non-JWT bearer, such as a former static key, is rejected (ADR-0002 decision 10).
 func TestREST_ServiceCallerReplacesStaticKeys(t *testing.T) {
 	exp, idp := startServiceCallerServer(t)
 	body := map[string]any{"sub": "m2m-sub", "iss": "m2m-iss", "token": "m2m-token"}
 
 	exp.POST("/api/users/find-or-create").
-		WithHeader("Authorization", "Bearer "+idp.clientToken(t, "svc-flow")).
+		WithHeader("Authorization", "Bearer "+idp.clientToken(t, "svc-hook")).
 		WithJSON(body).
-		Expect().Status(http.StatusNoContent)
+		Expect().Status(http.StatusForbidden)
 
 	ssoBody := map[string]any{"name": "sso@e2e.com", "email": "sso@e2e.com", "sub": "samlp|org|sso"}
 	syncStatus := exp.POST("/api/users/sync-sso").
@@ -300,15 +301,51 @@ func TestREST_ServiceCallerReplacesStaticKeys(t *testing.T) {
 		Expect().Raw().StatusCode
 	assert.NotContains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, syncStatus, "a sync_sso service caller passes the gate")
 
-	exp.POST("/api/users/sync-sso").
-		WithHeader("Authorization", "Bearer "+idp.clientToken(t, "svc-flow")).
-		WithJSON(ssoBody).
-		Expect().Status(http.StatusForbidden)
+	for _, cid := range []string{"svc-flow", "svc-anon"} {
+		exp.POST("/api/users/sync-sso").
+			WithHeader("Authorization", "Bearer "+idp.clientToken(t, cid)).
+			WithJSON(ssoBody).
+			Expect().Status(http.StatusForbidden)
+	}
 
 	for _, path := range []string{"/api/users/find-or-create", "/api/users/sync-sso"} {
 		exp.POST(path).
 			WithHeader("Authorization", "Bearer test-m2m-api-key-12345").
 			WithJSON(body).
 			Expect().Status(http.StatusUnauthorized)
+	}
+}
+
+func TestRealJWT_MalformedAuthorizationIsUnauthorized(t *testing.T) {
+	_, cleanup := installRealJWT(t)
+	defer cleanup()
+
+	url := startServerURL(t, realAuthConfig(), seededRepos(t, false, nil), nil, true)
+
+	cases := []struct {
+		name          string
+		authorization string
+	}{
+		{"basic credentials", "Basic dXNlcjpwYXNz"},
+		{"no scheme", "not-a-jwt"},
+		{"bearer without token", "Bearer"},
+		{"bearer with trailing space only", "Bearer "},
+		{"bearer with two tokens", "Bearer a b"},
+		{"unknown scheme", "Token not-a-jwt"},
+		{"lowercase bearer", "bearer not-a-jwt"},
+	}
+
+	for _, tc := range cases {
+		t.Run("rest/"+tc.name, func(t *testing.T) {
+			httpexpect.Default(t, url).GET("/api/users/me").
+				WithHeader("Authorization", tc.authorization).
+				Expect().Status(http.StatusUnauthorized)
+		})
+		t.Run("graphql/"+tc.name, func(t *testing.T) {
+			httpexpect.Default(t, url).POST("/api/graphql").
+				WithHeader("Authorization", tc.authorization).
+				WithJSON(map[string]any{"query": "{ me { id } }"}).
+				Expect().Status(http.StatusUnauthorized)
+		})
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"cloud.google.com/go/compute/metadata"
 	"github.com/labstack/echo/v4"
 	infraCerbos "github.com/reearth/reearth-accounts/server/internal/infrastructure/cerbos"
 	mongorepo "github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo"
@@ -17,8 +18,11 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/postgres"
 	pgmigration "github.com/reearth/reearth-accounts/server/internal/infrastructure/postgres/migration"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
+	"github.com/reearth/reearth-accounts/server/internal/usecase/maintenance"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
+	"github.com/reearth/reearthx/log"
 
 	otelapp "github.com/reearth/reearth-accounts/server/internal/app/otel"
 	"github.com/reearth/reearthx/mongox"
@@ -39,6 +43,10 @@ func Start(debug bool) {
 		applog.Fatal(ctx, "failed to read config", applog.Err(cerr))
 	}
 	applog.Info(ctx, "config", applog.Config(conf.Print()))
+	if conf.LocalIssuer {
+		applog.Warn(ctx, "REEARTH_ACCOUNTS_LOCAL_ISSUER is on: token issuers on loopback and single-label hosts are trusted. Never use it in a deployed environment")
+	}
+	log.GCPProject = gcpProject(ctx, conf)
 
 	// Init OpenTelemetry tracer
 	if conf.OtelEnabled {
@@ -142,6 +150,10 @@ func Start(debug bool) {
 			}
 			return
 		}
+
+		if err := EnsureMongoRoles(ctx, mongox.NewClient(conf.DBName, client)); err != nil {
+			applog.Error(ctx, "built-in roles could not be ensured; signups will fail until they exist", applog.Err(err))
+		}
 	}
 
 	// Cerbos
@@ -161,9 +173,13 @@ func Start(debug bool) {
 	}).Run(ctx)
 }
 
+const orphanAcceptancePage = 200
+
 type WebServer struct {
-	address   string
-	appServer *echo.Echo
+	address             string
+	appServer           *echo.Echo
+	maintenance         *maintenance.Runner
+	maintenanceInterval time.Duration
 }
 
 type ServerConfig struct {
@@ -172,6 +188,7 @@ type ServerConfig struct {
 	Repos         *repo.Container
 	Gateways      *gateway.Container
 	CerbosAdapter gateway.CerbosGateway
+	Resolvers     map[mail.Kind]maintenance.Resolver
 }
 
 func NewServer(ctx context.Context, cfg *ServerConfig) *WebServer {
@@ -193,10 +210,12 @@ func NewServer(ctx context.Context, cfg *ServerConfig) *WebServer {
 	address := host + ":" + port
 
 	w := &WebServer{
-		address: address,
+		address:             address,
+		maintenanceInterval: cfg.Config.MaintenanceInterval,
 	}
-
-	w.appServer = initEcho(ctx, cfg)
+	w.maintenance = maintenance.NewRunner(cfg.Config.Maintenance(), cfg.Repos.Outbox, cfg.Gateways.Mail, cfg.Resolvers,
+		maintenance.OrphanAcceptances(cfg.Repos.PolicyAcceptance, cfg.Repos.User, orphanAcceptancePage))
+	w.appServer = initEcho(ctx, cfg, w.maintenance)
 	return w
 }
 
@@ -210,17 +229,26 @@ func (w *WebServer) Run(ctx context.Context) {
 	applog.Info(ctx, msg, applog.Address(w.address))
 
 	go func() {
+		//nolint:staticcheck // echo v4 StartH2CServer takes *http2.Server
 		if err := w.appServer.StartH2CServer(w.address, &http2.Server{}); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			applog.Fatal(ctx, "server stopped", applog.Err(err))
 		}
 	}()
 
+	loopCtx, stopLoop := context.WithCancel(ctx)
+	defer stopLoop()
+	go w.maintenance.Loop(loopCtx, w.maintenanceInterval)
+
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 	<-quit
 
+	stopLoop()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if err := w.maintenance.Shutdown(shutdownCtx); err != nil {
+		applog.Error(ctx, "maintenance shutdown", applog.Err(err))
+	}
 	if err := w.Shutdown(shutdownCtx); err != nil {
 		applog.Error(ctx, "server shutdown", applog.Err(err))
 	}
@@ -270,4 +298,19 @@ func chainMongoMonitors(monitors ...*event.CommandMonitor) *event.CommandMonitor
 			}
 		},
 	}
+}
+
+// gcpProject names the project that log entries link their trace to. Cloud
+// Run does not set GOOGLE_CLOUD_PROJECT, so on Cloud Run it asks the metadata
+// server.
+func gcpProject(ctx context.Context, conf *Config) string {
+	if conf.GCPProject != "" || os.Getenv("K_SERVICE") == "" {
+		return conf.GCPProject
+	}
+	id, err := metadata.ProjectIDWithContext(ctx)
+	if err != nil {
+		applog.Warn(ctx, "log entries will not link to traces: GCP project unknown", applog.Err(err))
+		return ""
+	}
+	return id
 }

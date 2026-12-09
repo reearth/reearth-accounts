@@ -2,6 +2,7 @@ package internal
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/go-playground/validator/v10"
@@ -17,6 +18,9 @@ var ErrUnauthorized = errors.New("unauthorized")
 
 // ErrForbidden is returned when the operator lacks permission.
 var ErrForbidden = errors.New("forbidden")
+
+// ErrClientRouteClosed refuses a client token on a route that is not open to it.
+var ErrClientRouteClosed = fmt.Errorf("%w: this route is not open to client tokens", ErrForbidden)
 
 // ErrorResponse is the structured error body returned for all REST failures.
 type ErrorResponse struct {
@@ -112,7 +116,8 @@ func mapError(err error) *ErrorResponse {
 		errors.Is(err, interfaces.ErrOperationDenied),
 		errors.Is(err, interfaces.ErrCannotChangeOwnerRole),
 		errors.Is(err, interfaces.ErrCannotSelfPromote),
-		errors.Is(err, interfaces.ErrOwnerCannotLeaveTheWorkspace):
+		errors.Is(err, interfaces.ErrOwnerCannotLeaveTheWorkspace),
+		errors.Is(err, interfaces.ErrSCIMNotEnabled):
 		return &ErrorResponse{Status: http.StatusForbidden, Message: "forbidden", Description: err.Error(), Err: err}
 	case errors.Is(err, ErrUnauthorized),
 		errors.Is(err, interfaces.ErrInvalidOperator):

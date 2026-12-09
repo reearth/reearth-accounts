@@ -4,12 +4,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reearth/reearth-accounts/server/internal/adapter"
+	gatewaymock "github.com/reearth/reearth-accounts/server/internal/usecase/gateway/mock"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/reearth/reearth-accounts/server/pkg/permittable"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 )
+
+// unusedPhotos fails the test if any photo is signed.
+func unusedPhotos(t *testing.T) adapter.PhotoSigner {
+	t.Helper()
+	p, err := adapter.NewPhotoSigner(gatewaymock.NewMockStorage(gomock.NewController(t)))
+	require.NoError(t, err)
+	return p
+}
 
 func TestSanitizeUsername(t *testing.T) {
 	t.Run("email input is replaced with user- prefixed unique string", func(t *testing.T) {
@@ -73,27 +85,33 @@ func TestApplyPermittables(t *testing.T) {
 	})
 }
 
-func TestNewUserResponse_Email(t *testing.T) {
-	alice := user.New().NewID().Name("alice").Email("alice@example.com").Workspace(workspace.NewID()).MustBuild()
+func TestNewUserResponse_SelfOnlyFields(t *testing.T) {
+	alice := user.New().NewID().Name("alice").Email("alice@example.com").Workspace(workspace.NewID()).
+		Auths([]user.Auth{{Provider: "auth0", Sub: "auth0|alice"}}).MustBuild()
 	bob := user.New().NewID().Name("bob").Email("bob@example.com").Workspace(workspace.NewID()).MustBuild()
 	simpleAlice := &user.Simple{ID: alice.ID(), Name: alice.Name(), Email: alice.Email()}
 
 	tests := []struct {
-		name   string
-		viewer EmailViewer
-		want   string
+		name      string
+		viewer    EmailViewer
+		wantEmail string
+		wantAuths []string
 	}{
-		{"owner sees own email", ViewerOf(alice), "alice@example.com"},
-		{"other user sees none", ViewerOf(bob), ""},
-		{"anonymous sees none", ViewerOf(nil), ""},
-		{"zero viewer sees none", EmailViewer{}, ""},
-		{"unrestricted route", UnrestrictedViewer(), "alice@example.com"},
+		{"owner sees own fields", ViewerOf(alice, nil), "alice@example.com", []string{"auth0"}},
+		{"other user sees none", ViewerOf(bob, nil), "", []string{}},
+		{"anonymous sees none", ViewerOf(nil, nil), "", []string{}},
+		{"zero viewer sees none", EmailViewer{}, "", []string{}},
+		{"unrestricted route", UnrestrictedViewer(), "alice@example.com", []string{"auth0"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, NewUserResponse(alice, tt.viewer).Email)
-			assert.Equal(t, tt.want, NewUserResponses(user.List{alice}, tt.viewer)[0].Email)
-			assert.Equal(t, tt.want, NewSimpleUserResponse(simpleAlice, tt.viewer).Email)
+			one := NewUserResponse(t.Context(), unusedPhotos(t), alice, tt.viewer)
+			assert.Equal(t, tt.wantEmail, one.Email)
+			assert.Equal(t, tt.wantAuths, one.Auths)
+			many := NewUserResponses(t.Context(), unusedPhotos(t), user.List{alice}, tt.viewer)[0]
+			assert.Equal(t, tt.wantEmail, many.Email)
+			assert.Equal(t, tt.wantAuths, many.Auths)
+			assert.Equal(t, tt.wantEmail, NewSimpleUserResponse(simpleAlice, tt.viewer).Email)
 		})
 	}
 }

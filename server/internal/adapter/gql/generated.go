@@ -42,6 +42,7 @@ type ResolverRoot interface {
 	Me() MeResolver
 	Mutation() MutationResolver
 	Query() QueryResolver
+	UserMetadata() UserMetadataResolver
 	WorkspaceUserMember() WorkspaceUserMemberResolver
 }
 
@@ -50,6 +51,15 @@ type DirectiveRoot struct {
 }
 
 type ComplexityRoot struct {
+	AcceptPoliciesPayload struct {
+		Me func(childComplexity int) int
+	}
+
+	ActingIntegration struct {
+		ID         func(childComplexity int) int
+		Workspaces func(childComplexity int) int
+	}
+
 	AddUsersToWorkspacePayload struct {
 		Workspace func(childComplexity int) int
 	}
@@ -81,6 +91,16 @@ type ComplexityRoot struct {
 		WorkspaceID func(childComplexity int) int
 	}
 
+	IntegrationWorkspace struct {
+		Role      func(childComplexity int) int
+		Workspace func(childComplexity int) int
+	}
+
+	LeaveAllWorkspacesPayload struct {
+		FailedWorkspaceIds  func(childComplexity int) int
+		RemovedWorkspaceIds func(childComplexity int) int
+	}
+
 	MFAEnrollResult struct {
 		EnrollmentURL func(childComplexity int) int
 	}
@@ -94,19 +114,23 @@ type ComplexityRoot struct {
 	}
 
 	Me struct {
-		Alias          func(childComplexity int) int
-		Auths          func(childComplexity int) int
-		Email          func(childComplexity int) int
-		Host           func(childComplexity int) int
-		ID             func(childComplexity int) int
-		LatestLogoutAt func(childComplexity int) int
-		Metadata       func(childComplexity int) int
-		MyWorkspace    func(childComplexity int) int
-		MyWorkspaceID  func(childComplexity int) int
-		Name           func(childComplexity int) int
+		Alias             func(childComplexity int) int
+		Auths             func(childComplexity int) int
+		Email             func(childComplexity int) int
+		Host              func(childComplexity int) int
+		ID                func(childComplexity int) int
+		LatestLogoutAt    func(childComplexity int) int
+		Metadata          func(childComplexity int) int
+		MyWorkspace       func(childComplexity int) int
+		MyWorkspaceID     func(childComplexity int) int
+		Name              func(childComplexity int) int
+		PendingPolicies   func(childComplexity int) int
+		PolicyAcceptances func(childComplexity int) int
+		UpcomingPolicies  func(childComplexity int) int
 	}
 
 	Mutation struct {
+		AcceptPolicies                   func(childComplexity int, input []*gqlmodel.PolicyAcceptanceInput) int
 		AddIntegrationToWorkspace        func(childComplexity int, input gqlmodel.AddIntegrationToWorkspaceInput) int
 		AddUsersToWorkspace              func(childComplexity int, input gqlmodel.AddUsersToWorkspaceInput) int
 		CreateVerification               func(childComplexity int, input gqlmodel.CreateVerificationInput) int
@@ -116,6 +140,7 @@ type ComplexityRoot struct {
 		DisableMfa                       func(childComplexity int) int
 		EnableMfa                        func(childComplexity int) int
 		FindOrCreate                     func(childComplexity int, input gqlmodel.FindOrCreateInput) int
+		LeaveAllWorkspaces               func(childComplexity int) int
 		Logout                           func(childComplexity int) int
 		PasswordReset                    func(childComplexity int, input gqlmodel.PasswordResetInput) int
 		RegenerateMFARecoveryCode        func(childComplexity int) int
@@ -135,20 +160,50 @@ type ComplexityRoot struct {
 		VerifyUser                       func(childComplexity int, input gqlmodel.VerifyUserInput) int
 	}
 
+	PolicyAcceptance struct {
+		AcceptedAt func(childComplexity int) int
+		Type       func(childComplexity int) int
+		Version    func(childComplexity int) int
+	}
+
+	PolicyVersion struct {
+		EffectiveDate func(childComplexity int) int
+		Required      func(childComplexity int) int
+		Title         func(childComplexity int) int
+		Type          func(childComplexity int) int
+		URL           func(childComplexity int) int
+		Version       func(childComplexity int) int
+	}
+
+	PublicUser struct {
+		Alias    func(childComplexity int) int
+		ID       func(childComplexity int) int
+		Name     func(childComplexity int) int
+		PhotoURL func(childComplexity int) int
+	}
+
 	PublicWorkspace struct {
-		Alias   func(childComplexity int) int
-		ID      func(childComplexity int) int
-		Members func(childComplexity int) int
-		Name    func(childComplexity int) int
+		Alias                func(childComplexity int) int
+		Description          func(childComplexity int) int
+		ID                   func(childComplexity int) int
+		MemberCount          func(childComplexity int) int
+		Members              func(childComplexity int) int
+		Name                 func(childComplexity int) int
+		NonReaderMemberCount func(childComplexity int) int
+		Personal             func(childComplexity int) int
+		PhotoURL             func(childComplexity int) int
+		Website              func(childComplexity int) int
 	}
 
 	PublicWorkspaceMember struct {
 		Alias    func(childComplexity int) int
+		ID       func(childComplexity int) int
 		Name     func(childComplexity int) int
 		PhotoURL func(childComplexity int) int
 	}
 
 	Query struct {
+		ActingIntegration            func(childComplexity int) int
 		AuthConfig                   func(childComplexity int) int
 		CheckPermission              func(childComplexity int, input gqlmodel.CheckPermissionInput) int
 		FindByAlias                  func(childComplexity int, alias string) int
@@ -164,6 +219,7 @@ type ComplexityRoot struct {
 		MfaStatus                    func(childComplexity int) int
 		Node                         func(childComplexity int, id gqlmodel.ID, typeArg gqlmodel.NodeType) int
 		Nodes                        func(childComplexity int, id []gqlmodel.ID, typeArg gqlmodel.NodeType) int
+		PublicUsers                  func(childComplexity int, ids []gqlmodel.ID) int
 		PublicWorkspace              func(childComplexity int, id *gqlmodel.ID, alias *string) int
 		SearchUser                   func(childComplexity int, keyword string) int
 		User                         func(childComplexity int, id gqlmodel.ID) int
@@ -269,8 +325,12 @@ type ComplexityRoot struct {
 
 type MeResolver interface {
 	MyWorkspace(ctx context.Context, obj *gqlmodel.Me) (*gqlmodel.Workspace, error)
+	PolicyAcceptances(ctx context.Context, obj *gqlmodel.Me) ([]*gqlmodel.PolicyAcceptance, error)
+	PendingPolicies(ctx context.Context, obj *gqlmodel.Me) ([]*gqlmodel.PolicyVersion, error)
+	UpcomingPolicies(ctx context.Context, obj *gqlmodel.Me) ([]*gqlmodel.PolicyVersion, error)
 }
 type MutationResolver interface {
+	AcceptPolicies(ctx context.Context, input []*gqlmodel.PolicyAcceptanceInput) (*gqlmodel.AcceptPoliciesPayload, error)
 	CreateVerification(ctx context.Context, input gqlmodel.CreateVerificationInput) (*bool, error)
 	DeleteMe(ctx context.Context, input gqlmodel.DeleteMeInput) (*gqlmodel.DeleteMePayload, error)
 	DisableMfa(ctx context.Context) (bool, error)
@@ -297,6 +357,7 @@ type MutationResolver interface {
 	UpdateUserOfWorkspace(ctx context.Context, input gqlmodel.UpdateUserOfWorkspaceInput) (*gqlmodel.UpdateMemberOfWorkspacePayload, error)
 	UpdateIntegrationOfWorkspace(ctx context.Context, input gqlmodel.UpdateIntegrationOfWorkspaceInput) (*gqlmodel.UpdateMemberOfWorkspacePayload, error)
 	TransferWorkspaceOwnership(ctx context.Context, input gqlmodel.TransferWorkspaceOwnershipInput) (*gqlmodel.UpdateMemberOfWorkspacePayload, error)
+	LeaveAllWorkspaces(ctx context.Context) (*gqlmodel.LeaveAllWorkspacesPayload, error)
 }
 type QueryResolver interface {
 	Node(ctx context.Context, id gqlmodel.ID, typeArg gqlmodel.NodeType) (gqlmodel.Node, error)
@@ -308,6 +369,7 @@ type QueryResolver interface {
 	FindUsersByIDs(ctx context.Context, ids []gqlmodel.ID) ([]*gqlmodel.User, error)
 	Me(ctx context.Context) (*gqlmodel.Me, error)
 	MfaStatus(ctx context.Context) (*gqlmodel.MFAStatus, error)
+	PublicUsers(ctx context.Context, ids []gqlmodel.ID) ([]*gqlmodel.PublicUser, error)
 	SearchUser(ctx context.Context, keyword string) ([]*gqlmodel.User, error)
 	User(ctx context.Context, id gqlmodel.ID) (*gqlmodel.User, error)
 	UserByNameOrAlias(ctx context.Context, nameOrAlias string) ([]*gqlmodel.User, error)
@@ -319,6 +381,10 @@ type QueryResolver interface {
 	FindByUser(ctx context.Context, userID gqlmodel.ID) ([]*gqlmodel.Workspace, error)
 	FindByUserWithPagination(ctx context.Context, userID gqlmodel.ID, pagination gqlmodel.Pagination) (*gqlmodel.WorkspacesWithPagination, error)
 	PublicWorkspace(ctx context.Context, id *gqlmodel.ID, alias *string) (*gqlmodel.PublicWorkspace, error)
+	ActingIntegration(ctx context.Context) (*gqlmodel.ActingIntegration, error)
+}
+type UserMetadataResolver interface {
+	PhotoURL(ctx context.Context, obj *gqlmodel.UserMetadata) (string, error)
 }
 type WorkspaceUserMemberResolver interface {
 	User(ctx context.Context, obj *gqlmodel.WorkspaceUserMember) (*gqlmodel.User, error)
@@ -342,6 +408,26 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 	ec := executionContext{nil, e, 0, 0, nil}
 	_ = ec
 	switch typeName + "." + field {
+
+	case "AcceptPoliciesPayload.me":
+		if e.complexity.AcceptPoliciesPayload.Me == nil {
+			break
+		}
+
+		return e.complexity.AcceptPoliciesPayload.Me(childComplexity), true
+
+	case "ActingIntegration.id":
+		if e.complexity.ActingIntegration.ID == nil {
+			break
+		}
+
+		return e.complexity.ActingIntegration.ID(childComplexity), true
+	case "ActingIntegration.workspaces":
+		if e.complexity.ActingIntegration.Workspaces == nil {
+			break
+		}
+
+		return e.complexity.ActingIntegration.Workspaces(childComplexity), true
 
 	case "AddUsersToWorkspacePayload.workspace":
 		if e.complexity.AddUsersToWorkspacePayload.Workspace == nil {
@@ -427,6 +513,32 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.DeleteWorkspacePayload.WorkspaceID(childComplexity), true
 
+	case "IntegrationWorkspace.role":
+		if e.complexity.IntegrationWorkspace.Role == nil {
+			break
+		}
+
+		return e.complexity.IntegrationWorkspace.Role(childComplexity), true
+	case "IntegrationWorkspace.workspace":
+		if e.complexity.IntegrationWorkspace.Workspace == nil {
+			break
+		}
+
+		return e.complexity.IntegrationWorkspace.Workspace(childComplexity), true
+
+	case "LeaveAllWorkspacesPayload.failedWorkspaceIds":
+		if e.complexity.LeaveAllWorkspacesPayload.FailedWorkspaceIds == nil {
+			break
+		}
+
+		return e.complexity.LeaveAllWorkspacesPayload.FailedWorkspaceIds(childComplexity), true
+	case "LeaveAllWorkspacesPayload.removedWorkspaceIds":
+		if e.complexity.LeaveAllWorkspacesPayload.RemovedWorkspaceIds == nil {
+			break
+		}
+
+		return e.complexity.LeaveAllWorkspacesPayload.RemovedWorkspaceIds(childComplexity), true
+
 	case "MFAEnrollResult.enrollmentUrl":
 		if e.complexity.MFAEnrollResult.EnrollmentURL == nil {
 			break
@@ -508,7 +620,36 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Me.Name(childComplexity), true
+	case "Me.pendingPolicies":
+		if e.complexity.Me.PendingPolicies == nil {
+			break
+		}
 
+		return e.complexity.Me.PendingPolicies(childComplexity), true
+	case "Me.policyAcceptances":
+		if e.complexity.Me.PolicyAcceptances == nil {
+			break
+		}
+
+		return e.complexity.Me.PolicyAcceptances(childComplexity), true
+	case "Me.upcomingPolicies":
+		if e.complexity.Me.UpcomingPolicies == nil {
+			break
+		}
+
+		return e.complexity.Me.UpcomingPolicies(childComplexity), true
+
+	case "Mutation.acceptPolicies":
+		if e.complexity.Mutation.AcceptPolicies == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_acceptPolicies_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.AcceptPolicies(childComplexity, args["input"].([]*gqlmodel.PolicyAcceptanceInput)), true
 	case "Mutation.addIntegrationToWorkspace":
 		if e.complexity.Mutation.AddIntegrationToWorkspace == nil {
 			break
@@ -598,6 +739,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.FindOrCreate(childComplexity, args["input"].(gqlmodel.FindOrCreateInput)), true
+	case "Mutation.leaveAllWorkspaces":
+		if e.complexity.Mutation.LeaveAllWorkspaces == nil {
+			break
+		}
+
+		return e.complexity.Mutation.LeaveAllWorkspaces(childComplexity), true
 	case "Mutation.logout":
 		if e.complexity.Mutation.Logout == nil {
 			break
@@ -776,18 +923,111 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Mutation.VerifyUser(childComplexity, args["input"].(gqlmodel.VerifyUserInput)), true
 
+	case "PolicyAcceptance.acceptedAt":
+		if e.complexity.PolicyAcceptance.AcceptedAt == nil {
+			break
+		}
+
+		return e.complexity.PolicyAcceptance.AcceptedAt(childComplexity), true
+	case "PolicyAcceptance.type":
+		if e.complexity.PolicyAcceptance.Type == nil {
+			break
+		}
+
+		return e.complexity.PolicyAcceptance.Type(childComplexity), true
+	case "PolicyAcceptance.version":
+		if e.complexity.PolicyAcceptance.Version == nil {
+			break
+		}
+
+		return e.complexity.PolicyAcceptance.Version(childComplexity), true
+
+	case "PolicyVersion.effectiveDate":
+		if e.complexity.PolicyVersion.EffectiveDate == nil {
+			break
+		}
+
+		return e.complexity.PolicyVersion.EffectiveDate(childComplexity), true
+	case "PolicyVersion.required":
+		if e.complexity.PolicyVersion.Required == nil {
+			break
+		}
+
+		return e.complexity.PolicyVersion.Required(childComplexity), true
+	case "PolicyVersion.title":
+		if e.complexity.PolicyVersion.Title == nil {
+			break
+		}
+
+		return e.complexity.PolicyVersion.Title(childComplexity), true
+	case "PolicyVersion.type":
+		if e.complexity.PolicyVersion.Type == nil {
+			break
+		}
+
+		return e.complexity.PolicyVersion.Type(childComplexity), true
+	case "PolicyVersion.url":
+		if e.complexity.PolicyVersion.URL == nil {
+			break
+		}
+
+		return e.complexity.PolicyVersion.URL(childComplexity), true
+	case "PolicyVersion.version":
+		if e.complexity.PolicyVersion.Version == nil {
+			break
+		}
+
+		return e.complexity.PolicyVersion.Version(childComplexity), true
+
+	case "PublicUser.alias":
+		if e.complexity.PublicUser.Alias == nil {
+			break
+		}
+
+		return e.complexity.PublicUser.Alias(childComplexity), true
+	case "PublicUser.id":
+		if e.complexity.PublicUser.ID == nil {
+			break
+		}
+
+		return e.complexity.PublicUser.ID(childComplexity), true
+	case "PublicUser.name":
+		if e.complexity.PublicUser.Name == nil {
+			break
+		}
+
+		return e.complexity.PublicUser.Name(childComplexity), true
+	case "PublicUser.photoURL":
+		if e.complexity.PublicUser.PhotoURL == nil {
+			break
+		}
+
+		return e.complexity.PublicUser.PhotoURL(childComplexity), true
+
 	case "PublicWorkspace.alias":
 		if e.complexity.PublicWorkspace.Alias == nil {
 			break
 		}
 
 		return e.complexity.PublicWorkspace.Alias(childComplexity), true
+	case "PublicWorkspace.description":
+		if e.complexity.PublicWorkspace.Description == nil {
+			break
+		}
+
+		return e.complexity.PublicWorkspace.Description(childComplexity), true
 	case "PublicWorkspace.id":
 		if e.complexity.PublicWorkspace.ID == nil {
 			break
 		}
 
 		return e.complexity.PublicWorkspace.ID(childComplexity), true
+	case "PublicWorkspace.memberCount":
+		if e.complexity.PublicWorkspace.MemberCount == nil {
+			break
+		}
+
+		return e.complexity.PublicWorkspace.MemberCount(childComplexity), true
 	case "PublicWorkspace.members":
 		if e.complexity.PublicWorkspace.Members == nil {
 			break
@@ -800,6 +1040,30 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.PublicWorkspace.Name(childComplexity), true
+	case "PublicWorkspace.nonReaderMemberCount":
+		if e.complexity.PublicWorkspace.NonReaderMemberCount == nil {
+			break
+		}
+
+		return e.complexity.PublicWorkspace.NonReaderMemberCount(childComplexity), true
+	case "PublicWorkspace.personal":
+		if e.complexity.PublicWorkspace.Personal == nil {
+			break
+		}
+
+		return e.complexity.PublicWorkspace.Personal(childComplexity), true
+	case "PublicWorkspace.photoURL":
+		if e.complexity.PublicWorkspace.PhotoURL == nil {
+			break
+		}
+
+		return e.complexity.PublicWorkspace.PhotoURL(childComplexity), true
+	case "PublicWorkspace.website":
+		if e.complexity.PublicWorkspace.Website == nil {
+			break
+		}
+
+		return e.complexity.PublicWorkspace.Website(childComplexity), true
 
 	case "PublicWorkspaceMember.alias":
 		if e.complexity.PublicWorkspaceMember.Alias == nil {
@@ -807,6 +1071,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.PublicWorkspaceMember.Alias(childComplexity), true
+	case "PublicWorkspaceMember.id":
+		if e.complexity.PublicWorkspaceMember.ID == nil {
+			break
+		}
+
+		return e.complexity.PublicWorkspaceMember.ID(childComplexity), true
 	case "PublicWorkspaceMember.name":
 		if e.complexity.PublicWorkspaceMember.Name == nil {
 			break
@@ -820,6 +1090,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.PublicWorkspaceMember.PhotoURL(childComplexity), true
 
+	case "Query.actingIntegration":
+		if e.complexity.Query.ActingIntegration == nil {
+			break
+		}
+
+		return e.complexity.Query.ActingIntegration(childComplexity), true
 	case "Query.authConfig":
 		if e.complexity.Query.AuthConfig == nil {
 			break
@@ -970,6 +1246,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.Nodes(childComplexity, args["id"].([]gqlmodel.ID), args["type"].(gqlmodel.NodeType)), true
+	case "Query.publicUsers":
+		if e.complexity.Query.PublicUsers == nil {
+			break
+		}
+
+		args, err := ec.field_Query_publicUsers_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.PublicUsers(childComplexity, args["ids"].([]gqlmodel.ID)), true
 	case "Query.publicWorkspace":
 		if e.complexity.Query.PublicWorkspace == nil {
 			break
@@ -1343,6 +1630,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputMemberInput,
 		ec.unmarshalInputPagination,
 		ec.unmarshalInputPasswordResetInput,
+		ec.unmarshalInputPolicyAcceptanceInput,
 		ec.unmarshalInputRemoveIntegrationFromWorkspaceInput,
 		ec.unmarshalInputRemoveIntegrationsFromWorkspaceInput,
 		ec.unmarshalInputRemoveMultipleUsersFromWorkspaceInput,
@@ -1462,6 +1750,22 @@ requires authentication. The auth middleware reads this directive at startup.
 directive @public on FIELD_DEFINITION
 
 """
+What a registered client token acts for (ADR-0002).
+"""
+enum ClientSubject {
+  INTEGRATION
+  USER
+}
+
+"""
+Opens a Query or Mutation field to calls made with a registered client token,
+for the subject kinds listed. A field without it is closed to every client
+token, @public or not. A client token without X-Reearth-Act-As may call @public
+Query fields only. The auth layer reads this directive at startup.
+"""
+directive @client(as: [ClientSubject!]!) on FIELD_DEFINITION
+
+"""
 Who may read a field that carries user data. The owner is the user the
 enclosing object describes. A hidden field returns its empty value.
 """
@@ -1497,8 +1801,8 @@ enum Theme {
 }
 
 type Query {
-  node(id: ID!, type: NodeType!): Node
-  nodes(id: [ID!]!, type: NodeType!): [Node]
+  node(id: ID!, type: NodeType!): Node @client(as: [INTEGRATION])
+  nodes(id: [ID!]!, type: NodeType!): [Node] @client(as: [INTEGRATION])
 }
 
 type Mutation
@@ -1542,7 +1846,7 @@ extend type Query {
   Get authentication configuration for client applications.
   This endpoint does not require authentication and returns public auth configuration.
   """
-  authConfig: AuthConfig @public
+  authConfig: AuthConfig @public @client(as: [INTEGRATION])
 }
 `, BuiltIn: false},
 	{Name: "../../../schemas/cerbos.graphql", Input: `input CheckPermissionInput {
@@ -1557,7 +1861,48 @@ type CheckPermissionPayload {
 }
 
 extend type Query {
-  checkPermission(input: CheckPermissionInput!): CheckPermissionPayload
+  checkPermission(input: CheckPermissionInput!): CheckPermissionPayload @client(as: [USER])
+}
+`, BuiltIn: false},
+	{Name: "../../../schemas/policy.graphql", Input: `type AcceptPoliciesPayload {
+  me: Me!
+}
+
+type PolicyAcceptance {
+  acceptedAt: DateTime! @visibility(level: SELF)
+  type: String! @visibility(level: SELF)
+  version: String! @visibility(level: SELF)
+}
+
+input PolicyAcceptanceInput {
+  type: String!
+  version: String!
+}
+
+"""
+One version of a legal policy. title and url are in the user's language,
+then its base language, then English, then the first language by key order.
+"""
+type PolicyVersion {
+  effectiveDate: DateTime!
+  required: Boolean!
+  title: String!
+  type: String!
+  url: String
+  version: String!
+}
+
+extend type Me {
+  "The user's highest accepted version per type."
+  policyAcceptances: [PolicyAcceptance!]! @visibility(level: SELF)
+  "Current versions the user must accept. Empty when policies are not configured."
+  pendingPolicies: [PolicyVersion!]! @visibility(level: SELF)
+  "Versions that take effect later, one per type."
+  upcomingPolicies: [PolicyVersion!]! @visibility(level: SELF)
+}
+
+extend type Mutation {
+  acceptPolicies(input: [PolicyAcceptanceInput!]!): AcceptPoliciesPayload
 }
 `, BuiltIn: false},
 	{Name: "../../../schemas/user.graphql", Input: `type User implements Node {
@@ -1567,7 +1912,7 @@ extend type Query {
   email: String! @visibility(level: SELF)
   host: String @visibility(level: PUBLIC)
   workspace: ID! @visibility(level: PUBLIC)
-  auths: [String!]! @visibility(level: PUBLIC)
+  auths: [String!]! @visibility(level: SELF)
   metadata: UserMetadata! @visibility(level: PUBLIC)
   verification: Verification @visibility(level: PUBLIC)
 }
@@ -1610,6 +1955,14 @@ type MFARecoveryCodeResult {
   recoveryCode: String!
 }
 
+"A user as any caller may see it (ADR-0003 decision 2)."
+type PublicUser {
+  id: ID! @visibility(level: PUBLIC)
+  name: String! @visibility(level: PUBLIC)
+  alias: String! @visibility(level: PUBLIC)
+  photoURL: String! @visibility(level: PUBLIC)
+}
+
 type UsersWithPagination {
   users: [User!]!
   totalCount: Int!
@@ -1625,6 +1978,7 @@ input SignupInput {
   lang: Lang
   theme: Theme
   mockAuth: Boolean
+  policies: [PolicyAcceptanceInput!]
 }
 
 input SignupOIDCInput {
@@ -1635,6 +1989,7 @@ input SignupOIDCInput {
   lang: Lang
   workspaceId: ID
   secret: String
+  policies: [PolicyAcceptanceInput!]
 }
 
 
@@ -1686,8 +2041,10 @@ extend type Query {
   findUserByAlias(alias: String!): User
   findUsersByIDsWithPagination(ids: [ID!]!, alias: String, pagination: Pagination!): UsersWithPagination! @public
   findUsersByIDs(ids: [ID!]!): [User!]!
-  me: Me
+  me: Me @client(as: [USER])
   mfaStatus: MFAStatus!
+  "Public profiles of the given users. Unknown IDs are left out."
+  publicUsers(ids: [ID!]!): [PublicUser!]! @public
   searchUser(keyword: String!): [User!]!
   user(id: ID!): User
   userByNameOrAlias(nameOrAlias: String!): [User!]!
@@ -1759,16 +2116,26 @@ type WorkspaceMetadata {
 
 """
 A workspace as an anonymous caller may see it. It leaves out member roles,
-emails and user IDs (ADR-0003 decision 2).
+emails and integrations (ADR-0003 decision 2).
 """
 type PublicWorkspace {
     id: ID!
     name: String!
     alias: String!
+    personal: Boolean!
+    description: String!
+    website: String!
+    photoURL: String!
+    "Number of user members whose account still exists, the length of members."
+    memberCount: Int!
+    "Number of those members whose role is not reader."
+    nonReaderMemberCount: Int!
     members: [PublicWorkspaceMember!]!
 }
 
 type PublicWorkspaceMember {
+    "The member's user ID."
+    id: ID! @visibility(level: PUBLIC)
     name: String! @visibility(level: PUBLIC)
     alias: String! @visibility(level: PUBLIC)
     photoURL: String! @visibility(level: PUBLIC)
@@ -1903,30 +2270,74 @@ type DeleteWorkspacePayload {
 
 # TODO: rename it to findWorkspace** as a prefix to avoid conflict with other entities
 extend type Query {
-    findByID(id: ID!): Workspace! @public
-    findByIDs(ids: [ID!]!): [Workspace!]! @public
-    findByName(name: String!): Workspace
-    findByAlias(alias: String!): Workspace @public
-    findByUser(userId: ID!): [Workspace]
-    findByUserWithPagination(userId: ID!, pagination: Pagination!): WorkspacesWithPagination!
+    findByID(id: ID!): Workspace! @public @client(as: [INTEGRATION])
+    findByIDs(ids: [ID!]!): [Workspace!]! @public @client(as: [INTEGRATION])
+    findByName(name: String!): Workspace @client(as: [INTEGRATION])
+    findByAlias(alias: String!): Workspace @public @client(as: [INTEGRATION])
+    findByUser(userId: ID!): [Workspace] @client(as: [INTEGRATION, USER])
+    findByUserWithPagination(userId: ID!, pagination: Pagination!): WorkspacesWithPagination! @client(as: [INTEGRATION, USER])
     "Looks a workspace up by exactly one of id or alias. Returns null when none matches."
-    publicWorkspace(id: ID, alias: String): PublicWorkspace @public
+    publicWorkspace(id: ID, alias: String): PublicWorkspace @public @client(as: [INTEGRATION])
 }
 
 extend type Mutation {
     createWorkspace(input: CreateWorkspaceInput!): CreateWorkspacePayload
-    deleteWorkspace(input: DeleteWorkspaceInput!): DeleteWorkspacePayload
-    updateWorkspace(input: UpdateWorkspaceInput!): UpdateWorkspacePayload
+    deleteWorkspace(input: DeleteWorkspaceInput!): DeleteWorkspacePayload @client(as: [INTEGRATION])
+    updateWorkspace(input: UpdateWorkspaceInput!): UpdateWorkspacePayload @client(as: [INTEGRATION])
     addUsersToWorkspace(input: AddUsersToWorkspaceInput!): AddUsersToWorkspacePayload
     addIntegrationToWorkspace(input: AddIntegrationToWorkspaceInput!): AddUsersToWorkspacePayload
-    removeUserFromWorkspace(input: RemoveUserFromWorkspaceInput!): RemoveMemberFromWorkspacePayload
+    removeUserFromWorkspace(input: RemoveUserFromWorkspaceInput!): RemoveMemberFromWorkspacePayload @client(as: [INTEGRATION])
     removeMultipleUsersFromWorkspace(input: RemoveMultipleUsersFromWorkspaceInput!): RemoveMultipleMembersFromWorkspacePayload
-    removeIntegrationFromWorkspace(input: RemoveIntegrationFromWorkspaceInput!): RemoveMemberFromWorkspacePayload
+    removeIntegrationFromWorkspace(input: RemoveIntegrationFromWorkspaceInput!): RemoveMemberFromWorkspacePayload @client(as: [INTEGRATION])
     removeIntegrationsFromWorkspace(input: RemoveIntegrationsFromWorkspaceInput!): RemoveIntegrationsFromWorkspacePayload
-    updateUserOfWorkspace(input: UpdateUserOfWorkspaceInput!): UpdateMemberOfWorkspacePayload
-    updateIntegrationOfWorkspace(input: UpdateIntegrationOfWorkspaceInput!): UpdateMemberOfWorkspacePayload
+    updateUserOfWorkspace(input: UpdateUserOfWorkspaceInput!): UpdateMemberOfWorkspacePayload @client(as: [INTEGRATION])
+    updateIntegrationOfWorkspace(input: UpdateIntegrationOfWorkspaceInput!): UpdateMemberOfWorkspacePayload @client(as: [INTEGRATION])
     transferWorkspaceOwnership(input: TransferWorkspaceOwnershipInput!): UpdateMemberOfWorkspacePayload
 }`, BuiltIn: false},
+	{Name: "../../../schemas/integration.graphql", Input: `"""
+A workspace the acting integration belongs to, with its role there.
+"""
+type IntegrationWorkspace {
+    workspace: Workspace!
+    role: Role!
+}
+
+"""
+The integration a client token acts for through X-Reearth-Act-As.
+"""
+type ActingIntegration {
+    id: ID!
+    workspaces: [IntegrationWorkspace!]!
+}
+
+"""
+The workspaces leaveAllWorkspaces removed the acting integration from, and
+those it could not. Retrying the mutation removes only what is left.
+"""
+type LeaveAllWorkspacesPayload {
+    removedWorkspaceIds: [ID!]!
+    failedWorkspaceIds: [ID!]!
+}
+
+extend type Query {
+    """
+    The integration this call acts for, and its workspaces and roles. Only a
+    registered client token with X-Reearth-Act-As: integration:<id> may call it.
+    """
+    actingIntegration: ActingIntegration! @client(as: [INTEGRATION])
+}
+
+extend type Mutation {
+    """
+    Removes the acting integration from every workspace it belongs to, for
+    when the integration is deleted. Each workspace is left on its own: one
+    that fails is listed in failedWorkspaceIds and the rest still run, so a
+    retry is safe. Leaving needs no role. Only a registered client token with
+    X-Reearth-Act-As: integration:<id> may call it.
+    """
+    leaveAllWorkspaces: LeaveAllWorkspacesPayload! @client(as: [INTEGRATION])
+}
+`, BuiltIn: false},
 }
 var parsedSchema = gqlparser.MustLoadSchema(sources...)
 
@@ -1942,6 +2353,17 @@ func (ec *executionContext) dir_visibility_args(ctx context.Context, rawArgs map
 		return nil, err
 	}
 	args["level"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_acceptPolicies_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalNPolicyAcceptanceInput2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceInputᚄ)
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
 	return args, nil
 }
 
@@ -2355,6 +2777,17 @@ func (ec *executionContext) field_Query_nodes_args(ctx context.Context, rawArgs 
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_publicUsers_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "ids", ec.unmarshalNID2ᚕgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐIDᚄ)
+	if err != nil {
+		return nil, err
+	}
+	args["ids"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_publicWorkspace_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2466,6 +2899,127 @@ func (ec *executionContext) field___Type_fields_args(ctx context.Context, rawArg
 // endregion ************************** directives.gotpl **************************
 
 // region    **************************** field.gotpl *****************************
+
+func (ec *executionContext) _AcceptPoliciesPayload_me(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.AcceptPoliciesPayload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AcceptPoliciesPayload_me,
+		func(ctx context.Context) (any, error) {
+			return obj.Me, nil
+		},
+		nil,
+		ec.marshalNMe2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐMe,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AcceptPoliciesPayload_me(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AcceptPoliciesPayload",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Me_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Me_name(ctx, field)
+			case "alias":
+				return ec.fieldContext_Me_alias(ctx, field)
+			case "email":
+				return ec.fieldContext_Me_email(ctx, field)
+			case "metadata":
+				return ec.fieldContext_Me_metadata(ctx, field)
+			case "host":
+				return ec.fieldContext_Me_host(ctx, field)
+			case "latestLogoutAt":
+				return ec.fieldContext_Me_latestLogoutAt(ctx, field)
+			case "myWorkspaceId":
+				return ec.fieldContext_Me_myWorkspaceId(ctx, field)
+			case "auths":
+				return ec.fieldContext_Me_auths(ctx, field)
+			case "myWorkspace":
+				return ec.fieldContext_Me_myWorkspace(ctx, field)
+			case "policyAcceptances":
+				return ec.fieldContext_Me_policyAcceptances(ctx, field)
+			case "pendingPolicies":
+				return ec.fieldContext_Me_pendingPolicies(ctx, field)
+			case "upcomingPolicies":
+				return ec.fieldContext_Me_upcomingPolicies(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Me", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ActingIntegration_id(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.ActingIntegration) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ActingIntegration_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		ec.marshalNID2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐID,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ActingIntegration_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ActingIntegration",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ActingIntegration_workspaces(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.ActingIntegration) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ActingIntegration_workspaces,
+		func(ctx context.Context) (any, error) {
+			return obj.Workspaces, nil
+		},
+		nil,
+		ec.marshalNIntegrationWorkspace2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐIntegrationWorkspaceᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ActingIntegration_workspaces(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ActingIntegration",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "workspace":
+				return ec.fieldContext_IntegrationWorkspace_workspace(ctx, field)
+			case "role":
+				return ec.fieldContext_IntegrationWorkspace_role(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type IntegrationWorkspace", field.Name)
+		},
+	}
+	return fc, nil
+}
 
 func (ec *executionContext) _AddUsersToWorkspacePayload_workspace(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.AddUsersToWorkspacePayload) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
@@ -2862,6 +3416,136 @@ func (ec *executionContext) _DeleteWorkspacePayload_workspaceId(ctx context.Cont
 func (ec *executionContext) fieldContext_DeleteWorkspacePayload_workspaceId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "DeleteWorkspacePayload",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _IntegrationWorkspace_workspace(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.IntegrationWorkspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_IntegrationWorkspace_workspace,
+		func(ctx context.Context) (any, error) {
+			return obj.Workspace, nil
+		},
+		nil,
+		ec.marshalNWorkspace2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐWorkspace,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_IntegrationWorkspace_workspace(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "IntegrationWorkspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Workspace_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Workspace_name(ctx, field)
+			case "alias":
+				return ec.fieldContext_Workspace_alias(ctx, field)
+			case "members":
+				return ec.fieldContext_Workspace_members(ctx, field)
+			case "metadata":
+				return ec.fieldContext_Workspace_metadata(ctx, field)
+			case "personal":
+				return ec.fieldContext_Workspace_personal(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Workspace", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _IntegrationWorkspace_role(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.IntegrationWorkspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_IntegrationWorkspace_role,
+		func(ctx context.Context) (any, error) {
+			return obj.Role, nil
+		},
+		nil,
+		ec.marshalNRole2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐRole,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_IntegrationWorkspace_role(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "IntegrationWorkspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Role does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LeaveAllWorkspacesPayload_removedWorkspaceIds(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.LeaveAllWorkspacesPayload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LeaveAllWorkspacesPayload_removedWorkspaceIds,
+		func(ctx context.Context) (any, error) {
+			return obj.RemovedWorkspaceIds, nil
+		},
+		nil,
+		ec.marshalNID2ᚕgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐIDᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LeaveAllWorkspacesPayload_removedWorkspaceIds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LeaveAllWorkspacesPayload",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LeaveAllWorkspacesPayload_failedWorkspaceIds(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.LeaveAllWorkspacesPayload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_LeaveAllWorkspacesPayload_failedWorkspaceIds,
+		func(ctx context.Context) (any, error) {
+			return obj.FailedWorkspaceIds, nil
+		},
+		nil,
+		ec.marshalNID2ᚕgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐIDᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_LeaveAllWorkspacesPayload_failedWorkspaceIds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LeaveAllWorkspacesPayload",
 		Field:      field,
 		IsMethod:   false,
 		IsResolver: false,
@@ -3455,6 +4139,228 @@ func (ec *executionContext) fieldContext_Me_myWorkspace(_ context.Context, field
 	return fc, nil
 }
 
+func (ec *executionContext) _Me_policyAcceptances(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.Me) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Me_policyAcceptances,
+		func(ctx context.Context) (any, error) {
+			return ec.resolvers.Me().PolicyAcceptances(ctx, obj)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "SELF")
+				if err != nil {
+					var zeroVal []*gqlmodel.PolicyAcceptance
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal []*gqlmodel.PolicyAcceptance
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNPolicyAcceptance2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Me_policyAcceptances(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Me",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "acceptedAt":
+				return ec.fieldContext_PolicyAcceptance_acceptedAt(ctx, field)
+			case "type":
+				return ec.fieldContext_PolicyAcceptance_type(ctx, field)
+			case "version":
+				return ec.fieldContext_PolicyAcceptance_version(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PolicyAcceptance", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Me_pendingPolicies(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.Me) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Me_pendingPolicies,
+		func(ctx context.Context) (any, error) {
+			return ec.resolvers.Me().PendingPolicies(ctx, obj)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "SELF")
+				if err != nil {
+					var zeroVal []*gqlmodel.PolicyVersion
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal []*gqlmodel.PolicyVersion
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNPolicyVersion2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyVersionᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Me_pendingPolicies(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Me",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "effectiveDate":
+				return ec.fieldContext_PolicyVersion_effectiveDate(ctx, field)
+			case "required":
+				return ec.fieldContext_PolicyVersion_required(ctx, field)
+			case "title":
+				return ec.fieldContext_PolicyVersion_title(ctx, field)
+			case "type":
+				return ec.fieldContext_PolicyVersion_type(ctx, field)
+			case "url":
+				return ec.fieldContext_PolicyVersion_url(ctx, field)
+			case "version":
+				return ec.fieldContext_PolicyVersion_version(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PolicyVersion", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Me_upcomingPolicies(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.Me) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Me_upcomingPolicies,
+		func(ctx context.Context) (any, error) {
+			return ec.resolvers.Me().UpcomingPolicies(ctx, obj)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "SELF")
+				if err != nil {
+					var zeroVal []*gqlmodel.PolicyVersion
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal []*gqlmodel.PolicyVersion
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNPolicyVersion2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyVersionᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Me_upcomingPolicies(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Me",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "effectiveDate":
+				return ec.fieldContext_PolicyVersion_effectiveDate(ctx, field)
+			case "required":
+				return ec.fieldContext_PolicyVersion_required(ctx, field)
+			case "title":
+				return ec.fieldContext_PolicyVersion_title(ctx, field)
+			case "type":
+				return ec.fieldContext_PolicyVersion_type(ctx, field)
+			case "url":
+				return ec.fieldContext_PolicyVersion_url(ctx, field)
+			case "version":
+				return ec.fieldContext_PolicyVersion_version(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PolicyVersion", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_acceptPolicies(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Mutation_acceptPolicies,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.resolvers.Mutation().AcceptPolicies(ctx, fc.Args["input"].([]*gqlmodel.PolicyAcceptanceInput))
+		},
+		nil,
+		ec.marshalOAcceptPoliciesPayload2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐAcceptPoliciesPayload,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_Mutation_acceptPolicies(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "me":
+				return ec.fieldContext_AcceptPoliciesPayload_me(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type AcceptPoliciesPayload", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_acceptPolicies_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createVerification(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -3692,6 +4598,12 @@ func (ec *executionContext) fieldContext_Mutation_logout(_ context.Context, fiel
 				return ec.fieldContext_Me_auths(ctx, field)
 			case "myWorkspace":
 				return ec.fieldContext_Me_myWorkspace(ctx, field)
+			case "policyAcceptances":
+				return ec.fieldContext_Me_policyAcceptances(ctx, field)
+			case "pendingPolicies":
+				return ec.fieldContext_Me_pendingPolicies(ctx, field)
+			case "upcomingPolicies":
+				return ec.fieldContext_Me_upcomingPolicies(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Me", field.Name)
 		},
@@ -4579,6 +5491,544 @@ func (ec *executionContext) fieldContext_Mutation_transferWorkspaceOwnership(ctx
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_leaveAllWorkspaces(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Mutation_leaveAllWorkspaces,
+		func(ctx context.Context) (any, error) {
+			return ec.resolvers.Mutation().LeaveAllWorkspaces(ctx)
+		},
+		nil,
+		ec.marshalNLeaveAllWorkspacesPayload2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐLeaveAllWorkspacesPayload,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Mutation_leaveAllWorkspaces(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "removedWorkspaceIds":
+				return ec.fieldContext_LeaveAllWorkspacesPayload_removedWorkspaceIds(ctx, field)
+			case "failedWorkspaceIds":
+				return ec.fieldContext_LeaveAllWorkspacesPayload_failedWorkspaceIds(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type LeaveAllWorkspacesPayload", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyAcceptance_acceptedAt(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyAcceptance) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyAcceptance_acceptedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.AcceptedAt, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "SELF")
+				if err != nil {
+					var zeroVal time.Time
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal time.Time
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNDateTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyAcceptance_acceptedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyAcceptance",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type DateTime does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyAcceptance_type(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyAcceptance) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyAcceptance_type,
+		func(ctx context.Context) (any, error) {
+			return obj.Type, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "SELF")
+				if err != nil {
+					var zeroVal string
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal string
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyAcceptance_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyAcceptance",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyAcceptance_version(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyAcceptance) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyAcceptance_version,
+		func(ctx context.Context) (any, error) {
+			return obj.Version, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "SELF")
+				if err != nil {
+					var zeroVal string
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal string
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyAcceptance_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyAcceptance",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyVersion_effectiveDate(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyVersion_effectiveDate,
+		func(ctx context.Context) (any, error) {
+			return obj.EffectiveDate, nil
+		},
+		nil,
+		ec.marshalNDateTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyVersion_effectiveDate(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyVersion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type DateTime does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyVersion_required(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyVersion_required,
+		func(ctx context.Context) (any, error) {
+			return obj.Required, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyVersion_required(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyVersion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyVersion_title(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyVersion_title,
+		func(ctx context.Context) (any, error) {
+			return obj.Title, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyVersion_title(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyVersion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyVersion_type(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyVersion_type,
+		func(ctx context.Context) (any, error) {
+			return obj.Type, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyVersion_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyVersion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyVersion_url(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyVersion_url,
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyVersion_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyVersion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PolicyVersion_version(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PolicyVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PolicyVersion_version,
+		func(ctx context.Context) (any, error) {
+			return obj.Version, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PolicyVersion_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PolicyVersion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicUser_id(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicUser) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicUser_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "PUBLIC")
+				if err != nil {
+					var zeroVal gqlmodel.ID
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal gqlmodel.ID
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNID2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐID,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicUser_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicUser",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicUser_name(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicUser) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicUser_name,
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "PUBLIC")
+				if err != nil {
+					var zeroVal string
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal string
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicUser_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicUser",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicUser_alias(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicUser) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicUser_alias,
+		func(ctx context.Context) (any, error) {
+			return obj.Alias, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "PUBLIC")
+				if err != nil {
+					var zeroVal string
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal string
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicUser_alias(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicUser",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicUser_photoURL(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicUser) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicUser_photoURL,
+		func(ctx context.Context) (any, error) {
+			return obj.PhotoURL, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "PUBLIC")
+				if err != nil {
+					var zeroVal string
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal string
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicUser_photoURL(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicUser",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _PublicWorkspace_id(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspace) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -4666,6 +6116,180 @@ func (ec *executionContext) fieldContext_PublicWorkspace_alias(_ context.Context
 	return fc, nil
 }
 
+func (ec *executionContext) _PublicWorkspace_personal(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicWorkspace_personal,
+		func(ctx context.Context) (any, error) {
+			return obj.Personal, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicWorkspace_personal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicWorkspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicWorkspace_description(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicWorkspace_description,
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicWorkspace_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicWorkspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicWorkspace_website(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicWorkspace_website,
+		func(ctx context.Context) (any, error) {
+			return obj.Website, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicWorkspace_website(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicWorkspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicWorkspace_photoURL(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicWorkspace_photoURL,
+		func(ctx context.Context) (any, error) {
+			return obj.PhotoURL, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicWorkspace_photoURL(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicWorkspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicWorkspace_memberCount(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicWorkspace_memberCount,
+		func(ctx context.Context) (any, error) {
+			return obj.MemberCount, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicWorkspace_memberCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicWorkspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicWorkspace_nonReaderMemberCount(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspace) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicWorkspace_nonReaderMemberCount,
+		func(ctx context.Context) (any, error) {
+			return obj.NonReaderMemberCount, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicWorkspace_nonReaderMemberCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicWorkspace",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _PublicWorkspace_members(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspace) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -4690,6 +6314,8 @@ func (ec *executionContext) fieldContext_PublicWorkspace_members(_ context.Conte
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			switch field.Name {
+			case "id":
+				return ec.fieldContext_PublicWorkspaceMember_id(ctx, field)
 			case "name":
 				return ec.fieldContext_PublicWorkspaceMember_name(ctx, field)
 			case "alias":
@@ -4698,6 +6324,53 @@ func (ec *executionContext) fieldContext_PublicWorkspace_members(_ context.Conte
 				return ec.fieldContext_PublicWorkspaceMember_photoURL(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type PublicWorkspaceMember", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PublicWorkspaceMember_id(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.PublicWorkspaceMember) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PublicWorkspaceMember_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "PUBLIC")
+				if err != nil {
+					var zeroVal gqlmodel.ID
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal gqlmodel.ID
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalNID2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐID,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PublicWorkspaceMember_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PublicWorkspaceMember",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
 		},
 	}
 	return fc, nil
@@ -5231,6 +6904,12 @@ func (ec *executionContext) fieldContext_Query_me(_ context.Context, field graph
 				return ec.fieldContext_Me_auths(ctx, field)
 			case "myWorkspace":
 				return ec.fieldContext_Me_myWorkspace(ctx, field)
+			case "policyAcceptances":
+				return ec.fieldContext_Me_policyAcceptances(ctx, field)
+			case "pendingPolicies":
+				return ec.fieldContext_Me_pendingPolicies(ctx, field)
+			case "upcomingPolicies":
+				return ec.fieldContext_Me_upcomingPolicies(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Me", field.Name)
 		},
@@ -5267,6 +6946,57 @@ func (ec *executionContext) fieldContext_Query_mfaStatus(_ context.Context, fiel
 			}
 			return nil, fmt.Errorf("no field named %q was found under type MFAStatus", field.Name)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_publicUsers(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_publicUsers,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.resolvers.Query().PublicUsers(ctx, fc.Args["ids"].([]gqlmodel.ID))
+		},
+		nil,
+		ec.marshalNPublicUser2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPublicUserᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_publicUsers(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_PublicUser_id(ctx, field)
+			case "name":
+				return ec.fieldContext_PublicUser_name(ctx, field)
+			case "alias":
+				return ec.fieldContext_PublicUser_alias(ctx, field)
+			case "photoURL":
+				return ec.fieldContext_PublicUser_photoURL(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PublicUser", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_publicUsers_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -5868,6 +7598,18 @@ func (ec *executionContext) fieldContext_Query_publicWorkspace(ctx context.Conte
 				return ec.fieldContext_PublicWorkspace_name(ctx, field)
 			case "alias":
 				return ec.fieldContext_PublicWorkspace_alias(ctx, field)
+			case "personal":
+				return ec.fieldContext_PublicWorkspace_personal(ctx, field)
+			case "description":
+				return ec.fieldContext_PublicWorkspace_description(ctx, field)
+			case "website":
+				return ec.fieldContext_PublicWorkspace_website(ctx, field)
+			case "photoURL":
+				return ec.fieldContext_PublicWorkspace_photoURL(ctx, field)
+			case "memberCount":
+				return ec.fieldContext_PublicWorkspace_memberCount(ctx, field)
+			case "nonReaderMemberCount":
+				return ec.fieldContext_PublicWorkspace_nonReaderMemberCount(ctx, field)
 			case "members":
 				return ec.fieldContext_PublicWorkspace_members(ctx, field)
 			}
@@ -5884,6 +7626,41 @@ func (ec *executionContext) fieldContext_Query_publicWorkspace(ctx context.Conte
 	if fc.Args, err = ec.field_Query_publicWorkspace_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_actingIntegration(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_actingIntegration,
+		func(ctx context.Context) (any, error) {
+			return ec.resolvers.Query().ActingIntegration(ctx)
+		},
+		nil,
+		ec.marshalNActingIntegration2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐActingIntegration,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_actingIntegration(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_ActingIntegration_id(ctx, field)
+			case "workspaces":
+				return ec.fieldContext_ActingIntegration_workspaces(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type ActingIntegration", field.Name)
+		},
 	}
 	return fc, nil
 }
@@ -6169,6 +7946,12 @@ func (ec *executionContext) fieldContext_UpdateMePayload_me(_ context.Context, f
 				return ec.fieldContext_Me_auths(ctx, field)
 			case "myWorkspace":
 				return ec.fieldContext_Me_myWorkspace(ctx, field)
+			case "policyAcceptances":
+				return ec.fieldContext_Me_policyAcceptances(ctx, field)
+			case "pendingPolicies":
+				return ec.fieldContext_Me_pendingPolicies(ctx, field)
+			case "upcomingPolicies":
+				return ec.fieldContext_Me_upcomingPolicies(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Me", field.Name)
 		},
@@ -6557,7 +8340,7 @@ func (ec *executionContext) _User_auths(ctx context.Context, field graphql.Colle
 			directive0 := next
 
 			directive1 := func(ctx context.Context) (any, error) {
-				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "PUBLIC")
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "SELF")
 				if err != nil {
 					var zeroVal []string
 					return zeroVal, err
@@ -6804,7 +8587,7 @@ func (ec *executionContext) _UserMetadata_photoURL(ctx context.Context, field gr
 		field,
 		ec.fieldContext_UserMetadata_photoURL,
 		func(ctx context.Context) (any, error) {
-			return obj.PhotoURL, nil
+			return ec.resolvers.UserMetadata().PhotoURL(ctx, obj)
 		},
 		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
 			directive0 := next
@@ -6835,8 +8618,8 @@ func (ec *executionContext) fieldContext_UserMetadata_photoURL(_ context.Context
 	fc = &graphql.FieldContext{
 		Object:     "UserMetadata",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type String does not have child fields")
 		},
@@ -9769,6 +11552,40 @@ func (ec *executionContext) unmarshalInputPasswordResetInput(ctx context.Context
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputPolicyAcceptanceInput(ctx context.Context, obj any) (gqlmodel.PolicyAcceptanceInput, error) {
+	var it gqlmodel.PolicyAcceptanceInput
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"type", "version"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "type":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("type"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Type = data
+		case "version":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("version"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Version = data
+		}
+	}
+
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputRemoveIntegrationFromWorkspaceInput(ctx context.Context, obj any) (gqlmodel.RemoveIntegrationFromWorkspaceInput, error) {
 	var it gqlmodel.RemoveIntegrationFromWorkspaceInput
 	asMap := map[string]any{}
@@ -9939,7 +11756,7 @@ func (ec *executionContext) unmarshalInputSignupInput(ctx context.Context, obj a
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"id", "workspaceID", "name", "email", "password", "secret", "lang", "theme", "mockAuth"}
+	fieldsInOrder := [...]string{"id", "workspaceID", "name", "email", "password", "secret", "lang", "theme", "mockAuth", "policies"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -10009,6 +11826,13 @@ func (ec *executionContext) unmarshalInputSignupInput(ctx context.Context, obj a
 				return it, err
 			}
 			it.MockAuth = data
+		case "policies":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("policies"))
+			data, err := ec.unmarshalOPolicyAcceptanceInput2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Policies = data
 		}
 	}
 
@@ -10022,7 +11846,7 @@ func (ec *executionContext) unmarshalInputSignupOIDCInput(ctx context.Context, o
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"id", "name", "email", "sub", "lang", "workspaceId", "secret"}
+	fieldsInOrder := [...]string{"id", "name", "email", "sub", "lang", "workspaceId", "secret", "policies"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -10078,6 +11902,13 @@ func (ec *executionContext) unmarshalInputSignupOIDCInput(ctx context.Context, o
 				return it, err
 			}
 			it.Secret = data
+		case "policies":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("policies"))
+			data, err := ec.unmarshalOPolicyAcceptanceInput2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceInputᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Policies = data
 		}
 	}
 
@@ -10460,6 +12291,89 @@ func (ec *executionContext) _WorkspaceMember(ctx context.Context, sel ast.Select
 
 // region    **************************** object.gotpl ****************************
 
+var acceptPoliciesPayloadImplementors = []string{"AcceptPoliciesPayload"}
+
+func (ec *executionContext) _AcceptPoliciesPayload(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.AcceptPoliciesPayload) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, acceptPoliciesPayloadImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AcceptPoliciesPayload")
+		case "me":
+			out.Values[i] = ec._AcceptPoliciesPayload_me(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var actingIntegrationImplementors = []string{"ActingIntegration"}
+
+func (ec *executionContext) _ActingIntegration(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.ActingIntegration) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, actingIntegrationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ActingIntegration")
+		case "id":
+			out.Values[i] = ec._ActingIntegration_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "workspaces":
+			out.Values[i] = ec._ActingIntegration_workspaces(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var addUsersToWorkspacePayloadImplementors = []string{"AddUsersToWorkspacePayload"}
 
 func (ec *executionContext) _AddUsersToWorkspacePayload(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.AddUsersToWorkspacePayload) graphql.Marshaler {
@@ -10705,6 +12619,94 @@ func (ec *executionContext) _DeleteWorkspacePayload(ctx context.Context, sel ast
 	return out
 }
 
+var integrationWorkspaceImplementors = []string{"IntegrationWorkspace"}
+
+func (ec *executionContext) _IntegrationWorkspace(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.IntegrationWorkspace) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, integrationWorkspaceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("IntegrationWorkspace")
+		case "workspace":
+			out.Values[i] = ec._IntegrationWorkspace_workspace(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "role":
+			out.Values[i] = ec._IntegrationWorkspace_role(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var leaveAllWorkspacesPayloadImplementors = []string{"LeaveAllWorkspacesPayload"}
+
+func (ec *executionContext) _LeaveAllWorkspacesPayload(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.LeaveAllWorkspacesPayload) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, leaveAllWorkspacesPayloadImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LeaveAllWorkspacesPayload")
+		case "removedWorkspaceIds":
+			out.Values[i] = ec._LeaveAllWorkspacesPayload_removedWorkspaceIds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failedWorkspaceIds":
+			out.Values[i] = ec._LeaveAllWorkspacesPayload_failedWorkspaceIds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var mFAEnrollResultImplementors = []string{"MFAEnrollResult"}
 
 func (ec *executionContext) _MFAEnrollResult(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.MFAEnrollResult) graphql.Marshaler {
@@ -10908,6 +12910,114 @@ func (ec *executionContext) _Me(ctx context.Context, sel ast.SelectionSet, obj *
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "policyAcceptances":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Me_policyAcceptances(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "pendingPolicies":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Me_pendingPolicies(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "upcomingPolicies":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Me_upcomingPolicies(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -10950,6 +13060,10 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Mutation")
+		case "acceptPolicies":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_acceptPolicies(ctx, field)
+			})
 		case "createVerification":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createVerification(ctx, field)
@@ -11063,6 +13177,177 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_transferWorkspaceOwnership(ctx, field)
 			})
+		case "leaveAllWorkspaces":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_leaveAllWorkspaces(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var policyAcceptanceImplementors = []string{"PolicyAcceptance"}
+
+func (ec *executionContext) _PolicyAcceptance(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.PolicyAcceptance) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, policyAcceptanceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PolicyAcceptance")
+		case "acceptedAt":
+			out.Values[i] = ec._PolicyAcceptance_acceptedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "type":
+			out.Values[i] = ec._PolicyAcceptance_type(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "version":
+			out.Values[i] = ec._PolicyAcceptance_version(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var policyVersionImplementors = []string{"PolicyVersion"}
+
+func (ec *executionContext) _PolicyVersion(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.PolicyVersion) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, policyVersionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PolicyVersion")
+		case "effectiveDate":
+			out.Values[i] = ec._PolicyVersion_effectiveDate(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "required":
+			out.Values[i] = ec._PolicyVersion_required(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "title":
+			out.Values[i] = ec._PolicyVersion_title(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "type":
+			out.Values[i] = ec._PolicyVersion_type(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._PolicyVersion_url(ctx, field, obj)
+		case "version":
+			out.Values[i] = ec._PolicyVersion_version(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var publicUserImplementors = []string{"PublicUser"}
+
+func (ec *executionContext) _PublicUser(ctx context.Context, sel ast.SelectionSet, obj *gqlmodel.PublicUser) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, publicUserImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PublicUser")
+		case "id":
+			out.Values[i] = ec._PublicUser_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._PublicUser_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "alias":
+			out.Values[i] = ec._PublicUser_alias(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "photoURL":
+			out.Values[i] = ec._PublicUser_photoURL(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -11112,6 +13397,36 @@ func (ec *executionContext) _PublicWorkspace(ctx context.Context, sel ast.Select
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "personal":
+			out.Values[i] = ec._PublicWorkspace_personal(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._PublicWorkspace_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "website":
+			out.Values[i] = ec._PublicWorkspace_website(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "photoURL":
+			out.Values[i] = ec._PublicWorkspace_photoURL(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "memberCount":
+			out.Values[i] = ec._PublicWorkspace_memberCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "nonReaderMemberCount":
+			out.Values[i] = ec._PublicWorkspace_nonReaderMemberCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "members":
 			out.Values[i] = ec._PublicWorkspace_members(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -11151,6 +13466,11 @@ func (ec *executionContext) _PublicWorkspaceMember(ctx context.Context, sel ast.
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("PublicWorkspaceMember")
+		case "id":
+			out.Values[i] = ec._PublicWorkspaceMember_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "name":
 			out.Values[i] = ec._PublicWorkspaceMember_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -11388,6 +13708,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "publicUsers":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_publicUsers(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "searchUser":
 			field := field
 
@@ -11603,6 +13945,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_publicWorkspace(ctx, field)
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "actingIntegration":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_actingIntegration(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
 				return res
 			}
 
@@ -11964,27 +14328,58 @@ func (ec *executionContext) _UserMetadata(ctx context.Context, sel ast.Selection
 		case "description":
 			out.Values[i] = ec._UserMetadata_description(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "website":
 			out.Values[i] = ec._UserMetadata_website(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "photoURL":
-			out.Values[i] = ec._UserMetadata_photoURL(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._UserMetadata_photoURL(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
 			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "lang":
 			out.Values[i] = ec._UserMetadata_lang(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "theme":
 			out.Values[i] = ec._UserMetadata_theme(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -12773,6 +15168,20 @@ func (ec *executionContext) ___Type(ctx context.Context, sel ast.SelectionSet, o
 
 // region    ***************************** type.gotpl *****************************
 
+func (ec *executionContext) marshalNActingIntegration2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐActingIntegration(ctx context.Context, sel ast.SelectionSet, v gqlmodel.ActingIntegration) graphql.Marshaler {
+	return ec._ActingIntegration(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNActingIntegration2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐActingIntegration(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.ActingIntegration) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ActingIntegration(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNAddIntegrationToWorkspaceInput2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐAddIntegrationToWorkspaceInput(ctx context.Context, v any) (gqlmodel.AddIntegrationToWorkspaceInput, error) {
 	res, err := ec.unmarshalInputAddIntegrationToWorkspaceInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -12804,6 +15213,75 @@ func (ec *executionContext) unmarshalNCheckPermissionInput2githubᚗcomᚋreeart
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNClientSubject2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐClientSubject(ctx context.Context, v any) (gqlmodel.ClientSubject, error) {
+	var res gqlmodel.ClientSubject
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNClientSubject2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐClientSubject(ctx context.Context, sel ast.SelectionSet, v gqlmodel.ClientSubject) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNClientSubject2ᚕgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐClientSubjectᚄ(ctx context.Context, v any) ([]gqlmodel.ClientSubject, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]gqlmodel.ClientSubject, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNClientSubject2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐClientSubject(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNClientSubject2ᚕgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐClientSubjectᚄ(ctx context.Context, sel ast.SelectionSet, v []gqlmodel.ClientSubject) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNClientSubject2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐClientSubject(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) unmarshalNCreateVerificationInput2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐCreateVerificationInput(ctx context.Context, v any) (gqlmodel.CreateVerificationInput, error) {
 	res, err := ec.unmarshalInputCreateVerificationInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -12812,6 +15290,22 @@ func (ec *executionContext) unmarshalNCreateVerificationInput2githubᚗcomᚋree
 func (ec *executionContext) unmarshalNCreateWorkspaceInput2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐCreateWorkspaceInput(ctx context.Context, v any) (gqlmodel.CreateWorkspaceInput, error) {
 	res, err := ec.unmarshalInputCreateWorkspaceInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNDateTime2timeᚐTime(ctx context.Context, v any) (time.Time, error) {
+	res, err := graphql.UnmarshalTime(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNDateTime2timeᚐTime(ctx context.Context, sel ast.SelectionSet, v time.Time) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalTime(v)
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
 }
 
 func (ec *executionContext) unmarshalNDeleteMeInput2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐDeleteMeInput(ctx context.Context, v any) (gqlmodel.DeleteMeInput, error) {
@@ -12892,6 +15386,60 @@ func (ec *executionContext) marshalNInt2int(ctx context.Context, sel ast.Selecti
 	return res
 }
 
+func (ec *executionContext) marshalNIntegrationWorkspace2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐIntegrationWorkspaceᚄ(ctx context.Context, sel ast.SelectionSet, v []*gqlmodel.IntegrationWorkspace) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNIntegrationWorkspace2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐIntegrationWorkspace(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNIntegrationWorkspace2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐIntegrationWorkspace(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.IntegrationWorkspace) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._IntegrationWorkspace(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNLang2string(ctx context.Context, v any) (string, error) {
 	res, err := graphql.UnmarshalString(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -12906,6 +15454,20 @@ func (ec *executionContext) marshalNLang2string(ctx context.Context, sel ast.Sel
 		}
 	}
 	return res
+}
+
+func (ec *executionContext) marshalNLeaveAllWorkspacesPayload2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐLeaveAllWorkspacesPayload(ctx context.Context, sel ast.SelectionSet, v gqlmodel.LeaveAllWorkspacesPayload) graphql.Marshaler {
+	return ec._LeaveAllWorkspacesPayload(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNLeaveAllWorkspacesPayload2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐLeaveAllWorkspacesPayload(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.LeaveAllWorkspacesPayload) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._LeaveAllWorkspacesPayload(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNMFAEnrollResult2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐMFAEnrollResult(ctx context.Context, sel ast.SelectionSet, v gqlmodel.MFAEnrollResult) graphql.Marshaler {
@@ -12998,6 +15560,188 @@ func (ec *executionContext) unmarshalNPagination2githubᚗcomᚋreearthᚋreeart
 func (ec *executionContext) unmarshalNPasswordResetInput2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPasswordResetInput(ctx context.Context, v any) (gqlmodel.PasswordResetInput, error) {
 	res, err := ec.unmarshalInputPasswordResetInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPolicyAcceptance2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceᚄ(ctx context.Context, sel ast.SelectionSet, v []*gqlmodel.PolicyAcceptance) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNPolicyAcceptance2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptance(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPolicyAcceptance2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptance(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.PolicyAcceptance) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PolicyAcceptance(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNPolicyAcceptanceInput2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceInputᚄ(ctx context.Context, v any) ([]*gqlmodel.PolicyAcceptanceInput, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*gqlmodel.PolicyAcceptanceInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNPolicyAcceptanceInput2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNPolicyAcceptanceInput2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceInput(ctx context.Context, v any) (*gqlmodel.PolicyAcceptanceInput, error) {
+	res, err := ec.unmarshalInputPolicyAcceptanceInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPolicyVersion2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyVersionᚄ(ctx context.Context, sel ast.SelectionSet, v []*gqlmodel.PolicyVersion) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNPolicyVersion2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyVersion(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPolicyVersion2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyVersion(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.PolicyVersion) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PolicyVersion(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPublicUser2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPublicUserᚄ(ctx context.Context, sel ast.SelectionSet, v []*gqlmodel.PublicUser) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNPublicUser2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPublicUser(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPublicUser2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPublicUser(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.PublicUser) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PublicUser(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNPublicWorkspaceMember2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPublicWorkspaceMemberᚄ(ctx context.Context, sel ast.SelectionSet, v []*gqlmodel.PublicWorkspaceMember) graphql.Marshaler {
@@ -13667,6 +16411,13 @@ func (ec *executionContext) marshalN__TypeKind2string(ctx context.Context, sel a
 	return res
 }
 
+func (ec *executionContext) marshalOAcceptPoliciesPayload2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐAcceptPoliciesPayload(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.AcceptPoliciesPayload) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._AcceptPoliciesPayload(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalOAddUsersToWorkspacePayload2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐAddUsersToWorkspacePayload(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.AddUsersToWorkspacePayload) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -13847,6 +16598,24 @@ func (ec *executionContext) marshalONode2ᚕgithubᚗcomᚋreearthᚋreearthᚑa
 	wg.Wait()
 
 	return ret
+}
+
+func (ec *executionContext) unmarshalOPolicyAcceptanceInput2ᚕᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceInputᚄ(ctx context.Context, v any) ([]*gqlmodel.PolicyAcceptanceInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*gqlmodel.PolicyAcceptanceInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNPolicyAcceptanceInput2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPolicyAcceptanceInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) marshalOPublicWorkspace2ᚖgithubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐPublicWorkspace(ctx context.Context, sel ast.SelectionSet, v *gqlmodel.PublicWorkspace) graphql.Marshaler {

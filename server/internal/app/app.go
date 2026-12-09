@@ -11,11 +11,15 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 	"github.com/reearth/reearth-accounts/server/internal/adapter"
 	adapterhttp "github.com/reearth/reearth-accounts/server/internal/adapter/http"
+	"github.com/reearth/reearth-accounts/server/internal/adapter/http/handlers"
 	"github.com/reearth/reearth-accounts/server/internal/adapter/ratelimit"
 	scimadapter "github.com/reearth/reearth-accounts/server/internal/adapter/scim"
+	"github.com/reearth/reearth-accounts/server/internal/app/clientip"
 	otelapp "github.com/reearth/reearth-accounts/server/internal/app/otel"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interactor"
+	"github.com/reearth/reearth-accounts/server/internal/usecase/maintenance"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
+	"github.com/reearth/reearth-accounts/server/pkg/legal"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/appx"
@@ -23,7 +27,7 @@ import (
 	"github.com/reearth/reearthx/rerror"
 )
 
-func initEcho(ctx context.Context, cfg *ServerConfig) *echo.Echo {
+func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner) *echo.Echo {
 	if cfg.Config == nil {
 		applog.Fatal(ctx, "ServerConfig.Config is nil")
 	}
@@ -35,6 +39,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig) *echo.Echo {
 	e.Server.IdleTimeout = cfg.Config.ServerIdleTimeout
 	e.Server.ReadHeaderTimeout = cfg.Config.ServerReadHeaderTimeout
 	e.Server.ReadTimeout = cfg.Config.ServerReadTimeout
+	e.IPExtractor = clientip.Extractor(cfg.Config.TrustedProxyPrefixes)
 
 	logger := log.NewEcho()
 	e.Logger = logger
@@ -106,10 +111,12 @@ func initEcho(ctx context.Context, cfg *ServerConfig) *echo.Echo {
 		cfg.Gateways,
 		nil,
 		cfg.CerbosAdapter,
+		interactor.NewPolicyCatalog(cfg.Repos.PolicyVersion, interactor.PolicyCatalogTTL),
 		interactor.ContainerConfig{
 			AllowedISS:            allowedISS,
 			AuthSrvUIDomain:       cfg.Config.HostWeb,
 			MFARecoveryMaxAuthAge: cfg.Config.MFARecoveryMaxAuthAge,
+			PolicySecret:          legal.NewSecret(cfg.Config.PolicyWebhookSecret),
 			SignupSecret:          cfg.Config.SignupSecret,
 		})
 
@@ -163,6 +170,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig) *echo.Echo {
 	}
 	adapterhttp.RegisterRESTRouter(e, adapterhttp.RouterConfig{
 		AuthResolver:       restAuthResolver(cfg),
+		ClientResolver:     restClientResolver(cfg),
 		CacheControl:       cacheControl,
 		UsecaseMiddleware:  usecaseMiddleware,
 		JWTMiddleware:      restJWT,
@@ -170,12 +178,13 @@ func initEcho(ctx context.Context, cfg *ServerConfig) *echo.Echo {
 		AuthConfigProvider: cfg.Config,
 		Photos:             photos,
 		UserLookupLimit:    lookups,
-		SyncSSOAllowed: func(op *workspace.Operator) bool {
-			return op.Integration != nil && cfg.Config.ServiceCallers.CanSyncSSO(*op.Integration)
+		SyncSSOAllowed: func(cc *adapter.ClientCall) bool {
+			return cfg.Config.ServiceCallers.CanSyncSSO(cc.Issuer, cc.Client.ID)
 		},
 		SwaggerUser: cfg.Config.SwaggerBasicUser,
 		SwaggerPass: cfg.Config.SwaggerBasicPass,
 		Debug:       cfg.Debug || cfg.Config.Dev,
+		Maintenance: maintenanceRoute(cfg.Config, runner),
 	})
 
 	scimUC := interactor.NewScim(cfg.Repos, nil)
@@ -184,26 +193,41 @@ func initEcho(ctx context.Context, cfg *ServerConfig) *echo.Echo {
 	return e
 }
 
+// restClientResolver classifies a REST client call for the client gate.
+func restClientResolver(cfg *ServerConfig) adapterhttp.ClientResolver {
+	return func(c echo.Context, ai *appx.AuthInfo) (*adapter.ClientCall, error) {
+		ctx := c.Request().Context()
+		if cfg.Config.Mock_Auth {
+			if refuseActAsUnderMockAuth(ctx, c.Request().Header) {
+				return nil, echo.NewHTTPError(http.StatusUnauthorized)
+			}
+			return nil, nil
+		}
+		cc, err := resolveClientCall(ctx, cfg, ai, c.Request().Header.Values(ActAsHeader))
+		if isClientRejected(err) {
+			return nil, echo.NewHTTPError(http.StatusUnauthorized)
+		}
+		return cc, err
+	}
+}
+
 // restAuthResolver reuses the existing auth pipeline (FindByName for mock auth,
 // FindBySub for real auth) plus generateUserOperator to turn an AuthInfo into a
 // domain user + operator for the REST middleware. It returns (nil, nil, nil) for an
 // unauthenticated request (no token, or the resolved subject has no user) so that
-// RequiredAuth can answer 401 and OptionalAuth can proceed anonymously.
+// RequiredAuth can answer 401 and OptionalAuth can proceed anonymously. A client
+// call was already classified and admitted by the client gate.
 func restAuthResolver(cfg *ServerConfig) adapterhttp.AuthResolver {
 	return func(c echo.Context, ai *appx.AuthInfo) (*user.User, *workspace.Operator, error) {
 		ctx := c.Request().Context()
+		if cc := adapter.ClientCallOf(ctx); cc != nil {
+			return cc.User, cc.Operator, nil
+		}
 		var u *user.User
 		var err error
 		if cfg.Config.Mock_Auth {
 			u, err = cfg.Repos.User.FindByName(ctx, FIXED_MOCK_USERNAME)
 		} else {
-			op, svcErr := resolveServiceOperator(ctx, cfg, ai)
-			if errors.Is(svcErr, errServiceCallerRejected) {
-				return nil, nil, echo.NewHTTPError(http.StatusUnauthorized)
-			}
-			if svcErr != nil || op != nil {
-				return nil, op, svcErr
-			}
 			if ai == nil || ai.Sub == "" {
 				return nil, nil, nil
 			}
@@ -253,6 +277,10 @@ func errorMessage(err error, logInternal func(error)) (int, string) {
 	} else if errors.Is(err, rerror.ErrNotFound) {
 		code = http.StatusNotFound
 		msg = "not found"
+	} else if errors.Is(err, adapterhttp.ErrForbidden) {
+		code = http.StatusForbidden
+	} else if errors.Is(err, adapterhttp.ErrUnauthorized) {
+		code = http.StatusUnauthorized
 	} else {
 		if ierr := rerror.UnwrapErrInternal(err); ierr != nil {
 			code = http.StatusInternalServerError
@@ -268,4 +296,11 @@ func cacheControl(next echo.HandlerFunc) echo.HandlerFunc {
 		c.Response().Header().Set("Cache-Control", "private")
 		return next(c)
 	}
+}
+
+func maintenanceRoute(c *Config, runner *maintenance.Runner) *handlers.MaintenanceHandler {
+	if c.MaintenanceKey == "" {
+		return nil
+	}
+	return &handlers.MaintenanceHandler{Key: maintenance.NewKey(c.MaintenanceKey), Runner: runner}
 }

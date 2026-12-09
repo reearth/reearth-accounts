@@ -33,10 +33,6 @@ func TestSyncSSORoute_Email(t *testing.T) {
 	require.NoError(t, repos.User.Save(ctx, other))
 
 	resolver := func(c echo.Context, _ *appx.AuthInfo) (*user.User, *workspace.Operator, error) {
-		if c.Request().Header.Get("X-Test-Service") != "" {
-			iid := id.NewIntegrationID()
-			return nil, &workspace.Operator{Integration: &iid}, nil
-		}
 		uid := c.Request().Header.Get("X-Test-User")
 		if uid == "" {
 			return nil, nil, nil
@@ -55,7 +51,13 @@ func TestSyncSSORoute_Email(t *testing.T) {
 		AuthConfigProvider: stubAuthConfigProvider{},
 		Photos:             noSigning(t),
 		AuthResolver:       resolver,
-		SyncSSOAllowed:     func(*workspace.Operator) bool { return true },
+		ClientResolver: func(c echo.Context, _ *appx.AuthInfo) (*adapter.ClientCall, error) {
+			if c.Request().Header.Get("X-Test-Service") == "" {
+				return nil, nil
+			}
+			return &adapter.ClientCall{Client: &workspace.Client{ID: "hook", Name: "hook"}}, nil
+		},
+		SyncSSOAllowed: func(*adapter.ClientCall) bool { return true },
 		UsecaseMiddleware: func(next echo.HandlerFunc) echo.HandlerFunc {
 			return func(c echo.Context) error {
 				c.SetRequest(c.Request().WithContext(adapter.AttachUsecases(c.Request().Context(), uc)))

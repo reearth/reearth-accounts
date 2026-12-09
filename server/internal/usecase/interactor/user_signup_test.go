@@ -13,20 +13,22 @@ import (
 	"github.com/samber/lo"
 	"golang.org/x/text/language"
 
+	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	accountmemory "github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/i18n"
-	"github.com/reearth/reearthx/mailer"
 	"github.com/reearth/reearthx/rerror"
 	"github.com/reearth/reearthx/util"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUser_Signup(t *testing.T) {
@@ -44,7 +46,7 @@ func TestUser_Signup(t *testing.T) {
 		args             interfaces.SignupParam
 		wantUser         func(u *user.User) *user.User
 		wantWorkspace    *workspace.Workspace
-		wantMailTo       []mailer.Contact
+		wantMailTo       mail.Recipient
 		wantMailSubject  string
 		wantMailContent  string
 		wantError        error
@@ -103,7 +105,7 @@ func TestUser_Signup(t *testing.T) {
 				Members(map[user.ID]workspace.Member{uid: {Role: role.RoleOwner, Disabled: false, InvitedBy: uid}}).
 				Personal(true).
 				MustBuild(),
-			wantMailTo:      []mailer.Contact{{Email: "unique@bbb.com", Name: "NAME"}},
+			wantMailTo:      mail.ToUser(uid, "unique@bbb.com", "NAME"),
 			wantMailSubject: "email verification",
 			wantMailContent: "/?user-verification-token=CODECODE",
 			wantError:       nil,
@@ -139,7 +141,7 @@ func TestUser_Signup(t *testing.T) {
 				Members(map[user.ID]workspace.Member{uid: {Role: role.RoleOwner, Disabled: false, InvitedBy: uid}}).
 				Personal(true).
 				MustBuild(),
-			wantMailTo:      []mailer.Contact{{Email: "aaa@bbb.com", Name: "NAME"}},
+			wantMailTo:      mail.ToUser(uid, "aaa@bbb.com", "NAME"),
 			wantMailSubject: "email verification",
 			wantMailContent: "https://reearth.io/?user-verification-token=CODECODE",
 			wantError:       nil,
@@ -219,7 +221,7 @@ func TestUser_Signup(t *testing.T) {
 				Members(map[user.ID]workspace.Member{uid: {Role: role.RoleOwner, Disabled: false, InvitedBy: uid}}).
 				Personal(true).
 				MustBuild(),
-			wantMailTo:      []mailer.Contact{{Email: "aaa@bbb.com", Name: "NAME"}},
+			wantMailTo:      mail.ToUser(uid, "aaa@bbb.com", "NAME"),
 			wantMailSubject: "email verification",
 			wantMailContent: "/?user-verification-token=CODECODE",
 			wantError:       nil,
@@ -262,8 +264,8 @@ func TestUser_Signup(t *testing.T) {
 				Members(map[user.ID]workspace.Member{uid: {Role: role.RoleOwner, Disabled: false, InvitedBy: uid}}).
 				Personal(true).
 				MustBuild(),
-			wantMailTo:      []mailer.Contact{{Email: "aaa@bbb.com", Name: "NAME"}},
-			wantMailSubject: "email verification",
+			wantMailTo:      mail.ToUser(uid, "aaa@bbb.com", "NAME"),
+			wantMailSubject: "【Re:Earth】メールアドレスの確認",
 			wantMailContent: "/?user-verification-token=CODECODE",
 			wantError:       nil,
 		},
@@ -331,8 +333,8 @@ func TestUser_Signup(t *testing.T) {
 				assert.NoError(t, r.User.Save(ctx, tt.createUserBefore))
 			}
 
-			m := mailer.NewMock()
-			g := &gateway.Container{Mailer: m}
+			m := &mailprovider.Mock{}
+			g := &gateway.Container{Mail: m}
 			uc := NewUser(r, g, nil, tt.signupSecret, tt.authSrvUIDomain)
 			u, err := uc.Signup(ctx, tt.args)
 
@@ -369,14 +371,59 @@ func TestUser_Signup(t *testing.T) {
 
 			assert.Equal(t, tt.wantError, err)
 
-			mails := m.Mails()
+			mails := m.Envelopes()
 			if tt.wantMailSubject == "" {
 				assert.Empty(t, mails)
 			} else {
 				assert.Equal(t, 1, len(mails))
-				assert.Equal(t, tt.wantMailSubject, mails[0].Subject)
+				assert.Equal(t, mail.KindVerification, mails[0].Message.Kind())
+				assert.Equal(t, tt.wantMailSubject, mails[0].Message.Subject())
 				assert.Equal(t, tt.wantMailTo, mails[0].To)
-				assert.Contains(t, mails[0].PlainContent, tt.wantMailContent)
+				assert.Contains(t, mails[0].Message.Text(), tt.wantMailContent)
+			}
+		})
+	}
+}
+
+func TestUser_Signup_MailLanguage(t *testing.T) {
+	user.DefaultPasswordEncoder = &user.NoopPasswordEncoder{}
+	defer user.MockGenerateVerificationCode("CODECODE")()
+
+	tests := []struct {
+		name        string
+		lang        *language.Tag
+		wantSubject string
+		wantText    string
+	}{
+		{"ja", &language.Japanese, "【Re:Earth】メールアドレスの確認", "メールアドレスを確認してください"},
+		{"ja-JP", lo.ToPtr(language.MustParse("ja-JP")), "【Re:Earth】メールアドレスの確認", "メールアドレスを確認してください"},
+		{"en", &language.English, "email verification", "Please verify your email address"},
+		{"no lang", nil, "email verification", "Please verify your email address"},
+		{"fr", &language.French, "email verification", "Please verify your email address"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			r := accountmemory.New()
+			assert.NoError(t, r.Role.Save(ctx, *role.New().NewID().Name(interfaces.RoleSelf).MustBuild()))
+			assert.NoError(t, r.Role.Save(ctx, *role.New().NewID().Name(role.RoleOwner.String()).MustBuild()))
+
+			m := &mailprovider.Mock{}
+			uc := NewUser(r, &gateway.Container{Mail: m}, nil, "", "https://auth.example.com")
+			_, err := uc.Signup(ctx, interfaces.SignupParam{
+				Email:    "lang@example.com",
+				Lang:     tt.lang,
+				Name:     "NAME",
+				Password: "PAss00!!",
+			})
+			assert.NoError(t, err)
+
+			mails := m.Envelopes()
+			if assert.Len(t, mails, 1) {
+				assert.Equal(t, tt.wantSubject, mails[0].Message.Subject())
+				assert.Contains(t, mails[0].Message.Text(), tt.wantText)
+				assert.Contains(t, mails[0].Message.Text(), "https://auth.example.com/?user-verification-token=CODECODE")
+				assert.Contains(t, mails[0].Message.HTML(), `href="https://auth.example.com/?user-verification-token=CODECODE"`)
 			}
 		})
 	}
@@ -765,6 +812,8 @@ type mockAuthenticator struct {
 	getUserError                  error
 	resendVerificationEmailCalled bool
 	resendVerificationEmailUserID string
+	resendVerificationAccountUser id.UserID
+	resendVerificationLang        language.Tag
 	resendVerificationEmailError  error
 	updateUserCalled              bool
 	updateUserParam               gateway.AuthenticatorUpdateUserParam
@@ -804,9 +853,11 @@ func (m *mockAuthenticator) RegenerateMFARecoveryCode(_ context.Context, _ strin
 	return "", nil
 }
 
-func (m *mockAuthenticator) ResendVerificationEmail(ctx context.Context, userID string) error {
+func (m *mockAuthenticator) ResendVerificationEmail(ctx context.Context, target gateway.VerificationTarget) error {
 	m.resendVerificationEmailCalled = true
-	m.resendVerificationEmailUserID = userID
+	m.resendVerificationEmailUserID = target.Sub
+	m.resendVerificationAccountUser = target.UserID
+	m.resendVerificationLang = target.Lang
 	return m.resendVerificationEmailError
 }
 
@@ -962,12 +1013,12 @@ func TestUser_CreateVerification(t *testing.T) {
 				assert.NoError(t, r.User.Save(ctx, tt.createUserBefore()))
 			}
 
-			m := mailer.NewMock()
+			m := &mailprovider.Mock{}
 			auth := &mockAuthenticator{
 				resendVerificationEmailError: tt.authenticatorError,
 			}
 			g := &gateway.Container{
-				Mailer:         m,
+				Mail:           m,
 				Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth},
 			}
 			uc := NewUser(r, g, nil, "", "")
@@ -986,6 +1037,10 @@ func TestUser_CreateVerification(t *testing.T) {
 			assert.Equal(t, tt.wantAuthenticatorCalled, auth.resendVerificationEmailCalled, "authenticator call mismatch")
 			if tt.wantAuthenticatorCalled {
 				assert.Equal(t, tt.wantAuthenticatorCalledWithUserID, auth.resendVerificationEmailUserID, "authenticator userID mismatch")
+				saved, err := r.User.FindByEmail(ctx, tt.email)
+				assert.NoError(t, err)
+				assert.Equal(t, saved.ID(), auth.resendVerificationAccountUser, "accounts user ID mismatch")
+				assert.Equal(t, saved.Metadata().Lang(), auth.resendVerificationLang, "user lang mismatch")
 			}
 		})
 	}
@@ -1182,6 +1237,7 @@ func TestUser_SyncSSOUser(t *testing.T) {
 		uc := NewUser(r, g, nil, "", "")
 		u, err := uc.SyncSSOUser(ctx, interfaces.SyncSSOUserParam{
 			Email: "sso4@example.com",
+			Lang:  &language.Japanese,
 			Name:  "SSO User 4",
 			Sub:   "samlp|org123|idp111",
 		})
@@ -1190,6 +1246,8 @@ func TestUser_SyncSSOUser(t *testing.T) {
 		assert.NotNil(t, u)
 		assert.True(t, auth0Mock.resendVerificationEmailCalled)
 		assert.Equal(t, "samlp|org123|idp111", auth0Mock.resendVerificationEmailUserID)
+		assert.Equal(t, u.ID(), auth0Mock.resendVerificationAccountUser)
+		assert.Equal(t, language.Japanese, auth0Mock.resendVerificationLang)
 	})
 
 	t.Run("succeeds even when auth0 ResendVerificationEmail fails (best-effort)", func(t *testing.T) {
@@ -1433,4 +1491,98 @@ func TestUser_SyncSSOUser(t *testing.T) {
 		assert.NotNil(t, u)
 		assert.True(t, auth0Mock.resendVerificationEmailCalled, "ResendVerificationEmail must be retried on the next login")
 	})
+}
+
+func TestSignupPaths_MissingRolesLeaveNothingBehind(t *testing.T) {
+	const email = "missing-roles@example.com"
+
+	tests := []struct {
+		name   string
+		seed   func(ctx context.Context, t *testing.T, r *repo.Container) workspace.ID
+		signup func(ctx context.Context, r *repo.Container, wsID workspace.ID) error
+	}{
+		{
+			name: "Signup",
+			signup: func(ctx context.Context, r *repo.Container, _ workspace.ID) error {
+				_, err := NewUser(r, nil, nil, "", "").Signup(ctx, interfaces.SignupParam{
+					Email:    email,
+					Name:     "missing roles",
+					Password: "PAss00!!",
+				})
+				return err
+			},
+		},
+		{
+			name: "SignupOIDC",
+			signup: func(ctx context.Context, r *repo.Container, _ workspace.ID) error {
+				_, err := NewUser(r, nil, nil, "", "").SignupOIDC(ctx, interfaces.SignupOIDCParam{
+					Sub:   "oidc|missing-roles",
+					Email: email,
+					Name:  "missing roles",
+				})
+				return err
+			},
+		},
+		{
+			name: "SyncSSOUser",
+			signup: func(ctx context.Context, r *repo.Container, _ workspace.ID) error {
+				_, err := NewUser(r, nil, nil, "", "").SyncSSOUser(ctx, interfaces.SyncSSOUserParam{
+					Sub:   "samlp|missing-roles",
+					Email: email,
+					Name:  "missing roles",
+				})
+				return err
+			},
+		},
+		{
+			name: "ProvisionScimUser",
+			seed: func(ctx context.Context, t *testing.T, r *repo.Container) workspace.ID {
+				ownerID := user.NewID()
+				owner := user.New().ID(ownerID).Name("owner").Email("owner@example.com").Workspace(user.NewWorkspaceID()).MustBuild()
+				require.NoError(t, r.User.Save(ctx, owner))
+				ws := newScimEnabledWorkspace(ownerID)
+				require.NoError(t, r.Workspace.Save(ctx, ws))
+				return ws.ID()
+			},
+			signup: func(ctx context.Context, r *repo.Container, wsID workspace.ID) error {
+				_, err := NewScim(r, nil).ProvisionScimUser(ctx, interfaces.ProvisionScimUserParam{
+					Email:       email,
+					ExternalID:  "ext-missing-roles",
+					Name:        "missing roles",
+					Role:        role.RoleWriter,
+					WorkspaceID: wsID,
+				})
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			r := accountmemory.New()
+			var wsID workspace.ID
+			if tt.seed != nil {
+				wsID = tt.seed(ctx, t, r)
+			}
+			workspacesBefore := countWorkspaces(ctx, t, r)
+
+			err := tt.signup(ctx, r, wsID)
+			require.ErrorIs(t, err, rerror.ErrNotFound, "signup must fail while the built-in roles are missing")
+
+			_, err = r.User.FindByEmail(ctx, email)
+			assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave the user behind")
+			assert.Equal(t, workspacesBefore, countWorkspaces(ctx, t, r), "a failed signup must not leave a workspace behind")
+
+			err = tt.signup(ctx, r, wsID)
+			assert.ErrorIs(t, err, rerror.ErrNotFound, "a retry must fail for the same reason, not as a duplicate")
+		})
+	}
+}
+
+func countWorkspaces(ctx context.Context, t *testing.T, r *repo.Container) int {
+	t.Helper()
+	ws, _, err := r.Workspace.FindAll(ctx, nil, nil, workspace.StatusAll, nil, false)
+	require.NoError(t, err)
+	return len(ws)
 }

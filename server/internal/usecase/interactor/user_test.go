@@ -6,17 +6,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
 	"github.com/reearth/reearth-accounts/server/internal/rbac"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearth-accounts/server/pkg/permittable"
 	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
-	"github.com/reearth/reearthx/mailer"
 	"github.com/reearth/reearthx/rerror"
 	"github.com/samber/lo"
 	"golang.org/x/text/language"
@@ -179,15 +180,15 @@ func TestUser_StartPasswordReset(t *testing.T) {
 	tid := id.NewWorkspaceID()
 	r := memory.New()
 
-	m := mailer.NewMock()
-	g := &gateway.Container{Mailer: m}
+	m := &mailprovider.Mock{}
+	g := &gateway.Container{Mail: m}
 	uc := NewUser(r, g, nil, "", "")
 	tests := []struct {
 		name             string
 		createUserBefore *user.User
 		email            string
 		wantMailSubject  string
-		wantMailTo       []mailer.Contact
+		wantMailTo       mail.Recipient
 		wantError        error
 	}{
 		{
@@ -206,13 +207,8 @@ func TestUser_StartPasswordReset(t *testing.T) {
 				MustBuild(),
 			email:           "aaa@bbb.com",
 			wantMailSubject: "Password reset",
-			wantMailTo: []mailer.Contact{
-				{
-					Email: "aaa@bbb.com",
-					Name:  "NAME",
-				},
-			},
-			wantError: nil,
+			wantMailTo:      mail.ToUser(uid, "aaa@bbb.com", "NAME"),
+			wantError:       nil,
 		},
 		{
 			name:      "not found",
@@ -271,11 +267,52 @@ func TestUser_StartPasswordReset(t *testing.T) {
 				assert.NotNil(t, user.PasswordReset())
 			}
 
-			mails := m.Mails()
+			mails := m.Envelopes()
 			if tt.wantMailSubject != "" {
 				assert.Equal(t, 1, len(mails))
-				assert.Equal(t, tt.wantMailSubject, mails[0].Subject)
+				assert.Equal(t, mail.KindPasswordReset, mails[0].Message.Kind())
+				assert.Equal(t, tt.wantMailSubject, mails[0].Message.Subject())
 				assert.Equal(t, tt.wantMailTo, mails[0].To)
+			}
+		})
+	}
+}
+
+func TestUser_StartPasswordReset_MailLanguage(t *testing.T) {
+	tests := []struct {
+		name        string
+		lang        language.Tag
+		wantSubject string
+		wantText    string
+	}{
+		{"ja", language.Japanese, "【Re:Earth】パスワードの再設定", "パスワード再設定のリクエストを受け付けました"},
+		{"ja-JP", language.MustParse("ja-JP"), "【Re:Earth】パスワードの再設定", "パスワード再設定のリクエストを受け付けました"},
+		{"en", language.English, "Password reset", "We've received a request to reset your password"},
+		{"und", language.Und, "Password reset", "We've received a request to reset your password"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			r := memory.New()
+			m := &mailprovider.Mock{}
+			uc := NewUser(r, &gateway.Container{Mail: m}, nil, "", "https://auth.example.com")
+
+			uid := id.NewUserID()
+			u := user.New().ID(uid).Workspace(id.NewWorkspaceID()).Email("reset@example.com").Name("NAME").
+				Auths([]user.Auth{{Provider: user.ProviderReearth, Sub: "reearth|" + uid.String()}}).
+				Metadata(user.MetadataFrom("", "", "", tt.lang, user.ThemeDefault)).
+				MustBuild()
+			assert.NoError(t, r.User.Save(ctx, u))
+
+			assert.NoError(t, uc.StartPasswordReset(ctx, "reset@example.com"))
+
+			saved, err := r.User.FindByEmail(ctx, "reset@example.com")
+			assert.NoError(t, err)
+			mails := m.Envelopes()
+			if assert.Len(t, mails, 1) {
+				assert.Equal(t, tt.wantSubject, mails[0].Message.Subject())
+				assert.Contains(t, mails[0].Message.Text(), tt.wantText)
+				assert.Contains(t, mails[0].Message.Text(), "https://auth.example.com/?pwd-reset-token="+saved.PasswordReset().Token)
 			}
 		})
 	}
@@ -611,16 +648,16 @@ func TestUser_UpdateMe(t *testing.T) {
 				return u, w
 			},
 			param: interfaces.UpdateMeParam{
-				PhotoURL: strPtr("https://example.com/photo.jpg"),
+				PhotoURL: strPtr("users/photo.jpg"),
 			},
 			wantErr: nil,
 			verify: func(t *testing.T, r *repo.Container, u *user.User) {
 				// Verify user metadata is updated
-				assert.Equal(t, "https://example.com/photo.jpg", u.Metadata().PhotoURL())
+				assert.Equal(t, "users/photo.jpg", u.Metadata().PhotoURL())
 				// Verify workspace metadata is also updated
 				ws, err := r.Workspace.FindByID(context.Background(), u.Workspace())
 				assert.NoError(t, err)
-				assert.Equal(t, "https://example.com/photo.jpg", ws.Metadata().PhotoURL())
+				assert.Equal(t, "users/photo.jpg", ws.Metadata().PhotoURL())
 			},
 		},
 		{
@@ -644,20 +681,20 @@ func TestUser_UpdateMe(t *testing.T) {
 			param: interfaces.UpdateMeParam{
 				Description: strPtr("Full description"),
 				Website:     strPtr("https://mysite.com"),
-				PhotoURL:    strPtr("https://mysite.com/avatar.png"),
+				PhotoURL:    strPtr("users/avatar.png"),
 			},
 			wantErr: nil,
 			verify: func(t *testing.T, r *repo.Container, u *user.User) {
 				// Verify user metadata is updated
 				assert.Equal(t, "Full description", u.Metadata().Description())
 				assert.Equal(t, "https://mysite.com", u.Metadata().Website())
-				assert.Equal(t, "https://mysite.com/avatar.png", u.Metadata().PhotoURL())
+				assert.Equal(t, "users/avatar.png", u.Metadata().PhotoURL())
 				// Verify workspace metadata is also updated
 				ws, err := r.Workspace.FindByID(context.Background(), u.Workspace())
 				assert.NoError(t, err)
 				assert.Equal(t, "Full description", ws.Metadata().Description())
 				assert.Equal(t, "https://mysite.com", ws.Metadata().Website())
-				assert.Equal(t, "https://mysite.com/avatar.png", ws.Metadata().PhotoURL())
+				assert.Equal(t, "users/avatar.png", ws.Metadata().PhotoURL())
 			},
 		},
 		{
@@ -1283,7 +1320,7 @@ func (m *mockAuthenticatorWithError) RegenerateMFARecoveryCode(_ context.Context
 	return "new-recovery-code", nil
 }
 
-func (m *mockAuthenticatorWithError) ResendVerificationEmail(_ context.Context, _ string) error {
+func (m *mockAuthenticatorWithError) ResendVerificationEmail(_ context.Context, _ gateway.VerificationTarget) error {
 	return nil
 }
 
@@ -1848,12 +1885,6 @@ func TestUser_DeleteMe_LeavesWhenAnotherOwnerJoinedBeforeLock(t *testing.T) {
 	assert.Equal(t, role.RoleOwner, shared.Members().UserRole(otherOwner))
 }
 
-type failingMailer struct{ err error }
-
-func (f *failingMailer) SendMail(_ context.Context, _ []mailer.Contact, _, _, _ string) error {
-	return f.err
-}
-
 func TestUser_StartPasswordReset_TokenPersistedBeforeMailSend(t *testing.T) {
 	user.DefaultPasswordEncoder = &user.NoopPasswordEncoder{}
 	t.Parallel()
@@ -1861,7 +1892,7 @@ func TestUser_StartPasswordReset_TokenPersistedBeforeMailSend(t *testing.T) {
 	ctx := context.Background()
 	r := memory.New()
 	mailerErr := errors.New("smtp unavailable")
-	g := &gateway.Container{Mailer: &failingMailer{err: mailerErr}}
+	g := &gateway.Container{Mail: &mailprovider.Mock{Err: mailerErr}}
 	uc := NewUser(r, g, nil, "", "")
 
 	uid := id.NewUserID()
@@ -2203,4 +2234,40 @@ func TestUser_DeactivateAndRestore(t *testing.T) {
 		_, err = uc.Restore(ctx, uid, &workspace.Operator{})
 		assert.ErrorIs(t, err, interfaces.ErrInvalidOperator)
 	})
+}
+
+func TestUser_UpdateMe_RejectsAbsolutePhotoURL(t *testing.T) {
+	for _, photo := range []string{"https://example.com/a.png", "http://example.com/a.png", " HTTPS://example.com/a.png"} {
+		t.Run(photo, func(t *testing.T) {
+			ctx := context.Background()
+			r := memory.New()
+			uid, wid := id.NewUserID(), id.NewWorkspaceID()
+			md := user.MetadataFrom("users/old.png", "", "", user.NewMetadata().Lang(), user.ThemeDefault)
+			assert.NoError(t, r.User.Save(ctx, user.New().ID(uid).Workspace(wid).Name("u").Email("u@example.com").Metadata(md).MustBuild()))
+			assert.NoError(t, r.Workspace.Save(ctx, workspace.New().ID(wid).Name("u").Personal(true).MustBuild()))
+
+			_, err := NewUser(r, nil, nil, "", "").UpdateMe(ctx, interfaces.UpdateMeParam{PhotoURL: &photo, Name: strPtr("renamed")}, &workspace.Operator{User: &uid})
+			assert.ErrorIs(t, err, interfaces.ErrInvalidPhotoURL)
+
+			u, err := r.User.FindByID(ctx, uid)
+			assert.NoError(t, err)
+			assert.Equal(t, "users/old.png", u.Metadata().PhotoURL())
+			assert.Equal(t, "u", u.Name())
+		})
+	}
+}
+
+func TestUser_UpdateMe_TrimsPhotoPath(t *testing.T) {
+	ctx := context.Background()
+	r := memory.New()
+	uid, wid := id.NewUserID(), id.NewWorkspaceID()
+	assert.NoError(t, r.User.Save(ctx, user.New().ID(uid).Workspace(wid).Name("u").Email("u@example.com").MustBuild()))
+	assert.NoError(t, r.Workspace.Save(ctx, workspace.New().ID(wid).Name("u").Personal(true).MustBuild()))
+
+	u, err := NewUser(r, nil, nil, "", "").UpdateMe(ctx, interfaces.UpdateMeParam{PhotoURL: strPtr("  users/new.png ")}, &workspace.Operator{User: &uid})
+	assert.NoError(t, err)
+	assert.Equal(t, "users/new.png", u.Metadata().PhotoURL())
+	ws, err := r.Workspace.FindByID(ctx, wid)
+	assert.NoError(t, err)
+	assert.Equal(t, "users/new.png", ws.Metadata().PhotoURL())
 }

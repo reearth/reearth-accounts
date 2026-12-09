@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reearth/reearth-accounts/server/internal/usecase/interactor"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/config"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
@@ -43,6 +44,8 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("User_CaseInsensitiveEmailAlias", func(t *testing.T) { testUserCaseInsensitiveEmailAlias(t, nc) })
 	t.Run("User_FindBySub", func(t *testing.T) { testUserFindBySub(t, nc) })
 	t.Run("User_FindBySubOrCreate", func(t *testing.T) { testUserFindBySubOrCreate(t, nc) })
+	t.Run("User_FindBySub_ExactSub", func(t *testing.T) { testUserFindBySubExactSub(t, nc) })
+	t.Run("User_FindBySubOrCreate_ExactSub", func(t *testing.T) { testUserFindBySubOrCreateExactSub(t, nc) })
 	t.Run("User_FindByVerification_PasswordReset", func(t *testing.T) { testUserFindByVerification(t, nc) })
 	t.Run("User_DuplicateEmail", func(t *testing.T) { testUserDuplicateEmail(t, nc) })
 	t.Run("User_FindByIDs_Ordering", func(t *testing.T) { testUserFindByIDsOrdering(t, nc) })
@@ -55,6 +58,7 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("Workspace_FindByIDs", func(t *testing.T) { testWorkspaceFindByIDs(t, nc) })
 	t.Run("Workspace_FindByUser", func(t *testing.T) { testWorkspaceFindByUser(t, nc) })
 	t.Run("Workspace_FindByIntegration", func(t *testing.T) { testWorkspaceFindByIntegration(t, nc) })
+	t.Run("Workspace_LeaveAllAsIntegration", func(t *testing.T) { testWorkspaceLeaveAllAsIntegration(t, nc) })
 	t.Run("Workspace_SaveAll_RemoveAll", func(t *testing.T) { testWorkspaceSaveAllRemoveAll(t, nc) })
 	t.Run("Workspace_Remove", func(t *testing.T) { testWorkspaceRemove(t, nc) })
 	t.Run("Workspace_Filtered", func(t *testing.T) { testWorkspaceFiltered(t, nc) })
@@ -67,6 +71,10 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("Config_LockLoadSave", func(t *testing.T) { testConfig(t, nc) })
 	t.Run("Config_SaveAuth", func(t *testing.T) { testConfigSaveAuth(t, nc) })
 	t.Run("Transaction_CommitRollback", func(t *testing.T) { testTransaction(t, nc) })
+	runLegal(t, nc)
+	runPolicyAcceptance(t, nc)
+	runOutbox(t, nc)
+	runMaintenance(t, nc)
 }
 
 func newUser(t *testing.T, name, email string) *user.User {
@@ -273,6 +281,61 @@ func testUserFindBySubOrCreate(t *testing.T, nc Factory) {
 	again, err := c.User.FindBySubOrCreate(ctx, newUser(t, "other", "other@example.com"), "sub-soc")
 	require.NoError(t, err)
 	assert.Equal(t, u.ID(), again.ID())
+}
+
+func testUserFindBySubExactSub(t *testing.T, nc Factory) {
+	c, _, done := nc(t)
+	defer done()
+	ctx := context.Background()
+	a, err := user.New().NewID().Name("suba").Email("suba@example.com").
+		Workspace(id.NewWorkspaceID()).Auths([]user.Auth{user.AuthFrom("auth0|aaa"), user.AuthFrom("bare-aaa")}).Build()
+	require.NoError(t, err)
+	require.NoError(t, c.User.Create(ctx, a))
+
+	for _, sub := range []string{"auth0|bbb", "bare-bbb"} {
+		_, err = c.User.FindBySub(ctx, sub)
+		assert.ErrorIs(t, err, rerror.ErrNotFound, "unknown sub %q must not match another user's sub", sub)
+	}
+
+	b, err := user.New().NewID().Name("subb").Email("subb@example.com").
+		Workspace(id.NewWorkspaceID()).Auths([]user.Auth{user.AuthFrom("auth0|bbb")}).Build()
+	require.NoError(t, err)
+	require.NoError(t, c.User.Create(ctx, b))
+
+	for range 20 {
+		got, err := c.User.FindBySub(ctx, "auth0|bbb")
+		require.NoError(t, err)
+		require.Equal(t, b.ID(), got.ID())
+		got, err = c.User.FindBySub(ctx, "auth0|aaa")
+		require.NoError(t, err)
+		require.Equal(t, a.ID(), got.ID())
+		got, err = c.User.FindBySub(ctx, "bare-aaa")
+		require.NoError(t, err)
+		require.Equal(t, a.ID(), got.ID())
+	}
+}
+
+func testUserFindBySubOrCreateExactSub(t *testing.T, nc Factory) {
+	c, _, done := nc(t)
+	defer done()
+	ctx := context.Background()
+	a, err := user.New().NewID().Name("soca").Email("soca@example.com").
+		Workspace(id.NewWorkspaceID()).Auths([]user.Auth{user.AuthFrom("auth0|soc-aaa"), user.AuthFrom("soc-bare-aaa")}).Build()
+	require.NoError(t, err)
+	require.NoError(t, c.User.Create(ctx, a))
+
+	for i, sub := range []string{"auth0|soc-bbb", "soc-bare-bbb"} {
+		b, err := user.New().NewID().Name(fmt.Sprintf("socb%d", i)).Email(fmt.Sprintf("socb%d@example.com", i)).
+			Workspace(id.NewWorkspaceID()).Auths([]user.Auth{user.AuthFrom(sub)}).Build()
+		require.NoError(t, err)
+		got, err := c.User.FindBySubOrCreate(ctx, b, sub)
+		require.NoError(t, err)
+		assert.Equal(t, b.ID(), got.ID(), "sub %q must create a new user, not return another user's", sub)
+
+		stored, err := c.User.FindByID(ctx, b.ID())
+		require.NoError(t, err)
+		assert.Equal(t, b.ID(), stored.ID())
+	}
 }
 
 func testUserFindByVerification(t *testing.T, nc Factory) {
@@ -484,6 +547,64 @@ func testWorkspaceFindByIntegration(t *testing.T, nc Factory) {
 	require.NoError(t, err)
 	require.Len(t, many, 1)
 	assert.Equal(t, ws.ID(), many[0].ID())
+}
+
+func seedLeaveAllWorkspaces(t *testing.T, c *repo.Container, iid, other id.IntegrationID) (member id.WorkspaceIDList, untouched id.WorkspaceID) {
+	t.Helper()
+	ctx := context.Background()
+	uid := id.NewUserID()
+	build := func(name string, integrations map[id.IntegrationID]workspace.Member) *workspace.Workspace {
+		ws, err := workspace.New().NewID().Name(name).Alias(name + "-" + id.NewWorkspaceID().String()).
+			Members(map[id.UserID]workspace.Member{uid: {Role: role.RoleOwner, InvitedBy: uid}}).
+			Integrations(integrations).Build()
+		require.NoError(t, err)
+		require.NoError(t, c.Workspace.Save(ctx, ws))
+		return ws
+	}
+	a := build("la", map[id.IntegrationID]workspace.Member{iid: {Role: role.RoleWriter, InvitedBy: uid}, other: {Role: role.RoleReader, InvitedBy: uid}})
+	b := build("lb", map[id.IntegrationID]workspace.Member{iid: {Role: role.RoleMaintainer, InvitedBy: uid}})
+	o := build("lo", map[id.IntegrationID]workspace.Member{other: {Role: role.RoleOwner, InvitedBy: uid}})
+	return id.WorkspaceIDList{a.ID(), b.ID()}, o.ID()
+}
+
+func testWorkspaceLeaveAllAsIntegration(t *testing.T, nc Factory) {
+	c, _, done := nc(t)
+	defer done()
+	ctx := context.Background()
+	iid, other := id.NewIntegrationID(), id.NewIntegrationID()
+	member, untouched := seedLeaveAllWorkspaces(t, c, iid, other)
+	uc := interactor.NewWorkspace(c, nil, nil)
+	op := &workspace.Operator{Integration: &iid, Client: &workspace.Client{ID: "c"}}
+
+	ms, err := uc.ActingIntegrationMemberships(ctx, op)
+	require.NoError(t, err)
+	roles := map[id.WorkspaceID]role.RoleType{}
+	for _, m := range ms {
+		roles[m.Workspace.ID()] = m.Role
+	}
+	assert.Equal(t, map[id.WorkspaceID]role.RoleType{member[0]: role.RoleWriter, member[1]: role.RoleMaintainer}, roles)
+
+	res, err := uc.LeaveAllAsIntegration(ctx, op)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, member, res.Removed)
+	assert.Empty(t, res.Failed)
+
+	left, err := c.Workspace.FindByIntegration(ctx, iid)
+	if err != nil {
+		require.ErrorIs(t, err, rerror.ErrNotFound)
+	}
+	assert.Empty(t, left)
+	a, err := c.Workspace.FindByID(ctx, member[0])
+	require.NoError(t, err)
+	assert.Equal(t, role.RoleReader, a.Members().IntegrationRole(other))
+	o, err := c.Workspace.FindByID(ctx, untouched)
+	require.NoError(t, err)
+	assert.Equal(t, role.RoleOwner, o.Members().IntegrationRole(other))
+
+	again, err := uc.LeaveAllAsIntegration(ctx, op)
+	require.NoError(t, err)
+	assert.Empty(t, again.Removed)
+	assert.Empty(t, again.Failed)
 }
 
 func testWorkspaceSaveAllRemoveAll(t *testing.T, nc Factory) {

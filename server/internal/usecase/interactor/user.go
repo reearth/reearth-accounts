@@ -1,11 +1,9 @@
 package interactor
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"errors"
-	htmlTmpl "html/template"
 	"slices"
 	"strings"
 	"time"
@@ -16,13 +14,13 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearth-accounts/server/pkg/pagination"
 	"github.com/reearth/reearth-accounts/server/pkg/permittable"
 	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/i18n"
-	"github.com/reearth/reearthx/mailer"
 	"github.com/reearth/reearthx/rerror"
 )
 
@@ -35,21 +33,18 @@ type User struct {
 	allowedISS            []string
 	mfaRecoveryMaxAuthAge time.Duration
 	now                   func() time.Time
+	policy                *Policy
 	query                 interfaces.UserQuery
 }
-
-var (
-	passwordResetMailContent = mailContent{
-		Message:     "Thank you for using Re:Earth. We've received a request to reset your password. If this was you, please click the link below to confirm and change your password.",
-		Suffix:      "If you did not mean to reset your password, then you can ignore this email.",
-		ActionLabel: "Confirm to reset your password",
-	}
-)
 
 type UserOption func(*User)
 
 func WithAllowedISS(iss ...string) UserOption {
 	return func(u *User) { u.allowedISS = iss }
+}
+
+func WithPolicy(p *Policy) UserOption {
+	return func(u *User) { u.policy = p }
 }
 
 // WithMFARecoveryMaxAuthAge sets how recent the login behind the token must be
@@ -106,7 +101,7 @@ func (i *User) FetchByIDsWithPagination(ctx context.Context, ids user.IDList, al
 // FindAll lists users across all tenants. Restricted to the owner
 // role (see checkOwnerPermission) since it exposes every user across every tenant.
 func (i *User) FindAll(ctx context.Context, param interfaces.FindAllUsersParam) (interfaces.FindAllUsersResult, error) {
-	if param.Operator == nil || param.Operator.User == nil {
+	if !param.Operator.IsUserSelf() {
 		return interfaces.FindAllUsersResult{}, interfaces.ErrInvalidOperator
 	}
 	if err := i.checkMaintainerPermission(ctx, param.Operator, rbac.ActionManage); err != nil {
@@ -168,7 +163,7 @@ func (i *User) GetUserBySubject(ctx context.Context, sub string) (u *user.User, 
 }
 
 func (i *User) Logout(ctx context.Context, operator *workspace.Operator) (*user.User, error) {
-	if operator.User == nil {
+	if !operator.IsUserSelf() {
 		return nil, interfaces.ErrInvalidOperator
 	}
 
@@ -189,8 +184,15 @@ func (i *User) Logout(ctx context.Context, operator *workspace.Operator) (*user.
 }
 
 func (i *User) UpdateMe(ctx context.Context, p interfaces.UpdateMeParam, operator *workspace.Operator) (u *user.User, err error) {
-	if operator.User == nil {
+	if !operator.IsUserSelf() {
 		return nil, interfaces.ErrInvalidOperator
+	}
+	if p.PhotoURL != nil {
+		photoURL, err := photoPath(*p.PhotoURL)
+		if err != nil {
+			return nil, err
+		}
+		p.PhotoURL = &photoURL
 	}
 
 	return Run1(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
@@ -332,7 +334,7 @@ func (i *User) UpdateMe(ctx context.Context, p interfaces.UpdateMeParam, operato
 }
 
 func (i *User) RemoveMyAuth(ctx context.Context, authProvider string, operator *workspace.Operator) (u *user.User, err error) {
-	if operator.User == nil {
+	if !operator.IsUserSelf() {
 		return nil, interfaces.ErrInvalidOperator
 	}
 
@@ -359,7 +361,7 @@ func (i *User) RemoveMyAuth(ctx context.Context, authProvider string, operator *
 // mutations like this is planned to be covered by MFA confirmation in a
 // future change, not now.
 func (i *User) DisableMFA(ctx context.Context, operator *workspace.Operator) error {
-	if operator == nil || operator.User == nil {
+	if !operator.IsUserSelf() {
 		return interfaces.ErrInvalidOperator
 	}
 	return Run0(ctx, operator, i.repos, Usecase(), func(ctx context.Context) error {
@@ -380,7 +382,7 @@ func (i *User) DisableMFA(ctx context.Context, operator *workspace.Operator) err
 }
 
 func (i *User) EnableMFA(ctx context.Context, operator *workspace.Operator) (string, error) {
-	if operator == nil || operator.User == nil {
+	if !operator.IsUserSelf() {
 		return "", interfaces.ErrInvalidOperator
 	}
 	return Run1(ctx, operator, i.repos, Usecase(), func(ctx context.Context) (string, error) {
@@ -401,7 +403,7 @@ func (i *User) EnableMFA(ctx context.Context, operator *workspace.Operator) (str
 }
 
 func (i *User) GetMFAStatus(ctx context.Context, operator *workspace.Operator) (gateway.MFAStatus, error) {
-	if operator == nil || operator.User == nil {
+	if !operator.IsUserSelf() {
 		return gateway.MFAStatus{}, interfaces.ErrInvalidOperator
 	}
 	return Run1(ctx, operator, i.repos, Usecase(), func(ctx context.Context) (gateway.MFAStatus, error) {
@@ -431,7 +433,7 @@ func (i *User) GetMFAStatus(ctx context.Context, operator *workspace.Operator) (
 // turned on once the IdP emits auth_time and the web client can force a
 // fresh login.
 func (i *User) RegenerateMFARecoveryCode(ctx context.Context, operator *workspace.Operator, authTime *time.Time) (string, error) {
-	if operator == nil || operator.User == nil {
+	if !operator.IsUserSelf() {
 		return "", interfaces.ErrInvalidOperator
 	}
 	return Run1(ctx, operator, i.repos, Usecase(), func(ctx context.Context) (string, error) {
@@ -470,10 +472,10 @@ func (i *User) loggedInRecently(authTime *time.Time) bool {
 }
 
 func (i *User) DeleteMe(ctx context.Context, userID user.ID, operator *workspace.Operator) (err error) {
-	if operator.User == nil {
+	if !operator.IsUserSelf() {
 		return interfaces.ErrInvalidOperator
 	}
-	return Run0(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+	err = Run0(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		if userID.IsNil() || userID != *operator.User {
 			return rerror.NewE(i18n.T("invalid user id"))
 		}
@@ -533,6 +535,14 @@ func (i *User) DeleteMe(ctx context.Context, userID user.ID, operator *workspace
 			return err
 		}
 
+		if err := i.repos.PolicyAcceptance.RemoveByUser(ctx, u.ID()); err != nil {
+			return err
+		}
+
+		if err := i.repos.Outbox.RemoveByUser(ctx, u.ID()); err != nil {
+			return err
+		}
+
 		// Delete user
 		if err := i.repos.User.Remove(ctx, u.ID()); err != nil {
 			return err
@@ -540,13 +550,24 @@ func (i *User) DeleteMe(ctx context.Context, userID user.ID, operator *workspace
 
 		return nil
 	})
-
+	if err != nil {
+		return err
+	}
+	dctx, cancel := detached(ctx)
+	defer cancel()
+	if err := retry(dctx, func(ctx context.Context) error { return i.repos.PolicyAcceptance.RemoveByUser(ctx, userID) }); err != nil {
+		applog.Error(ctx, "policy acceptances outlived their deleted user", applog.UserID(userID), applog.Err(err))
+	}
+	if err := retry(dctx, func(ctx context.Context) error { return i.repos.Outbox.RemoveByUser(ctx, userID) }); err != nil {
+		applog.Error(ctx, "outbox records outlived their deleted user", applog.UserID(userID), applog.Err(err))
+	}
+	return nil
 }
 
 // Deactivate soft-deletes a user (sets deleted_at). Same permission model as
 // workspace's Deactivate: Cerbos, falling back to a maintainer-role check.
 func (i *User) Deactivate(ctx context.Context, id user.ID, operator *workspace.Operator) (*user.User, error) {
-	if operator.User == nil {
+	if !operator.IsUserSelf() {
 		return nil, interfaces.ErrInvalidOperator
 	}
 
@@ -573,7 +594,7 @@ func (i *User) Deactivate(ctx context.Context, id user.ID, operator *workspace.O
 // Restore reverses Deactivate (clears deleted_at). Same permission model as
 // Deactivate.
 func (i *User) Restore(ctx context.Context, id user.ID, operator *workspace.Operator) (*user.User, error) {
-	if operator.User == nil {
+	if !operator.IsUserSelf() {
 		return nil, interfaces.ErrInvalidOperator
 	}
 
@@ -662,8 +683,7 @@ func (i *User) VerifyUser(ctx context.Context, code string) (*user.User, error) 
 	})
 }
 func (i *User) StartPasswordReset(ctx context.Context, email string) error {
-	var contact mailer.Contact
-	var mailText, mailHTML string
+	var envelope mail.Envelope
 
 	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
@@ -683,33 +703,24 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 			return err
 		}
 
-		var TextOut, HTMLOut bytes.Buffer
-		link := i.authSrvUIDomain + "/?pwd-reset-token=" + pr.Token
-		content := mailContent{
-			UserName:    u.Name(),
-			ActionURL:   htmlTmpl.URL(link),
-			Message:     passwordResetMailContent.Message,
-			Suffix:      passwordResetMailContent.Suffix,
-			ActionLabel: passwordResetMailContent.ActionLabel,
-		}
-
-		if err = authTextTMPL.Execute(&TextOut, content); err != nil {
+		msg, err := mail.Render(u.Metadata().Lang(), mail.PasswordResetData{
+			UserName:  u.Name(),
+			ActionURL: i.authSrvUIDomain + "/?pwd-reset-token=" + pr.Token,
+		})
+		if err != nil {
 			return err
 		}
-		if err = authHTMLTMPL.Execute(&HTMLOut, content); err != nil {
-			return err
+		envelope = mail.Envelope{
+			Message: msg,
+			To:      mail.ToUser(u.ID(), u.Email(), u.Name()),
 		}
-
-		contact = mailer.Contact{Email: u.Email(), Name: u.Name()}
-		mailText = TextOut.String()
-		mailHTML = HTMLOut.String()
 
 		return nil
 	}); err != nil {
 		return err
 	}
 
-	return i.gateways.Mailer.SendMail(ctx, []mailer.Contact{contact}, "Password reset", mailText, mailHTML)
+	return i.gateways.Mail.Send(ctx, envelope)
 }
 
 func (i *User) PasswordReset(ctx context.Context, password string, token string) error {
@@ -889,7 +900,7 @@ func (q *UserQuery) FetchByNameOrAlias(ctx context.Context, nameOrAlias string) 
 // The caller must hold the maintainer role (see checkMaintainerPermission).
 // The personal workspace is renamed in sync when its name still matches the old user name.
 func (i *User) UpdateUserBySub(ctx context.Context, sub string, name *string, operator *workspace.Operator) error {
-	if operator == nil || operator.User == nil {
+	if !operator.IsUserSelf() {
 		return interfaces.ErrInvalidOperator
 	}
 	if err := i.checkMaintainerPermission(ctx, operator, rbac.ActionManage); err != nil {
@@ -933,7 +944,7 @@ func (i *User) UpdateUserBySub(ctx context.Context, sub string, name *string, op
 // The caller must hold the maintainer role (see checkMaintainerPermission). An empty
 // roleNames slice clears all platform roles.
 func (i *User) SetPlatformRolesBySub(ctx context.Context, sub string, roleNames []string, operator *workspace.Operator) error {
-	if operator == nil || operator.User == nil {
+	if !operator.IsUserSelf() {
 		return interfaces.ErrInvalidOperator
 	}
 	if err := i.checkMaintainerPermission(ctx, operator, rbac.ActionManage); err != nil {

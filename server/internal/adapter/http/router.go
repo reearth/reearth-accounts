@@ -10,7 +10,6 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/adapter/http/handlers"
 	httpinternal "github.com/reearth/reearth-accounts/server/internal/adapter/http/internal"
 	"github.com/reearth/reearth-accounts/server/internal/adapter/ratelimit"
-	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	echoSwagger "github.com/swaggo/echo-swagger"
 )
 
@@ -18,6 +17,8 @@ import (
 type RouterConfig struct {
 	// AuthResolver reuses app/auth.go's FindBySub + operator builder pipeline.
 	AuthResolver AuthResolver
+	// ClientResolver classifies client calls for ClientGate. Required.
+	ClientResolver ClientResolver
 	// CacheControl sets response cache headers (e.g. Cache-Control: private) on all REST responses.
 	CacheControl echo.MiddlewareFunc
 	// UsecaseMiddleware attaches *interfaces.Container to context (same as GraphQL path).
@@ -26,8 +27,8 @@ type RouterConfig struct {
 	JWTMiddleware echo.MiddlewareFunc
 	// AuthConfigProvider exposes Auth0 settings for GET /api/auth/config.
 	AuthConfigProvider adapter.Auth0ConfigProvider
-	// SyncSSOAllowed reports whether a service caller may use sync-sso.
-	SyncSSOAllowed func(*workspace.Operator) bool
+	// SyncSSOAllowed reports whether a client may call sync-sso.
+	SyncSSOAllowed func(*adapter.ClientCall) bool
 	// Photos signs photo URLs.
 	Photos adapter.PhotoSigner
 	// UserLookupLimit caps user lookups per viewer. Nil allows everything.
@@ -38,7 +39,8 @@ type RouterConfig struct {
 	LoginTime adapter.LoginTimeSource
 	// Debug enables serving /swagger without credentials (debug/dev only); in
 	// production Swagger is served only when basic-auth credentials are configured.
-	Debug bool
+	Debug       bool
+	Maintenance *handlers.MaintenanceHandler
 }
 
 // RegisterRESTRouter mounts all /api/* REST routes additively. It MUST be called after
@@ -55,13 +57,20 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 		prev(err, c)
 	}
 
-	base := []echo.MiddlewareFunc{}
+	base := []echo.MiddlewareFunc{AttachClient}
 	if cfg.JWTMiddleware != nil {
 		base = append(base, cfg.JWTMiddleware)
 	}
 	if cfg.UsecaseMiddleware != nil {
 		base = append(base, cfg.UsecaseMiddleware)
 	}
+	if cfg.ClientResolver == nil {
+		panic("RouterConfig.ClientResolver is required")
+	}
+	// After the usecase middleware, which filters the repos when the context
+	// already carries an operator. The gate attaches the client's operator, so
+	// with the gate first an integration's GET /api/workspaces?ids= answers 404.
+	base = append(base, ClientGate(cfg.ClientResolver, clientRoutes))
 	if cfg.CacheControl != nil {
 		base = append(base, cfg.CacheControl)
 	}
@@ -74,7 +83,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api := e.Group("/api", base...)
 
 	// --- Auth ---
-	ah := handlers.NewAuthHandler(cfg.AuthConfigProvider)
+	ah := handlers.NewAuthHandler(cfg.AuthConfigProvider, cfg.Photos)
 	api.GET("/auth/config", ah.Config)            // public
 	api.POST("/auth/logout", ah.Logout, userOnly) // JWT
 
@@ -88,6 +97,9 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/me/mfa", uh.EnableMFA, userOnly)
 	api.DELETE("/users/me/mfa", uh.DisableMFA, userOnly)
 	api.POST("/users/me/mfa/recovery-code", uh.RegenerateMFARecoveryCode, userOnly)
+	polh := handlers.NewPolicyHandler()
+	api.GET("/users/me/policies", polh.GetMyPolicies, userOnly)
+	api.POST("/users/me/policies/accept", polh.AcceptMyPolicies, userOnly)
 	api.GET("/users/search", uh.Search, userOnly, lookup)
 	api.GET("/users/by-alias", uh.FindByAlias, userOnly, lookup)
 	api.GET("/users/by-name-or-email", uh.FindByNameOrEmail, userOnly, lookup)
@@ -101,13 +113,12 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/:id/restore", uh.Restore, userOnly)       // undo deactivate (maintainer-only)
 	api.POST("/users/signup", uh.Signup, optional)
 	api.POST("/users/signup-oidc", uh.SignupOIDC, optional)
-	// Called by the identity provider's post-login hook as a service caller.
-	api.POST("/users/sync-sso", uh.SyncSSOUser, required, userOrService(cfg.SyncSSOAllowed))
+	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, userOrSyncSSOClient(cfg.SyncSSOAllowed))
 	api.POST("/users/verifications", uh.CreateVerification, optional)
 	api.POST("/users/verify", uh.VerifyUser)
 	api.POST("/users/password-reset/start", uh.StartPasswordReset)
 	api.POST("/users/password-reset", uh.PasswordReset)
-	api.POST("/users/find-or-create", uh.FindOrCreate, required)
+	api.POST("/users/find-or-create", uh.FindOrCreate, userOnly)
 	// PATCH /api/users/by-sub/:sub — JWT required; caller must hold the maintainer
 	// role (Cerbos, falling back to a direct Permittable check). Updates mutable
 	// user fields (name) by Firebase sub.
@@ -153,9 +164,23 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	// This can bypass the self-promotion guard that PATCH .../members/:user_id enforces.
 	api.PATCH("/service/workspaces/:id/members/:user_id", wh.UpdateMemberViaService, required, wsExpand)
 
+	// --- Integrations ---
+	ih := handlers.NewIntegrationHandler()
+	api.GET("/integrations/self/workspaces", ih.Workspaces, required)
+	api.DELETE("/integrations/self/workspaces", ih.LeaveAll, required)
+
 	// --- Permission ---
 	ph := handlers.NewPermissionHandler()
-	api.POST("/permissions/check", ph.Check, required)
+	api.POST("/permissions/check", ph.Check, userOnly)
+
+	// No user or service auth: the HMAC signature is the only check.
+	api.POST("/policies/webhook", polh.Webhook)
+
+	maintenanceRun := echo.NotFoundHandler
+	if cfg.Maintenance != nil {
+		maintenanceRun = cfg.Maintenance.Run
+	}
+	api.POST("/maintenance/run", maintenanceRun)
 
 	// --- Swagger ---
 	// Basic-auth protected when credentials are configured (served in any environment);
@@ -175,6 +200,10 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	case cfg.Debug:
 		e.GET("/swagger/*", echoSwagger.WrapHandler)
 	}
+
+	if err := checkClientRoutes(e, clientRoutes); err != nil {
+		panic(err)
+	}
 }
 
 func pathHasPrefix(c echo.Context, prefix string) bool {
@@ -182,18 +211,20 @@ func pathHasPrefix(c echo.Context, prefix string) bool {
 	return len(p) >= len(prefix) && p[:len(prefix)] == prefix
 }
 
-// userOrService admits a user, or a service caller that allow accepts. Other
-// service callers get 403.
-func userOrService(allow func(*workspace.Operator) bool) echo.MiddlewareFunc {
+// userOrSyncSSOClient admits a signed-in user, or a client call that allow accepts.
+func userOrSyncSSOClient(allow func(*adapter.ClientCall) bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			if httpinternal.User(c) != nil {
-				return next(c)
+			if cc := adapter.ClientCallOf(c.Request().Context()); cc != nil {
+				if allow != nil && allow(cc) {
+					return next(c)
+				}
+				return httpinternal.ErrClientRouteClosed
 			}
-			if op := httpinternal.Operator(c); op.IsService() && allow != nil && allow(op) {
-				return next(c)
+			if httpinternal.User(c) == nil {
+				return httpinternal.ErrUnauthorized
 			}
-			return httpinternal.ErrForbidden
+			return next(c)
 		}
 	}
 }

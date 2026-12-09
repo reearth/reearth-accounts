@@ -1,12 +1,15 @@
 package httpmodel
 
 import (
+	"context"
 	"time"
 
+	"github.com/reearth/reearth-accounts/server/internal/adapter"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/pkg/dregexp"
 	"github.com/reearth/reearth-accounts/server/pkg/permittable"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
+	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/util"
 )
 
@@ -14,8 +17,7 @@ import (
 type UserMetadataResponse struct {
 	Description string `json:"description"`
 	Website     string `json:"website"`
-	// A signed URL that expires on GET /api/users/me, so do not store it.
-	// Every other response carries the stored value.
+	// A signed URL that expires, so do not store it.
 	PhotoURL string `json:"photo_url"`
 	Lang     string `json:"lang"`
 	Theme    string `json:"theme"`
@@ -29,16 +31,18 @@ type VerificationResponse struct {
 
 // MemberUserResponse holds exactly the fields of the GraphQL User type. A
 // workspace member's embedded user uses it alone, so, as in GraphQL, it shows
-// no deletion state and its photo_url is the stored value.
+// no deletion state.
 type MemberUserResponse struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Alias string `json:"alias"`
 	// Email is empty unless the caller is this user. Signup, verification,
-	// maintainer-only routes and sync-sso called with its API key include it.
-	Email        string                `json:"email"`
-	Host         *string               `json:"host,omitempty"`
-	Workspace    string                `json:"workspace"`
+	// maintainer-only routes and sync-sso called by a client include it.
+	Email     string  `json:"email"`
+	Host      *string `json:"host,omitempty"`
+	Workspace string  `json:"workspace"`
+	// Auths lists the user's login providers. Like Email, it is empty unless
+	// the caller is this user.
 	Auths        []string              `json:"auths"`
 	Metadata     *UserMetadataResponse `json:"metadata"`
 	Verification *VerificationResponse `json:"verification,omitempty"`
@@ -116,37 +120,54 @@ func metadataResponse(u *user.User) *UserMetadataResponse {
 	}
 }
 
-// EmailViewer decides whose email a user response carries. GraphQL shows a
-// user's email only to that user (userResolver.Email), and REST follows it.
+// EmailViewer decides whose email and login providers a user response
+// carries. GraphQL shows them only to that user (@visibility(level: SELF)),
+// and REST follows it.
 type EmailViewer struct {
-	all  bool
-	self *user.ID
+	all                  bool
+	self                 *user.ID
+	billingEmailAsMember bool
 }
 
-// ViewerOf shows the caller's own email only. A nil caller sees none.
-func ViewerOf(caller *user.User) EmailViewer {
+// ViewerOf shows the caller's own email and login providers only. A nil
+// caller sees none. A client acting for the caller sees the caller's own
+// fields but nothing the caller sees only as a workspace member, such as a
+// billing email (ADR-0002 decision 6).
+func ViewerOf(caller *user.User, op *workspace.Operator) EmailViewer {
 	if caller == nil {
 		return EmailViewer{}
 	}
 	uid := caller.ID()
-	return EmailViewer{self: &uid}
+	return EmailViewer{self: &uid, billingEmailAsMember: op.IsUserSelf()}
 }
 
-// UnrestrictedViewer shows every email. Use it only where the route already
-// limits who gets the record: signup and verification return the caller's own
-// record, sync-sso admits only signed-in users and service callers registered with sync_sso, and the interactor admits
-// only maintainers.
+// UnrestrictedViewer shows every email and login provider. Use it only where
+// the route already limits who gets the record: signup and verification return
+// the caller's own record, sync-sso admits only signed-in users and clients
+// registered with sync_sso, and the interactor admits only maintainers.
 func UnrestrictedViewer() EmailViewer { return EmailViewer{all: true} }
 
+func (v EmailViewer) sees(uid user.ID) bool {
+	return v.all || (v.self != nil && *v.self == uid)
+}
+
 func (v EmailViewer) email(uid user.ID, email string) string {
-	if v.all || (v.self != nil && *v.self == uid) {
+	if v.sees(uid) {
 		return email
 	}
 	return ""
 }
 
-// NewMemberUserResponse converts a domain user to the GraphQL User fields.
-func NewMemberUserResponse(u *user.User, viewer EmailViewer) *MemberUserResponse {
+func (v EmailViewer) auths(uid user.ID, auths user.Auths) []string {
+	if !v.sees(uid) {
+		return []string{}
+	}
+	return util.Map(auths, func(a user.Auth) string { return a.Provider })
+}
+
+// newMemberUserResponse converts a domain user to the GraphQL User fields,
+// leaving the photo unsigned.
+func newMemberUserResponse(u *user.User, viewer EmailViewer) *MemberUserResponse {
 	if u == nil {
 		return nil
 	}
@@ -169,31 +190,36 @@ func NewMemberUserResponse(u *user.User, viewer EmailViewer) *MemberUserResponse
 		Email:        viewer.email(u.ID(), u.Email()),
 		Host:         hp,
 		Workspace:    u.Workspace().String(),
-		Auths:        util.Map(u.Auths(), func(a user.Auth) string { return a.Provider }),
+		Auths:        viewer.auths(u.ID(), u.Auths()),
 		Metadata:     metadataResponse(u),
 		Verification: v,
 	}
 }
 
-// NewUserResponse converts a domain user to a UserResponse.
-func NewUserResponse(u *user.User, viewer EmailViewer) *UserResponse {
-	if u == nil {
-		return nil
-	}
-	return &UserResponse{
-		MemberUserResponse: *NewMemberUserResponse(u, viewer),
-		IsDeleted:          u.IsDeleted(),
-		DeletedAt:          u.DeletedAt(),
-		CreatedAt:          u.CreatedAt(),
-	}
+// NewUserResponse converts a domain user to a UserResponse with a signed photo.
+func NewUserResponse(ctx context.Context, photos adapter.PhotoSigner, u *user.User, viewer EmailViewer) *UserResponse {
+	return NewUserResponses(ctx, photos, user.List{u}, viewer)[0]
 }
 
-// NewUserResponses converts a domain user list.
-func NewUserResponses(ul user.List, viewer EmailViewer) []*UserResponse {
+// NewUserResponses converts a domain user list, signing every photo.
+func NewUserResponses(ctx context.Context, photos adapter.PhotoSigner, ul user.List, viewer EmailViewer) []*UserResponse {
 	out := make([]*UserResponse, 0, len(ul))
+	var urls []*string
 	for _, u := range ul {
-		out = append(out, NewUserResponse(u, viewer))
+		if u == nil {
+			out = append(out, nil)
+			continue
+		}
+		r := &UserResponse{
+			MemberUserResponse: *newMemberUserResponse(u, viewer),
+			IsDeleted:          u.IsDeleted(),
+			DeletedAt:          u.DeletedAt(),
+			CreatedAt:          u.CreatedAt(),
+		}
+		urls = append(urls, &r.Metadata.PhotoURL)
+		out = append(out, r)
 	}
+	photos.SignAll(ctx, urls)
 	return out
 }
 
@@ -254,8 +280,8 @@ func ApplyPermittables(responses []*UserResponse, perms permittable.List, roleNa
 	}
 }
 
-// NewMeResponse converts a domain user to a MeResponse.
-func NewMeResponse(u *user.User) *MeResponse {
+// NewMeResponse converts a domain user to a MeResponse with a signed photo.
+func NewMeResponse(ctx context.Context, photos adapter.PhotoSigner, u *user.User) *MeResponse {
 	if u == nil {
 		return nil
 	}
@@ -269,7 +295,7 @@ func NewMeResponse(u *user.User) *MeResponse {
 	if host != "" {
 		hp = &host
 	}
-	return &MeResponse{
+	res := &MeResponse{
 		ID:             u.ID().String(),
 		Name:           u.Name(),
 		Alias:          u.Alias(),
@@ -280,6 +306,8 @@ func NewMeResponse(u *user.User) *MeResponse {
 		MyWorkspaceID:  u.Workspace().String(),
 		Auths:          util.Map(u.Auths(), func(a user.Auth) string { return a.Provider }),
 	}
+	photos.SignAll(ctx, []*string{&res.Metadata.PhotoURL})
+	return res
 }
 
 // NewSimpleUserResponse converts a *user.Simple.
@@ -324,26 +352,28 @@ func (r *UpdateMeRequest) ToInteractorInput() interfaces.UpdateMeParam {
 
 // SignupRequest mirrors signup input.
 type SignupRequest struct {
-	ID          *string `json:"id,omitempty"`
-	WorkspaceID *string `json:"workspace_id,omitempty"`
-	Name        string  `json:"name" validate:"required"`
-	Email       string  `json:"email" validate:"required,email"`
-	Password    string  `json:"password" validate:"required"`
-	Secret      *string `json:"secret,omitempty"`
-	Lang        *string `json:"lang,omitempty"`
-	Theme       *string `json:"theme,omitempty" validate:"omitempty,oneof=default dark light"`
-	MockAuth    *bool   `json:"mock_auth,omitempty"`
+	ID          *string            `json:"id,omitempty"`
+	WorkspaceID *string            `json:"workspace_id,omitempty"`
+	Name        string             `json:"name" validate:"required"`
+	Email       string             `json:"email" validate:"required,email"`
+	Password    string             `json:"password" validate:"required"`
+	Secret      *string            `json:"secret,omitempty"`
+	Lang        *string            `json:"lang,omitempty"`
+	Theme       *string            `json:"theme,omitempty" validate:"omitempty,oneof=default dark light"`
+	MockAuth    *bool              `json:"mock_auth,omitempty"`
+	Policies    []PolicyRefRequest `json:"policies,omitempty" validate:"omitempty,dive"`
 }
 
 // SignupOIDCRequest mirrors signupOIDC input.
 type SignupOIDCRequest struct {
-	ID          *string `json:"id,omitempty"`
-	WorkspaceID *string `json:"workspace_id,omitempty"`
-	Name        *string `json:"name,omitempty"`
-	Email       *string `json:"email,omitempty" validate:"omitempty,email"`
-	Sub         *string `json:"sub,omitempty"`
-	Lang        *string `json:"lang,omitempty"`
-	Secret      *string `json:"secret,omitempty"`
+	ID          *string            `json:"id,omitempty"`
+	WorkspaceID *string            `json:"workspace_id,omitempty"`
+	Name        *string            `json:"name,omitempty"`
+	Email       *string            `json:"email,omitempty" validate:"omitempty,email"`
+	Sub         *string            `json:"sub,omitempty"`
+	Lang        *string            `json:"lang,omitempty"`
+	Secret      *string            `json:"secret,omitempty"`
+	Policies    []PolicyRefRequest `json:"policies,omitempty" validate:"omitempty,dive"`
 }
 
 // SyncSSOUserRequest is the request body for POST /users/sync-sso.

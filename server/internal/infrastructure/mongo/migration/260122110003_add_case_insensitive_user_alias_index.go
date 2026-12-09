@@ -6,6 +6,7 @@ import (
 
 	"github.com/labstack/gommon/random"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/mongodoc"
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"github.com/reearth/reearthx/mongox"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -21,14 +22,14 @@ func AddCaseInsensitiveUserAliasIndex(ctx context.Context, c DBClient) error {
 		return fmt.Errorf("failed to scan for duplicate user aliases: %w", err)
 	}
 	if len(duplicates) > 0 {
-		fmt.Println("Duplicate user aliases found (case-insensitive):")
-		for alias, ids := range duplicates {
-			fmt.Printf("Alias: %s, User IDs: %v\n", alias, ids)
+		applog.Warn(ctx, "Duplicate user aliases found (case-insensitive)", applog.Collection("user"), applog.Count(len(duplicates)))
+		for _, ids := range duplicates {
+			applog.Warn(ctx, "Duplicate user alias", applog.UserIDs(ids))
 		}
 		if err := GenerateNewAliasesForDuplicateUsers(ctx, colUser, duplicates); err != nil {
 			return fmt.Errorf("failed to generate new aliases for duplicates: %w", err)
 		}
-		fmt.Println("Generated new random aliases for duplicate users.")
+		applog.Info(ctx, "Generated new random aliases for duplicate users", applog.Collection("user"))
 	}
 
 	aliasIndexModel := mongo.IndexModel{
@@ -45,7 +46,7 @@ func AddCaseInsensitiveUserAliasIndex(ctx context.Context, c DBClient) error {
 	if err != nil {
 		return fmt.Errorf("failed to create unique index on user.alias: %w", err)
 	}
-	fmt.Println("Created unique case-insensitive index on user.alias")
+	applog.Info(ctx, "Created unique case-insensitive index on user.alias", applog.Collection("user"), applog.IndexName("alias_case_insensitive_unique"))
 	return nil
 }
 
@@ -103,7 +104,7 @@ func GenerateNewAliasesForDuplicateUsers(ctx context.Context, col *mongox.Collec
 		// Keep the first user with the original alias, change the rest
 		for i, id := range userIDs {
 			if i == 0 {
-				fmt.Printf("Keeping user %v with original alias for: %s\n", id, lowerAlias)
+				applog.Info(ctx, "Keeping user with original alias", applog.UserID(id))
 				continue
 			}
 
@@ -119,7 +120,7 @@ func GenerateNewAliasesForDuplicateUsers(ctx context.Context, col *mongox.Collec
 
 			ids = append(ids, doc.ID)
 			newRows = append(newRows, doc)
-			fmt.Printf("Prepared user %v with new alias: %s\n", doc.ID, newAlias)
+			applog.Info(ctx, "Prepared user with new alias", applog.UserID(doc.ID))
 		}
 	}
 

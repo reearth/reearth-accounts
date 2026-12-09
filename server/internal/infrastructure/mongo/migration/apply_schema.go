@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/schema"
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -31,7 +32,7 @@ func ApplyCollectionSchemas(ctx context.Context, collections []string, c DBClien
 		if err := applySchema(ctx, db, collName, schemaDoc); err != nil {
 			return fmt.Errorf("failed to apply schema for collection %s: %w", collName, err)
 		}
-		fmt.Printf("Applied schema for collection: %s\n", collName)
+		applog.Info(ctx, "Applied schema for collection", applog.Collection(collName))
 	}
 
 	return nil
@@ -53,7 +54,7 @@ func applySchema(ctx context.Context, db *mongo.Database, collName string, schem
 		if err := db.CreateCollection(ctx, collName, opts); err != nil {
 			return fmt.Errorf("failed to create collection %s: %w", collName, err)
 		}
-		fmt.Printf("Created collection: %s\n", collName)
+		applog.Info(ctx, "Created collection", applog.Collection(collName))
 	} else {
 		// Collection exists, update the validator
 		cmd := bson.D{
@@ -65,7 +66,7 @@ func applySchema(ctx context.Context, db *mongo.Database, collName string, schem
 		if err := db.RunCommand(ctx, cmd).Err(); err != nil {
 			return fmt.Errorf("failed to update validator for collection %s: %w", collName, err)
 		}
-		fmt.Printf("Updated validator for collection: %s\n", collName)
+		applog.Info(ctx, "Updated validator for collection", applog.Collection(collName))
 	}
 
 	return nil

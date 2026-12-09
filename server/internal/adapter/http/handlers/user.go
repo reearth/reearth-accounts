@@ -46,17 +46,14 @@ func (h *UserHandler) Me(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	res, err := meResponse(ctx, h.photos, u)
-	if err != nil {
-		return err
-	}
+	res := httpmodel.NewMeResponse(ctx, h.photos, u)
 	if requestedExpansions(c).has(ExpandMyWorkspace) {
 		w, err := httpinternal.Usecases(c).Workspace.FetchByID(ctx, u.Workspace(), httpinternal.Operator(c))
 		if err != nil && !errors.Is(err, rerror.ErrNotFound) {
 			return err
 		}
 		if w != nil {
-			ws, err := workspaceResponses(c, h.photos, workspace.List{w}, httpmodel.MemberUsers{}, httpmodel.ViewerOf(u))
+			ws, err := workspaceResponses(c, h.photos, workspace.List{w}, httpmodel.MemberUsers{}, httpmodel.ViewerOf(u, httpinternal.Operator(c)))
 			if err != nil {
 				return err
 			}
@@ -87,7 +84,7 @@ func (h *UserHandler) UpdateMe(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewMeResponse(u))
+	return c.JSON(http.StatusOK, httpmodel.NewMeResponse(c.Request().Context(), h.photos, u))
 }
 
 // DeleteMe godoc
@@ -125,7 +122,7 @@ func (h *UserHandler) RemoveMyAuth(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewMeResponse(u))
+	return c.JSON(http.StatusOK, httpmodel.NewMeResponse(c.Request().Context(), h.photos, u))
 }
 
 // GetMFAStatus godoc
@@ -221,7 +218,7 @@ func (h *UserHandler) Deactivate(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
 }
 
 // Restore godoc
@@ -244,7 +241,7 @@ func (h *UserHandler) Restore(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
 }
 
 // Get godoc
@@ -270,7 +267,7 @@ func (h *UserHandler) Get(c echo.Context) error {
 		return rerror.ErrNotFound
 	}
 
-	userResponses := httpmodel.NewUserResponses(res, httpmodel.ViewerOf(httpinternal.User(c)))
+	userResponses := httpmodel.NewUserResponses(c.Request().Context(), h.photos, res, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c)))
 
 	// platform_roles/workspaces expose cross-tenant role and membership info, so
 	// only enrich when the caller is requesting their own record.
@@ -324,14 +321,14 @@ func (h *UserHandler) List(c echo.Context) error {
 		if err != nil {
 			return err
 		}
-		return c.JSON(http.StatusOK, httpinternal.NewPageResult(httpmodel.NewUserResponses(res.Users, httpmodel.ViewerOf(httpinternal.User(c))), page, size, res.TotalCount))
+		return c.JSON(http.StatusOK, httpinternal.NewPageResult(httpmodel.NewUserResponses(c.Request().Context(), h.photos, res.Users, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c))), page, size, res.TotalCount))
 	}
 
 	res, err := uc.FetchByID(ctx, ids)
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponses(res, httpmodel.ViewerOf(httpinternal.User(c))))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponses(c.Request().Context(), h.photos, res, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c))))
 }
 
 // ListAll godoc
@@ -377,7 +374,7 @@ func (h *UserHandler) ListAll(c echo.Context) error {
 		return err
 	}
 
-	userResponses := httpmodel.NewUserResponses(res.Users, httpmodel.UnrestrictedViewer())
+	userResponses := httpmodel.NewUserResponses(c.Request().Context(), h.photos, res.Users, httpmodel.UnrestrictedViewer())
 	if err := applyPermittablesToResponses(ctx, c, userResponses, res.Users); err != nil {
 		return err
 	}
@@ -464,7 +461,7 @@ func (h *UserHandler) Search(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponses(res, httpmodel.ViewerOf(httpinternal.User(c))))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponses(c.Request().Context(), h.photos, res, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c))))
 }
 
 // FindByAlias godoc
@@ -486,7 +483,7 @@ func (h *UserHandler) FindByAlias(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(res, httpmodel.ViewerOf(httpinternal.User(c))))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, res, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c))))
 }
 
 // FindByNameOrEmail godoc
@@ -508,7 +505,7 @@ func (h *UserHandler) FindByNameOrEmail(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewSimpleUserResponse(res, httpmodel.ViewerOf(httpinternal.User(c))))
+	return c.JSON(http.StatusOK, httpmodel.NewSimpleUserResponse(res, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c))))
 }
 
 // FindByNameOrAlias godoc
@@ -529,7 +526,7 @@ func (h *UserHandler) FindByNameOrAlias(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponses(res, httpmodel.ViewerOf(httpinternal.User(c))))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponses(c.Request().Context(), h.photos, res, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c))))
 }
 
 // Signup godoc
@@ -537,9 +534,10 @@ func (h *UserHandler) FindByNameOrAlias(c echo.Context) error {
 // @Summary Sign up a new user
 // @Accept json
 // @Produce json
+// @Description `policies` lists the policy versions the user accepts. Each must be the current or upcoming version of its type, and a non-empty list needs REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET.
 // @Param body body httpmodel.SignupRequest true "signup fields"
 // @Success 200 {object} httpmodel.UserResponse
-// @Failure 400 {object} internal.ErrorResponse
+// @Failure 400 {object} internal.ErrorResponse "invalid fields, or a policy that cannot be accepted"
 // @Failure 409 {object} internal.ErrorResponse
 // @Router /api/users/signup [post]
 func (h *UserHandler) Signup(c echo.Context) error {
@@ -566,12 +564,14 @@ func (h *UserHandler) Signup(c echo.Context) error {
 		UserID:      uid,
 		WorkspaceID: wid,
 		MockAuth:    lo.FromPtr(req.MockAuth),
+		Policies:    httpmodel.PolicyRefInputs(req.Policies),
+		Client:      adapter.Client(ctx),
 	}
 	u, err := httpinternal.Usecases(c).User.Signup(ctx, param)
 	if err != nil {
-		return err
+		return policyError(err)
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
 }
 
 // SignupOIDC godoc
@@ -579,8 +579,10 @@ func (h *UserHandler) Signup(c echo.Context) error {
 // @Summary Sign up via OIDC
 // @Accept json
 // @Produce json
+// @Description `policies` lists the policy versions the user accepts. Each must be the current or upcoming version of its type, and a non-empty list needs REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET.
 // @Param body body httpmodel.SignupOIDCRequest true "OIDC signup fields"
 // @Success 200 {object} httpmodel.UserResponse
+// @Failure 400 {object} internal.ErrorResponse "invalid fields, or a policy that cannot be accepted"
 // @Router /api/users/signup-oidc [post]
 func (h *UserHandler) SignupOIDC(c echo.Context) error {
 	ctx := c.Request().Context()
@@ -607,6 +609,8 @@ func (h *UserHandler) SignupOIDC(c echo.Context) error {
 		Issuer:      iss,
 		Email:       lo.FromPtr(req.Email),
 		Name:        lo.FromPtr(req.Name),
+		Policies:    httpmodel.PolicyRefInputs(req.Policies),
+		Client:      adapter.Client(ctx),
 		Secret:      req.Secret,
 		User: interfaces.SignupUserParam{
 			Lang:        httpmodel.ParseLang(req.Lang),
@@ -616,15 +620,15 @@ func (h *UserHandler) SignupOIDC(c echo.Context) error {
 	}
 	u, err := httpinternal.Usecases(c).User.SignupOIDC(ctx, param)
 	if err != nil {
-		return err
+		return policyError(err)
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
 }
 
 // SyncSSOUser godoc
 // @Tags User
 // @Summary Sync (provision) a SAML SSO user into accounts
-// @Description Send either the sync-SSO API key or a user token as Authorization: Bearer.
+// @Description Send a user token, or a client token from a client registered with sync_sso, as Authorization: Bearer.
 // @Security BearerAuth
 // @Accept json
 // @Produce json
@@ -664,9 +668,9 @@ func (h *UserHandler) SyncSSOUser(c echo.Context) error {
 	// user's sub, which returns that existing user.
 	viewer := httpmodel.UnrestrictedViewer()
 	if caller := httpinternal.User(c); caller != nil {
-		viewer = httpmodel.ViewerOf(caller)
+		viewer = httpmodel.ViewerOf(caller, httpinternal.Operator(c))
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(u, viewer))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, viewer))
 }
 
 // CreateVerification godoc
@@ -707,7 +711,7 @@ func (h *UserHandler) VerifyUser(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
 }
 
 // StartPasswordReset godoc
@@ -752,7 +756,9 @@ func (h *UserHandler) PasswordReset(c echo.Context) error {
 
 // FindOrCreate godoc
 // @Tags User
-// @Summary Find or create a user (M2M or JWT)
+// @Summary Find or create a user
+// @Security BearerAuth
+// @Failure 401 {object} internal.ErrorResponse
 // @Accept json
 // @Produce json
 // @Param body body httpmodel.FindOrCreateRequest true "sub, iss, token"
