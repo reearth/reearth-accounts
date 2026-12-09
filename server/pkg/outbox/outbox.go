@@ -1,6 +1,7 @@
 // Package outbox holds queued mail. A record leaves sending only through a
-// claim-guarded result or an expired claim, so a recipient gets each message
-// at most once.
+// claim-guarded result or an expired claim, so a second pass never sends a
+// claimed record. A failed send is retried, so a recipient can get a message
+// twice when the provider accepted it but its response was lost.
 package outbox
 
 import (
