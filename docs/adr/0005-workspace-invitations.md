@@ -36,7 +36,7 @@ Facts in accounts that shape the decisions:
 
 ## Decision
 
-1. **An invitation is its own record, not a kind of member.** Accounts stores invitations in `workspace_invitations`. Each record has an ID, the workspace ID, the invitee (a user ID or an email address), the role, the inviting user, the creation time, the expiry time, the state, the response time, and the time the member was added. A user becomes a member only when they accept. `Member` gets no pending state, so every reader of `Workspace.members` stays correct without a change.
+1. **An invitation is its own record, not a kind of member.** Accounts stores invitations in `workspace_invitations`. Each record has an ID, the workspace ID, the invitee (a user ID or an email address), the role, the inviting user, the creation time, the expiry time, the state, the response time, and the time the member was added. A user becomes a member only when they accept. `Member` gets no pending state, so every reader of `Workspace.members` stays correct without a change. A member added by an invitation keeps its ID (`Member.InvitationID`), and the workspace keeps the IDs of the invitations that have added a member (decision 2).
 
 2. **An invitation moves through five states, and each answer is one conditional change.**
    - `pending` is the state at creation.
@@ -44,7 +44,9 @@ Facts in accounts that shape the decisions:
    - A `pending` invitation past its expiry time reads as `expired`.
    - Accept, decline, revoke and expiry each change the record from `pending` with one conditional write, so when two of them race, one wins and the other fails.
    - Accepting changes the invitation first and adds the member second. The member is added with an update that adds only that member if absent, not by saving the whole workspace, so two invitees accepting at once both become members.
-   - After the member is added, accounts records the time on the invitation. Accepting an `accepted` invitation that has no such record adds the member and records it, even after the expiry time, so a stop between the two writes can be repaired. Once the record exists, accepting again does nothing, so a member who was removed or who left cannot rejoin with an old invitation.
+   - The member update is conditional on the invitation ID. In one workspace update, accounts adds the member with `Member.InvitationID` set and appends the invitation ID to the workspace's list of consumed invitation IDs, and it makes the update only when that list does not hold the ID. Removing a member or leaving does not take the ID off the list. A retry or repair after a removal therefore finds the ID consumed and adds nobody. The list holds one ID per accepted invitation and is deleted with the workspace.
+   - After the member is added, accounts records the time on the invitation. Accepting an `accepted` invitation that has no such record runs the conditional member update and records the time, even after the expiry time, so a stop between the two writes can be repaired. Once the record exists, accepting again does nothing, so a member who was removed or who left cannot rejoin with an old invitation.
+   - The maintenance pass of ADR-0004 decision 13 also finishes an `accepted` invitation that has no member-added time and is older than one minute, with the same two writes. A user who stopped between the two writes does not need the invitation ID to finish it.
    - A workspace has at most one `pending` invitation per invitee, enforced by a unique index. An email invitee is compared in lower case. Inviting the same person again replaces the role, the inviter and the expiry time of that invitation and does not create a second one. An invitation past its expiry is closed as `expired` first, so the new one is a new record.
 
    ```mermaid
@@ -65,7 +67,7 @@ Facts in accounts that shape the decisions:
 3. **An invitation expires after seven days by default.** `REEARTH_ACCOUNTS_INVITATION_TTL` sets the default (`168h`). The inviter can pass `expiresIn` between one hour and 30 days. Accepting a `pending` invitation after its expiry fails with `invitation expired`. The repair in decision 2 is not an acceptance, so expiry does not stop it.
 
 4. **The add-member rules apply when the invitation is created.** Inviting needs the same permission as adding a member today. Only an owner can invite someone as `owner`.
-   - Accounts enforces no member limit today. If a deployment configures one, it counts members plus `pending` invitations when an invitation is created, and members when one is accepted.
+   - Accounts enforces no member limit today. If a deployment configures one, it counts members, `pending` invitations, and `accepted` invitations that have no member-added time when an invitation is created, and members when one is accepted.
    - Acceptance gives the invitee the invitation's role and sets `Member.InvitedBy` to the inviting user.
    - An invitation to a deactivated workspace cannot be accepted.
 
@@ -138,26 +140,26 @@ Facts in accounts that shape the decisions:
     - `addUsersToWorkspace` is marked `@deprecated` when the invitation API ships.
     - The rollout has four steps:
       1. Accounts ships the invitation API with the setting `off`.
-      2. Each product moves its member screen to `inviteUsersToWorkspace` and shows pending invitations, the accept page and the decline action.
+      2. Each product moves its member screen to `inviteUsersToWorkspace` and shows pending invitations, the accept page and the decline action. A product that enforces a member limit moves it into the member-limit hook of decision 4 before it ships this step.
       3. The operator sets `on` after every product it runs has shipped step 2.
       4. A later ADR removes direct user adds from the add-member API.
 
 11. **Invitations are deleted after they end.** The passes in ADR-0004 decision 13 delete an invitation in a final state after `REEARTH_ACCOUNTS_INVITATION_RETENTION` (default `2160h`).
     - Deleting a workspace deletes its invitations. A workspace is deleted on its own, and also when its last owner deletes their account, so both paths delete them.
-    - Deleting a user deletes the invitations addressed to them by user ID or to an address recorded for them in `verified_emails`, and those records. Invitations they sent stay with the workspace and show no inviter name.
+    - Deleting a user deletes the invitations addressed to them by user ID, the invitations addressed to their current email when it is recorded for them in `verified_emails`, and their `verified_emails` records. Invitations they sent stay with the workspace and show no inviter name.
 
 ## Consequences
 
 - Nothing changes for products until the operator sets `REEARTH_ACCOUNTS_WORKSPACE_INVITATIONS=on`.
 - With `on`, a product that adds a user and then acts on the new member at once, for example by giving them a project role, fails, because the user is not a member yet. Each product must check this before step 3.
 - With `on`, a product that has not done step 2 tells its users that someone was added when they were only invited. Step 3 waits for every product for this reason.
-- With `on`, a member limit that a product checks before it calls add-member stops working. Dashboard checks paid seats that way. The check then runs when the invitation is created, against members only, and the invitee accepts at accounts without passing the product. Several invitations can pass one check, and all of them can be accepted. Before step 3, such a limit moves into the member-limit hook of decision 4, which counts `pending` invitations at creation and members at acceptance.
+- With `on`, a member limit that a product checks before it calls add-member stops working. Dashboard checks paid seats that way. The check then runs when the invitation is created, against members only, and the invitee accepts at accounts without passing the product. Several invitations can pass one check, and all of them can be accepted. Before a product ships step 2, such a limit moves into the member-limit hook of decision 4, which counts `pending` invitations and unfinished acceptances at creation and members at acceptance.
 - With `on`, a product that copies membership from its own team model into accounts creates invitations instead of members, and the two drift apart. That product already decided the membership, as SCIM does. Before step 3 it needs a direct-add path like SCIM's (open question).
 - With `off`, the only visible change is the new `invitations` field. GraphQL clients select the fields they read, and the REST clients decode JSON without rejecting unknown fields, so adding the field breaks none of them.
 - reearthx `accountproxy` and `pkg/gqlclient` need the new operations before products can use them.
 - Existing members are not affected. No backfill is needed.
 - An invitation by email to an existing user stays out of their list until accounts records their current address in `verified_emails`, through a code or through the identity provider.
-- Other member edits still save the whole workspace on MongoDB without a replica set, as they do today. A concurrent edit can drop a member who just accepted, or bring back one who was just removed. Decision 2 does not repair a drop after the member was added, because it cannot tell a drop from a removal. The inviter invites again instead.
+- Other member edits still save the whole workspace on MongoDB without a replica set, as they do today. A concurrent edit can drop a member who just accepted, or bring back one who was just removed. Such a save can also drop an invitation ID that was just added to the consumed list. Decision 2 does not repair a drop after the member was added, because it cannot tell a drop from a removal. The inviter invites again instead.
 - Invitations by email hold addresses of people who may never sign up. Decision 11 bounds how long accounts keeps them.
 - Invitation emails need a mail provider (ADR-0004 decision 10). Without one, an invitee learns of an invitation only by opening a product.
 - `REEARTH_ACCOUNTS_INVITATION_URL` points at one acceptance page shared by all products. The operator chooses which product hosts it.
