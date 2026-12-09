@@ -147,6 +147,9 @@ func decodeServiceCaller(raw json.RawMessage) (ServiceClient, error) {
 		if err := dec.Decode(&v); err != nil {
 			return ServiceClient{}, err
 		}
+		if k == "sync_sso" && string(v) != "true" && string(v) != "false" {
+			return ServiceClient{}, errors.New("sync_sso must be true or false")
+		}
 	}
 	var e serviceCallerEntry
 	if err := json.Unmarshal(raw, &e); err != nil {

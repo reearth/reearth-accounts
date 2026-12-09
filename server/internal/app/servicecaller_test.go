@@ -367,6 +367,8 @@ func TestServiceCallersDecode(t *testing.T) {
 		"name with a newline":   {entry(`"name":"svc\nx","act_as":[]`), "must match"},
 		"name starting with -":  {entry(`"name":"-svc","act_as":[]`), "must match"},
 		"name over 63 chars":    {entry(`"name":"` + strings.Repeat("a", 64) + `","act_as":[]`), "must match"},
+		"null sync_sso":         {entry(`"name":"a","act_as":[],"sync_sso":null`), "true or false"},
+		"string sync_sso":       {entry(`"name":"a","act_as":[],"sync_sso":"true"`), "true or false"},
 		"sync_sso with act_as":  {entry(`"name":"a","act_as":["integration"],"sync_sso":true`), "act_as []"},
 		"duplicate (iss, cid)":  {`[{"issuer":"https://idp/","client_id":"c1","name":"a","act_as":[]},{"issuer":"https://idp/","client_id":"c1","name":"b","act_as":["user"]}]`, "registered twice"},
 	} {
