@@ -24,7 +24,7 @@ func (allowAll) CheckPermission(context.Context, user.ID, interfaces.CheckPermis
 	return &interfaces.CheckPermissionResult{Allowed: true}, nil
 }
 
-func TestPermissionCheck_RefusesClientCalls(t *testing.T) {
+func TestPermissionCheck_ClientCalls(t *testing.T) {
 	u := user.New().NewID().Name("u").Email("u@example.com").MustBuild()
 	uid := u.ID()
 	iid := id.NewIntegrationID()
@@ -49,9 +49,11 @@ func TestPermissionCheck_RefusesClientCalls(t *testing.T) {
 		Client: svc, Subject: workspace.IntegrationSubject(iid),
 		Operator: &workspace.Operator{Integration: &iid, Client: svc},
 	}).Attach(bg)
+	anonymous := (&adapter.ClientCall{Client: svc}).Attach(bg)
 	plainUser := adapter.AttachOperator(adapter.AttachUser(bg, u), &workspace.Operator{User: &uid})
 
-	assert.Equal(t, http.StatusForbidden, call(actingForUser), "a client acting for a user")
+	assert.Equal(t, http.StatusOK, call(actingForUser), "a client acting for a user")
 	assert.Equal(t, http.StatusForbidden, call(actingForIntegration), "a client acting for an integration")
+	assert.Equal(t, http.StatusForbidden, call(anonymous), "an anonymous client")
 	assert.Equal(t, http.StatusOK, call(plainUser), "a user's own token")
 }

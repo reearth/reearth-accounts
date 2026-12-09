@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"testing"
 
+	httpexpect "github.com/gavv/httpexpect/v2"
 	"github.com/reearth/reearth-accounts/server/internal/app"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
+	mongorepo "github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/gateway"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
@@ -20,9 +22,11 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/idx"
+	"github.com/reearth/reearthx/mongox"
 	"github.com/reearth/reearthx/rerror"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // seedRoles creates the required roles for RBAC
@@ -863,6 +867,70 @@ func TestSignupOIDC(t *testing.T) {
 	o.Value("id").String().NotEmpty()
 	o.Value("name").String().IsEqual("new user")
 	o.Value("email").String().IsEqual(email)
+}
+
+func TestSignupOIDC_EmptyDatabase(t *testing.T) {
+	ctx := context.Background()
+	e, r := StartServer(t, &app.Config{}, true, nil)
+	email := "empty-db-signup-oidc@example.com"
+	wsID := id.NewWorkspaceID()
+	input := map[string]any{
+		"email":       email,
+		"name":        "empty db user",
+		"sub":         "oidc|empty-db",
+		"workspaceId": wsID.String(),
+	}
+
+	signupError := func() *httpexpect.String {
+		return signupOIDC(e, input).Value("errors").Array().Value(0).Object().Value("message").String()
+	}
+
+	signupError().IsEqual("not found")
+
+	_, err := r.User.FindByEmail(ctx, email)
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave the user behind")
+	_, err = r.Workspace.FindByID(ctx, wsID)
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed signup must not leave a workspace behind")
+
+	signupError().IsEqual("not found")
+}
+
+func TestSignupOIDC_EmptyDatabaseAfterEnsureRoles(t *testing.T) {
+	ctx := context.Background()
+	db := mongorepo.Connect(t)(t)
+	require.NoError(t, app.EnsureMongoRoles(ctx, mongox.NewClientWithDatabase(db)))
+	r, err := mongorepo.New(ctx, db, false, false, nil)
+	require.NoError(t, err)
+	e := StartServerWithRepos(t, &app.Config{}, r)
+
+	email := "ensured-roles-signup-oidc@example.com"
+	input := map[string]any{
+		"email": email,
+		"name":  "ensured roles user",
+		"sub":   "oidc|ensured-roles",
+	}
+
+	first := signupOIDC(e, input)
+	first.NotContainsKey("errors")
+	first.Value("data").Object().Value("signupOIDC").Object().Value("user").Object().Value("email").String().IsEqual(email)
+
+	u, err := r.User.FindByEmail(ctx, email)
+	require.NoError(t, err)
+	p, err := r.Permittable.FindByUserID(ctx, u.ID())
+	require.NoError(t, err)
+	assert.Len(t, p.WorkspaceRoles(), 1, "the new user owns its personal workspace")
+
+	signupOIDC(e, input).Value("errors").Array().Value(0).Object().Value("message").String().IsEqual("duplicated user")
+}
+
+func signupOIDC(e *httpexpect.Expect, input map[string]any) *httpexpect.Object {
+	return e.POST("/api/graphql").
+		WithHeader("authorization", "Bearer test").
+		WithJSON(GraphQLRequest{
+			Query:     `mutation($input: SignupOIDCInput!) { signupOIDC(input: $input) { user { id email } } }`,
+			Variables: map[string]any{"input": input},
+		}).
+		Expect().Status(http.StatusOK).JSON().Object()
 }
 
 func TestUpdateUserOfWorkspace_MaintainerCanSelfDemoteToWriter(t *testing.T) {

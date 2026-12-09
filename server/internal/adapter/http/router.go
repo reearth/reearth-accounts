@@ -84,8 +84,8 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	required := RequiredAuth(cfg.AuthResolver)
 	userOnly := RequiredUser(cfg.AuthResolver)
 	optional := OptionalAuth(cfg.AuthResolver)
-	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey)
-	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey)
+	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
+	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
 
 	api := e.Group("/api", base...)
@@ -179,9 +179,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 
 	// --- Permission ---
 	ph := handlers.NewPermissionHandler()
-	// OptionalAuth resolves a JWT/mock user (attaching it for APIKeyOrAuth and the
-	// handler's RequireUser); APIKeyOrAuth then admits either that user or a valid M2M key.
-	api.POST("/permissions/check", ph.Check, optional, apikeyOrAuth)
+	api.POST("/permissions/check", ph.Check, optional, APIKeyOrAuth(cfg.APIKey, adapter.UserClients))
 
 	// No user or service auth: the HMAC signature is the only check.
 	api.POST("/policies/webhook", polh.Webhook)

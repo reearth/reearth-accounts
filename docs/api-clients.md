@@ -200,6 +200,7 @@ With `user:<id>`, accounts authorizes the call as that user, but only on the rea
 | REST `GET /api/workspaces?user_id=<user ID>` | The user's workspaces. `user_id` must be the same user, or the call gets `403`. With `ids`, `name`, or `alias` instead, you get only workspaces that the user belongs to. |
 | GraphQL `me` | The user's profile and personal workspace. |
 | GraphQL `findByUser`, `findByUserWithPagination` | The user's workspaces with member IDs and roles. `userId` must be the same user. |
+| REST `POST /api/permissions/check`, GraphQL `checkPermission` | The user's permission decision: whether that user may take the action. The decision is always for the user in the header, and it is made without the user's token, so a policy rule that requires the token denies it. |
 
 ```sh
 curl -H "Authorization: Bearer $CLIENT_TOKEN" \
@@ -215,7 +216,7 @@ A client token without `X-Reearth-Act-As` is anonymous. It reaches `GET /api/aut
 
 For a public page, read `publicWorkspace(id:)` or `publicWorkspace(alias:)` and `publicUsers(ids:)`. They return a workspace's profile, its member counts, and the user ID, name, alias and photo of each member or user, never a role or an email. `publicUsers` takes at most 100 IDs, leaves out unknown IDs, and counts as a user lookup (see [Rate limits](#rate-limits)). `findByID`, `findByIDs` and `findByAlias` need a user token or a client token that acts for an integration. `findUsersByIDsWithPagination` needs a user token.
 
-An anonymous GraphQL operation must select the public fields directly at the top level. A fragment or `__typename` at the top level makes accounts answer `403`, even around a public field.
+An anonymous GraphQL operation must select the public fields directly at the top level. If a fragment or `__typename` is at the top level, accounts refuses the operation, even when it selects only public fields. A client token without the header gets `403`. A request with no token gets `401`.
 
 ## Run it on a laptop
 
@@ -337,10 +338,12 @@ This table does not limit a user token. For a user token, the user's roles decid
 | REST `PATCH /api/workspaces/:id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/integrations/:integration_id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/members/:user_id` |  | yes |  |
+| REST `POST /api/permissions/check` |  |  | yes |
 | REST `POST /api/workspaces/:id/deactivate` |  | yes |  |
 | REST `POST /api/workspaces/:id/restore` |  | yes |  |
 | GraphQL query `actingIntegration` |  | yes |  |
 | GraphQL query `authConfig` | yes | yes |  |
+| GraphQL query `checkPermission` |  |  | yes |
 | GraphQL query `findByAlias` |  | yes |  |
 | GraphQL query `findByID` |  | yes |  |
 | GraphQL query `findByIDs` |  | yes |  |
@@ -383,7 +386,7 @@ Accounts gives the same `401` for every client refusal, so the response does not
 
 Other GraphQL errors, such as a permission error inside a resolver, come back with HTTP `200` and an `errors` array.
 
-Decide on the HTTP status, not the error text. A server in dev mode, which includes every local build, rewrites GraphQL errors: the message gets a prefix such as `input: `, and `extensions.code` is dropped.
+Decide on the HTTP status and `extensions.code`, not the error text.
 
 ### Rate limits
 

@@ -2,5 +2,41 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>reearth/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "Major Go module bumps change import paths (echo/v5, mongo-driver/v2, ...) and need code changes, so keep them out of the grouped minor/patch PR and give each its own PR.",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["major"],
+      "groupName": null,
+      "groupSlug": null
+    },
+    {
+      "description": "gqlgen/gqlparser bumps propagate to every repo that imports this module (reearth-visualizer, reearth-flow, reearth-cms) and break their generated.go until they regenerate, so keep them in a separate PR to coordinate with those repos.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/99designs/gqlgen", "github.com/vektah/gqlparser/v2"],
+      "groupName": "gqlgen",
+      "groupSlug": "gqlgen"
+    },
+    {
+      "description": "The Cerbos SDK must move together with the Cerbos server: cerbos-sdk-go v0.4.5 / genpb v0.58.0 against a cerbos 0.40.0 server returned DENY for an allowed role (TestCheckPermission). Group the SDK and the server images in one PR.",
+      "matchPackageNames": ["github.com/cerbos/**", "cerbos/cerbos"],
+      "groupName": "Cerbos",
+      "groupSlug": "cerbos"
+    },
+    {
+      "description": "Bump the Go toolchain on its own: raising the go directive in server/go.mod forces every importing repo to that Go version, the golang images move with it, and go.work plus GO_VERSION in ci_server.yml must be updated in the same PR by hand.",
+      "matchDepNames": ["go", "golang"],
+      "matchManagers": ["gomod", "dockerfile"],
+      "groupName": "Go toolchain",
+      "groupSlug": "go-toolchain"
+    },
+    {
+      "description": "gopkg.in/go-jose/go-jose.v4 does not exist (v3+ lives at github.com/go-jose/go-jose/vN); Renovate's path rewrite breaks go.sum. Migrate by hand.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["gopkg.in/go-jose/go-jose.v2"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
   ]
 }

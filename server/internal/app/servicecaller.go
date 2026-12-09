@@ -311,7 +311,7 @@ func tokenClientID(ai *appx.AuthInfo) (string, error) {
 	}
 	sub, subOK := c.str("sub")
 	gty, gtyOK := c.str("gty")
-	if !(gtyOK && gty == grantTypeClientCredentials) && !(subOK && strings.HasSuffix(sub, clientSubjectSuffix)) {
+	if (!gtyOK || gty != grantTypeClientCredentials) && (!subOK || !strings.HasSuffix(sub, clientSubjectSuffix)) {
 		return "", nil
 	}
 

@@ -64,7 +64,7 @@ func TestLimiter_ViewersHaveSeparateBudgets(t *testing.T) {
 }
 
 func TestLimiter_DisabledAllowsEverything(t *testing.T) {
-	var l *Limiter = New(Config{PerMinute: 0, Enforce: true})
+	l := New(Config{PerMinute: 0, Enforce: true})
 	assert.True(t, l.Allow(context.Background(), "user:a", "op", 1000))
 }
 

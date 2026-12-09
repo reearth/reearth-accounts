@@ -1861,7 +1861,7 @@ type CheckPermissionPayload {
 }
 
 extend type Query {
-  checkPermission(input: CheckPermissionInput!): CheckPermissionPayload
+  checkPermission(input: CheckPermissionInput!): CheckPermissionPayload @client(as: [USER])
 }
 `, BuiltIn: false},
 	{Name: "../../../schemas/policy.graphql", Input: `type AcceptPoliciesPayload {

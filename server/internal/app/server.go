@@ -150,6 +150,10 @@ func Start(debug bool) {
 			}
 			return
 		}
+
+		if err := EnsureMongoRoles(ctx, mongox.NewClient(conf.DBName, client)); err != nil {
+			applog.Error(ctx, "built-in roles could not be ensured; signups will fail until they exist", applog.Err(err))
+		}
 	}
 
 	// Cerbos

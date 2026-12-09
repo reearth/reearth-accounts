@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavv/httpexpect/v2"
 	"github.com/golang-jwt/jwt"
 	"github.com/jarcoal/httpmock"
 	"github.com/reearth/reearth-accounts/server/internal/app"
@@ -306,4 +307,38 @@ func TestREST_M2M_APIKey_BypassesJWTValidation(t *testing.T) {
 		WithHeader("Authorization", "Bearer not-the-api-key").
 		WithJSON(map[string]any{"sub": "m2m-sub", "iss": "m2m-iss", "token": "m2m-token"}).
 		Expect().Status(http.StatusUnauthorized)
+}
+
+func TestRealJWT_MalformedAuthorizationIsUnauthorized(t *testing.T) {
+	_, cleanup := installRealJWT(t)
+	defer cleanup()
+
+	url := startServerURL(t, realAuthConfig(), seededRepos(t, false, nil), nil, true)
+
+	cases := []struct {
+		name          string
+		authorization string
+	}{
+		{"basic credentials", "Basic dXNlcjpwYXNz"},
+		{"no scheme", "not-a-jwt"},
+		{"bearer without token", "Bearer"},
+		{"bearer with trailing space only", "Bearer "},
+		{"bearer with two tokens", "Bearer a b"},
+		{"unknown scheme", "Token not-a-jwt"},
+		{"lowercase bearer", "bearer not-a-jwt"},
+	}
+
+	for _, tc := range cases {
+		t.Run("rest/"+tc.name, func(t *testing.T) {
+			httpexpect.Default(t, url).GET("/api/users/me").
+				WithHeader("Authorization", tc.authorization).
+				Expect().Status(http.StatusUnauthorized)
+		})
+		t.Run("graphql/"+tc.name, func(t *testing.T) {
+			httpexpect.Default(t, url).POST("/api/graphql").
+				WithHeader("Authorization", tc.authorization).
+				WithJSON(map[string]any{"query": "{ me { id } }"}).
+				Expect().Status(http.StatusUnauthorized)
+		})
+	}
 }

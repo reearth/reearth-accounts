@@ -1,7 +1,7 @@
 # ADR-0002: Service callers for the accounts API
 
-- **Status:** Accepted 2026-11-10. Amended 2026-11-19. Decision 11 items 6 and 7 amended 2026-11-27.
-- **Date:** 2026-11-10 (amended 2026-11-19 and 2026-11-27)
+- **Status:** Accepted 2026-11-10. Amended 2026-11-19. Decision 11 items 6 and 7 amended 2026-11-27. Decision 6 amended 2026-12-08.
+- **Date:** 2026-11-10 (amended 2026-11-19, 2026-11-27, and 2026-12-08)
 - **Deciders:** @pyshx
 
 ## Amendment summary
@@ -15,6 +15,8 @@ We listed every call that Flow, Visualizer, and CMS make without a user token. T
 3. Calls made for a user who is not present.
 
 This amendment replaces old decision 4 with decisions 4, 5, and 6. It adds decision 7 (rules for every client token), decision 9 (CLIs and agents), and decision 11 (local development), and renumbers the rest. Decisions 1, 2, and 3 stay as they were, with one change: the registry entry now lists what a client may act for, instead of naming a fixed integration.
+
+The 2026-12-08 amendment adds permission decisions for that user to the decision 6 read list. A Flow job cancel made with a trigger token acts for the user who created the trigger. That user is not present, and Flow must ask accounts whether the user may cancel the job.
 
 ## Context
 
@@ -52,7 +54,7 @@ flowchart LR
 |---|---|---|
 | A user started the request | Flow, Visualizer, and CMS internal gRPC, which a management service calls for a signed-in user | The user, the user's workspaces and roles, and permission decisions for that user |
 | A CMS integration | The CMS integration API, which builds its operator from the integration's memberships. When an integration is deleted, CMS removes it from every workspace. | The integration's workspaces and roles, and a way to remove the integration's memberships |
-| A user who is not present | The Visualizer project import, which a Pub/Sub push starts for an uploaded file | The user that the upload names |
+| A user who is not present | The Visualizer project import, which a Pub/Sub push starts for an uploaded file. A Flow job cancel made with a trigger token. | The user that the upload names. Permission decisions for the user who created the trigger. |
 | Anonymous | Public project and workspace pages | A public workspace by alias, which accounts already serves without a token |
 
 ### Other platforms prove the user instead of naming one
@@ -194,7 +196,7 @@ The removal needs only membership, whatever the integration's role, because it l
 
 ### 6. Acting for a user who is not present is a rare, explicit grant
 
-A client registered with `"user"` in `act_as` may send `X-Reearth-Act-As: user:<id>`. Accounts then authorizes the call as that user, on a short list of read operations only: the user's profile, and the user's workspaces and roles. Every other route returns `403` to a case C call. Google's domain-wide delegation shows the risk of an unlimited grant, and Atlassian Forge limits offline impersonation in the same way. We give this grant only where no user token can exist. Today the only such caller is the Visualizer project import, which a storage event starts. The better fix is to record the uploader's identity while the user is present, so that no client needs the grant. When that fix ships, we remove the grant.
+A client registered with `"user"` in `act_as` may send `X-Reearth-Act-As: user:<id>`. Accounts then authorizes the call as that user, on a short list of read operations only: the user's profile, the user's workspaces and roles, and permission decisions for that user. A permission decision is for that user as the principal, but accounts makes it without the user's token, so a policy rule that requires the token denies it. Every other route returns `403` to a case C call. Google's domain-wide delegation shows the risk of an unlimited grant, and Atlassian Forge limits offline impersonation in the same way. We give this grant only where no user token can exist. Today two callers need it. The Visualizer project import, which a storage event starts, acts for the uploader. A Flow job cancel made with a trigger token acts for the user who created the trigger. For the import, the better fix is to record the uploader's identity while the user is present, so that Visualizer needs no grant. When that fix ships, we remove Visualizer's grant.
 
 ```mermaid
 sequenceDiagram
@@ -282,7 +284,7 @@ Local development does not decide open question 1. If services keep client crede
 - A laptop makes case B and case C calls against a local issuer, and every accounts check runs. The laptop does not test the identity provider's check of the client assertion.
 - An `http`, IP-address, or `localhost` issuer or key URL stops accounts at startup, unless the local issuer switch is on and the host is local.
 - A service that stops reading the database directly can see less data than before, because accounts now authorizes its calls.
-- A leaked key of a case B client can act for any integration that the client can name. A leaked key of a case C client can read any user's profile and workspaces, and nothing more (decision 6). Both leaks expose less than a leaked database connection string or the static gRPC token, and accounts logs the client on every call.
+- A leaked key of a case B client can act for any integration that the client can name. A leaked key of a case C client can read any user's profile and workspaces, and ask for any user's permission decisions, and nothing more (decision 6). Both leaks expose less than a leaked database connection string or the static gRPC token, and accounts logs the client on every call.
 
 ### A user who copies their own token gets no extra rights
 
@@ -325,7 +327,7 @@ Secrets and data:
 These risks are accepted, each with its mitigation:
 
 1. Terraform state holds the private keys. Access to the state stays restricted. To keep keys out of state, generate the key outside terraform and give terraform only the public key, at the cost of a manual rotation step.
-2. A case C client can read any user's profile, including the email, and workspaces, not only the uploader's. Accounts logs every such call, and the grant goes away when the uploader is recorded (decision 6).
+2. A case C client can read any user's profile, including the email, and workspaces, and ask for any user's permission decisions, not only those of the uploader or the trigger's creator. It cannot write anything. Accounts logs every such call, and Visualizer's grant goes away when the uploader is recorded (decision 6).
 3. Case A forwards a bearer user token until audiences split (decision 4).
 4. The static internal token stays until all three services read the user's token.
 5. If a tenant cannot use `private_key_jwt` and takes the fallback in open question 1, accounts checks replay and token lifetime in its own code. That code needs its own tests and security review.
