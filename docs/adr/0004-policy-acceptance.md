@@ -235,3 +235,4 @@ The storage and runtime shape the rest:
 - How long acceptance records older than the newest per type are kept, and whether they keep the client IP. The operator's legal team decides. Until then decision 5 applies.
 - Whether a product must also refuse API requests while a policy is pending, not only redirect its UI. Each product decides with the operator. Decision 8 keeps accounts out of it.
 - Which audience each kind of notice uses, and whether users can opt out of minor-change notices. The operator decides per notice. Decision 9 offers `all` and `owners`.
+- How staff resend a notice to the recipients whose records ended `failed`, for example after a provider outage, without resending to those whose records ended `sent` or `unknown`. Until a later change adds this, a repeated request sends nothing, and the failed recipients learn of the version in the product.
