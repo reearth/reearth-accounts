@@ -48,6 +48,12 @@ func TestUserLookupLimit_GraphQL(t *testing.T) {
 			Status(http.StatusTooManyRequests)
 	})
 
+	t.Run("workspace reads, which return members, each cost a lookup", func(t *testing.T) {
+		e := lookupLimitServer(t, true)
+		gqlLookup(e, "", `{ a: findByName(name: "x") { id } b: findByName(name: "y") { id } c: findByName(name: "z") { id } }`).
+			Status(http.StatusTooManyRequests)
+	})
+
 	t.Run("non-lookup queries are not charged", func(t *testing.T) {
 		e := lookupLimitServer(t, true)
 		for range 5 {
@@ -71,6 +77,8 @@ func TestUserLookupLimit_REST(t *testing.T) {
 		"/api/users/by-name-or-alias?q=other-rest-user",
 		"/api/users?ids=" + restOtherUID.String(),
 		"/api/users/" + restOtherUID.String(),
+		"/api/workspaces?ids=" + restOtherWID.String(),
+		"/api/workspaces/" + restOtherWID.String(),
 	}
 	for _, route := range routes {
 		t.Run(route, func(t *testing.T) {
