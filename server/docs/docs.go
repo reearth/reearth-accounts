@@ -227,7 +227,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "user:\u003cid\u003e, from a registered client acting for that user; leave out with a user token",
+                        "description": "user:\u003cid\u003e; required with a registered client token, left out with a user token",
                         "name": "X-Reearth-Act-As",
                         "in": "header"
                     },

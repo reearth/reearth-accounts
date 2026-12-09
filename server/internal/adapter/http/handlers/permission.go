@@ -21,7 +21,7 @@ func NewPermissionHandler() *PermissionHandler { return &PermissionHandler{} }
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param X-Reearth-Act-As header string false "user:<id>, from a registered client acting for that user; leave out with a user token"
+// @Param X-Reearth-Act-As header string false "user:<id>; required with a registered client token, left out with a user token"
 // @Param body body httpmodel.CheckPermissionRequest true "service/resource/action"
 // @Success 200 {object} httpmodel.CheckPermissionResponse
 // @Failure 401 {object} internal.ErrorResponse

@@ -847,8 +847,8 @@ paths:
       consumes:
       - application/json
       parameters:
-      - description: user:<id>, from a registered client acting for that user; leave
-          out with a user token
+      - description: user:<id>; required with a registered client token, left out
+          with a user token
         in: header
         name: X-Reearth-Act-As
         type: string
