@@ -165,12 +165,12 @@ func (s *Source) fetch(ctx context.Context) (string, time.Duration, error) {
 		return "", 0, fmt.Errorf("servicetoken: token request: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return "", 0, fmt.Errorf("servicetoken: token endpoint returned %d", res.StatusCode)
+	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
 		return "", 0, fmt.Errorf("servicetoken: token response: %w", err)
-	}
-	if res.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("servicetoken: token endpoint returned %d: %s", res.StatusCode, body)
 	}
 	var tr struct {
 		AccessToken string `json:"access_token"`
