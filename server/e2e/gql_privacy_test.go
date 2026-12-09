@@ -191,7 +191,7 @@ func visibilityLevel(f *ast.FieldDefinition) string {
 
 // ownerKeys name the field that holds the user an object describes; the
 // server's @visibility resolver uses the same rule.
-var ownerKeys = map[string]string{"User": "id", "Me": "id", "WorkspaceUserMember": "userId"}
+var ownerKeys = map[string]string{"User": "id", "Me": "id", "WorkspaceUserMember": "userId", "PublicWorkspaceMember": "id", "PublicUser": "id"}
 
 type privacyCheck struct {
 	g            privacyGen
