@@ -139,11 +139,11 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	wh := handlers.NewWorkspaceHandler(cfg.Photos)
 	wsExpand := handlers.Expand(handlers.ExpandMemberUsers)
 	api.POST("/workspaces", wh.Create, required, wsExpand)
-	api.GET("/workspaces", wh.List, required, wsExpand) // ?ids= | ?name= | ?alias= | ?user_id=(&page=&page_size=)
+	api.GET("/workspaces", wh.List, required, lookup, wsExpand) // ?ids= | ?name= | ?alias= | ?user_id=(&page=&page_size=)
 	// Cross-tenant listing for service-to-service callers (e.g. LINKS-Veda). The
 	// interactor admits only maintainers.
 	api.GET("/workspaces/all", wh.ListAll, required, wsExpand) // ?keyword=&status=active|deleted|all&page=&page_size=
-	api.GET("/workspaces/:id", wh.Get, required, wsExpand)
+	api.GET("/workspaces/:id", wh.Get, required, lookup, wsExpand)
 	api.PATCH("/workspaces/:id", wh.Update, required, wsExpand)
 	api.DELETE("/workspaces/:id", wh.Delete, required)
 	api.POST("/workspaces/:id/deactivate", wh.Deactivate, required, wsExpand) // soft delete (owner-only)

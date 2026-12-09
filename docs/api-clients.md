@@ -391,7 +391,7 @@ Decide on the HTTP status and `extensions.code`, not the error text.
 
 ### Rate limits
 
-Accounts limits user lookups. Each user-lookup field in a GraphQL operation costs one token, so an alias repeated ten times costs ten. The lookup fields are `node`, `nodes`, `user`, `searchUser`, `findUserByAlias`, `findUsersByIDs`, `findUsersByIDsWithPagination`, `publicUsers`, `userByNameOrAlias`, and `userByNameOrEmail`. The REST user-lookup routes are closed to client tokens.
+Accounts limits user lookups. Each user-lookup field in a GraphQL operation costs one token, so an alias repeated ten times costs ten. The lookup fields are `node`, `nodes`, `user`, `searchUser`, `findUserByAlias`, `findUsersByIDs`, `findUsersByIDsWithPagination`, `publicUsers`, `userByNameOrAlias`, `userByNameOrEmail`, and the workspace reads that return members: `findByID`, `findByIDs`, `findByName`, `findByAlias`, and `publicWorkspace`. Each REST user-lookup request, and each `GET /api/workspaces` or `GET /api/workspaces/:id`, costs one token. The REST user-lookup routes are closed to client tokens.
 
 All calls with one client token share one bucket, keyed by the issuer and the client ID, whatever subject they act for and whatever IP address they come from. A user token has its own bucket. A request with no token is bucketed by IP address.
 
