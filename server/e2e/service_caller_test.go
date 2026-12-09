@@ -560,3 +560,17 @@ func TestServiceCaller_RequestLogNamesTheClient(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceCaller_SyncSSONeedsTheGrant(t *testing.T) {
+	e, idp := startServiceCallerServer(t)
+	body := map[string]any{"name": "sso@e2e.com", "email": "sso@e2e.com", "sub": "samlp|org|sso"}
+
+	e.POST("/api/users/sync-sso").WithHeader("Authorization", "Bearer "+idp.clientToken(t, "svc-hook")).
+		WithJSON(body).Expect().Status(http.StatusOK).JSON().Object().HasValue("email", "sso@e2e.com")
+	for _, cid := range []string{"svc-flow", "svc-anon"} {
+		e.POST("/api/users/sync-sso").WithHeader("Authorization", "Bearer "+idp.clientToken(t, cid)).
+			WithJSON(body).Expect().Status(http.StatusForbidden)
+	}
+	e.POST("/api/users/sync-sso").WithHeaders(actingFor(idp.clientToken(t, "svc-hook"), "user:"+svcOwnerUID.String())).
+		WithJSON(body).Expect().Status(http.StatusUnauthorized)
+}
