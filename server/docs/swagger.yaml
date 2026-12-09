@@ -1649,8 +1649,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Send either the sync-SSO API key or a user token as Authorization:
-        Bearer.'
+      description: 'Send a user token, the sync-SSO API key, or a client token from
+        a client registered with sync_sso, as Authorization: Bearer.'
       parameters:
       - description: SSO user fields
         in: body

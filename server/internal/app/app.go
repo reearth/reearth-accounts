@@ -180,10 +180,13 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		UserLookupLimit:    lookups,
 		APIKey:             cfg.Config.RestAPIKey,
 		SyncSSOAPIKey:      cfg.Config.SyncSSOAPIKey,
-		SwaggerUser:        cfg.Config.SwaggerBasicUser,
-		SwaggerPass:        cfg.Config.SwaggerBasicPass,
-		Debug:              cfg.Debug || cfg.Config.Dev,
-		Maintenance:        maintenanceRoute(cfg.Config, runner),
+		SyncSSOAllowed: func(cc *adapter.ClientCall) bool {
+			return cfg.Config.ServiceCallers.CanSyncSSO(cc.Issuer, cc.Client.ID)
+		},
+		SwaggerUser: cfg.Config.SwaggerBasicUser,
+		SwaggerPass: cfg.Config.SwaggerBasicPass,
+		Debug:       cfg.Debug || cfg.Config.Dev,
+		Maintenance: maintenanceRoute(cfg.Config, runner),
 	})
 
 	scimUC := interactor.NewScim(cfg.Repos, nil)
