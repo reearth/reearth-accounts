@@ -219,6 +219,9 @@ func userOrSyncSSOClient(allow func(*adapter.ClientCall) bool) echo.MiddlewareFu
 				if allow != nil && allow(cc) {
 					return next(c)
 				}
+				// The client gate logged this call as admitted, because the route
+				// table cannot see the grant.
+				adapter.LogClientVerdict(c.Request().Context(), false)
 				return httpinternal.ErrClientRouteClosed
 			}
 			if httpinternal.User(c) == nil {
