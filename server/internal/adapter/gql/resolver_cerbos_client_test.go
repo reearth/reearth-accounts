@@ -20,7 +20,7 @@ func (allowAllCerbos) CheckPermission(context.Context, user.ID, interfaces.Check
 	return &interfaces.CheckPermissionResult{Allowed: true}, nil
 }
 
-func TestCheckPermission_RefusesClientCalls(t *testing.T) {
+func TestCheckPermission_ClientCalls(t *testing.T) {
 	u := user.New().NewID().Name("u").Email("u@example.com").MustBuild()
 	uid := u.ID()
 	iid := id.NewIntegrationID()
@@ -38,13 +38,17 @@ func TestCheckPermission_RefusesClientCalls(t *testing.T) {
 		Client: svc, Subject: workspace.IntegrationSubject(iid),
 		Operator: &workspace.Operator{Integration: &iid, Client: svc},
 	}).Attach(bg)
+	anonymous := (&adapter.ClientCall{Client: svc}).Attach(bg)
 	plainUser := adapter.AttachOperator(adapter.AttachUser(bg, u), &workspace.Operator{User: &uid})
 
-	_, err := call(actingForUser)
-	assert.ErrorIs(t, err, interfaces.ErrInvalidOperator, "a client acting for a user")
-	_, err = call(actingForIntegration)
+	_, err := call(actingForIntegration)
 	assert.ErrorIs(t, err, interfaces.ErrInvalidOperator, "a client acting for an integration")
-	res, err := call(plainUser)
+	_, err = call(anonymous)
+	assert.ErrorIs(t, err, interfaces.ErrInvalidOperator, "an anonymous client")
+	res, err := call(actingForUser)
+	require.NoError(t, err, "a client acting for a user")
+	assert.True(t, res.Allowed)
+	res, err = call(plainUser)
 	require.NoError(t, err, "a user's own token")
 	assert.True(t, res.Allowed)
 }

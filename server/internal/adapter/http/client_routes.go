@@ -14,7 +14,8 @@ import (
 var clientRoutes = map[string]adapter.ClientAccess{
 	"GET /api/auth/config": adapter.AnonymousClients | adapter.IntegrationClients,
 
-	"GET /api/users/me": adapter.UserClients,
+	"GET /api/users/me":           adapter.UserClients,
+	"POST /api/permissions/check": adapter.UserClients,
 	// The interactor scopes it to the subject, pinned by TestWorkspace_ReadsForAClientActingForAUserAreScoped and TestActAsUser_ReadList.
 	"GET /api/workspaces": adapter.IntegrationClients | adapter.UserClients,
 

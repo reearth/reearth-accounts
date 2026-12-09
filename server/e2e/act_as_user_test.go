@@ -13,6 +13,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/app"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
+	"github.com/reearth/reearth-accounts/server/pkg/permittable"
 	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
@@ -76,9 +77,14 @@ type actAsUserServer struct {
 
 func startActAsUserServer(t *testing.T, useMongo bool) actAsUserServer {
 	t.Helper()
+	return startActAsUserServerWith(t, useMongo, "", seedActAsUser)
+}
+
+func startActAsUserServerWith(t *testing.T, useMongo bool, cerbosHost string, seed Seeder) actAsUserServer {
+	t.Helper()
 	idp := newSvcIdP(t)
 	jwks := idp.srv.URL + "/jwks.json"
-	cfg := &app.Config{Auth: app.AuthConfigs{{ISS: idp.issuer(), AUD: []string{svcAudience}, JWKSURI: &jwks}}}
+	cfg := &app.Config{Auth: app.AuthConfigs{{ISS: idp.issuer(), AUD: []string{svcAudience}, JWKSURI: &jwks}}, CerbosHost: cerbosHost}
 	callers, err := json.Marshal([]map[string]any{
 		{"issuer": idp.issuer(), "client_id": "svc-users", "name": "users-app", "act_as": []string{"user"}},
 		{"issuer": idp.issuer(), "client_id": "svc-flow", "name": "flow-app", "act_as": []string{"integration", "user"}},
@@ -86,7 +92,7 @@ func startActAsUserServer(t *testing.T, useMongo bool) actAsUserServer {
 	})
 	require.NoError(t, err)
 	require.NoError(t, cfg.ServiceCallers.Decode(string(callers)))
-	url := startServerURL(t, cfg, seededRepos(t, useMongo, seedActAsUser), nil, false)
+	url := startServerURL(t, cfg, seededRepos(t, useMongo, seed), nil, false)
 	asSubject := "user:" + auSubject.String()
 	return actAsUserServer{
 		e:                     httpexpect.Default(t, url),
@@ -250,7 +256,6 @@ func closedToUserClientsREST() [][2]string {
 	}
 	return append(out, [][2]string{
 		{http.MethodGet, "/api/auth/config"},
-		{http.MethodPost, "/api/permissions/check"},
 		{http.MethodGet, "/api/users/all"},
 		{http.MethodPost, "/api/users/" + privTarget.String() + "/deactivate"},
 		{http.MethodPost, "/api/users/" + privTarget.String() + "/restore"},
@@ -290,7 +295,6 @@ func closedToUserClientsGQL() []string {
 	ws, target := auShared.String(), privTarget.String()
 	return append(out,
 		`{ authConfig { __typename } }`,
-		`{ checkPermission(input: {service: "s", resource: "r", action: "read"}) { allowed } }`,
 		`{ node(id: "`+target+`", type: USER) { id } }`,
 		`{ nodes(id: ["`+target+`"], type: USER) { id } }`,
 		`{ node(id: "`+ws+`", type: WORKSPACE) { id } }`,
@@ -389,7 +393,6 @@ func ownTokenStatusREST() map[[2]string]int {
 		{http.MethodPut, foreignWS + "/scim/config"}:                                                           http.StatusForbidden,
 		{http.MethodGet, foreignWS + "/scim/config"}:                                                           http.StatusForbidden,
 		{http.MethodGet, "/api/auth/config"}:                                                                   http.StatusOK,
-		{http.MethodPost, "/api/permissions/check"}:                                                            http.StatusBadRequest,
 		{http.MethodPost, "/api/users/" + privTarget.String() + "/deactivate"}:                                 http.StatusForbidden,
 		{http.MethodPost, "/api/users/" + privTarget.String() + "/restore"}:                                    http.StatusForbidden,
 		{http.MethodPatch, "/api/users/by-sub/x"}:                                                              http.StatusForbidden,
@@ -438,7 +441,6 @@ func ownTokenErrorGQL() map[string]string {
 		`{ userByNameOrEmail(nameOrEmail: "svc-owner") { id } }`:                                     "not found",
 		`{ findUserByAlias(alias: "x") { id } }`:                                                     "not found",
 		`{ authConfig { __typename } }`:                                                              "",
-		`{ checkPermission(input: {service: "s", resource: "r", action: "read"}) { allowed } }`:      "operation denied",
 		`{ userByNameOrAlias(nameOrAlias: "x") { id } }`:                                             "not found",
 		`{ findByName(name: "shared") { id } }`:                                                      "",
 		`{ findByAlias(alias: "act-as-shared") { id } }`:                                             "",
@@ -467,6 +469,98 @@ func ownTokenErrorGQL() map[string]string {
 		want[q] = msg
 	}
 	return want
+}
+
+func seedActAsUserWithPermission(ctx context.Context, r *repo.Container) error {
+	if err := seedActAsUser(ctx, r); err != nil {
+		return err
+	}
+	editor := role.New().NewID().Name("workspace_editor").MustBuild()
+	if err := r.Role.Save(ctx, *editor); err != nil {
+		return err
+	}
+	for uid, grant := range map[user.ID]struct {
+		role string
+		ws   id.WorkspaceID
+	}{auSubject: {"role1", auShared}, privTarget: {"role2", privTargetTeamWS}} {
+		rl := role.New().NewID().Name(grant.role).MustBuild()
+		if err := r.Role.Save(ctx, *rl); err != nil {
+			return err
+		}
+		p, err := permittable.New().NewID().UserID(uid).RoleIDs([]id.RoleID{rl.ID()}).
+			WorkspaceRoles([]permittable.WorkspaceRole{permittable.NewWorkspaceRole(grant.ws, editor.ID())}).Build()
+		if err != nil {
+			return err
+		}
+		if err := r.Permittable.Save(ctx, *p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type permissionCheck struct {
+	action, workspaceAlias string
+}
+
+func TestActAsUser_CheckPermission(t *testing.T) {
+	cerbos, err := newCerbosContainer()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, cerbos.terminate()) })
+	s := startActAsUserServerWith(t, false, cerbos.getAddress(), seedActAsUserWithPermission)
+	asTarget := actingFor(s.idp.clientToken(t, "svc-users"), "user:"+privTarget.String())
+
+	rest := func(s actAsUserServer, h map[string]string, c permissionCheck) *httpexpect.Object {
+		body := map[string]any{"service": "service", "resource": "resource", "action": c.action}
+		if c.workspaceAlias != "" {
+			body["workspace_alias"] = c.workspaceAlias
+		}
+		return s.e.POST("/api/permissions/check").WithHeaders(h).WithJSON(body).
+			Expect().Status(http.StatusOK).JSON().Object()
+	}
+	graphql := func(t *testing.T, s actAsUserServer, h map[string]string, c permissionCheck) *httpexpect.Object {
+		alias := ""
+		if c.workspaceAlias != "" {
+			alias = `, workspaceAlias: "` + c.workspaceAlias + `"`
+		}
+		o, raw := s.gql(h, `{ checkPermission(input: {service: "service", resource: "resource", action: "`+c.action+`"`+alias+`}) { allowed } }`)
+		require.Nil(t, o.Raw()["errors"], raw)
+		return o.Value("data").Object().Value("checkPermission").Object()
+	}
+	expect := func(t *testing.T, h map[string]string, want map[permissionCheck]bool) {
+		s := s.at(t)
+		for c, allowed := range want {
+			rest(s, h, c).HasValue("allowed", allowed)
+			graphql(t, s, h, c).HasValue("allowed", allowed)
+		}
+	}
+
+	subjectDecisions := map[permissionCheck]bool{
+		{action: "read"}: true,
+		{action: "edit"}: false,
+		{action: "edit", workspaceAlias: "act-as-shared"}:       true,
+		{action: "edit", workspaceAlias: "privacy-target-team"}: false,
+	}
+	callers := s.callers()
+	callers["the subject's own token"] = s.ownTokens
+	for name, h := range callers {
+		t.Run(name+" gets the subject's decision", func(t *testing.T) { expect(t, h, subjectDecisions) })
+	}
+
+	t.Run("a rule that requires the user's token allows only the user's own token", func(t *testing.T) {
+		expect(t, s.ownTokens, map[permissionCheck]bool{{action: "read_with_token"}: true})
+		for _, h := range s.callers() {
+			expect(t, h, map[permissionCheck]bool{{action: "read_with_token"}: false})
+		}
+	})
+
+	t.Run("a client acting for another user gets that user's decision", func(t *testing.T) {
+		expect(t, asTarget, map[permissionCheck]bool{
+			{action: "read"}: false,
+			{action: "edit", workspaceAlias: "privacy-target-team"}: true,
+			{action: "edit", workspaceAlias: "act-as-shared"}:       false,
+		})
+	})
 }
 
 func TestActAsUser_OwnTokenUnchanged(t *testing.T) {

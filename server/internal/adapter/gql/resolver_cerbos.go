@@ -11,7 +11,7 @@ import (
 
 func (r *queryResolver) CheckPermission(ctx context.Context, input gqlmodel.CheckPermissionInput) (*gqlmodel.CheckPermissionPayload, error) {
 	u := getUser(ctx)
-	if u == nil || adapter.ClientCallOf(ctx) != nil {
+	if u == nil || !adapter.ClientAdmitted(ctx, adapter.UserClients) {
 		return nil, interfaces.ErrInvalidOperator
 	}
 

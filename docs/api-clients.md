@@ -200,6 +200,7 @@ With `user:<id>`, accounts authorizes the call as that user, but only on the rea
 | REST `GET /api/workspaces?user_id=<user ID>` | The user's workspaces. `user_id` must be the same user, or the call gets `403`. With `ids`, `name`, or `alias` instead, you get only workspaces that the user belongs to. |
 | GraphQL `me` | The user's profile and personal workspace. |
 | GraphQL `findByUser`, `findByUserWithPagination` | The user's workspaces with member IDs and roles. `userId` must be the same user. |
+| REST `POST /api/permissions/check`, GraphQL `checkPermission` | The user's permission decision: whether that user may take the action. The decision is always for the user in the header, and it is made without the user's token, so a policy rule that requires the token denies it. |
 
 ```sh
 curl -H "Authorization: Bearer $CLIENT_TOKEN" \
@@ -335,10 +336,12 @@ This table does not limit a user token. For a user token, the user's roles decid
 | REST `PATCH /api/workspaces/:id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/integrations/:integration_id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/members/:user_id` |  | yes |  |
+| REST `POST /api/permissions/check` |  |  | yes |
 | REST `POST /api/workspaces/:id/deactivate` |  | yes |  |
 | REST `POST /api/workspaces/:id/restore` |  | yes |  |
 | GraphQL query `actingIntegration` |  | yes |  |
 | GraphQL query `authConfig` | yes | yes |  |
+| GraphQL query `checkPermission` |  |  | yes |
 | GraphQL query `findByAlias` | yes | yes |  |
 | GraphQL query `findByID` | yes | yes |  |
 | GraphQL query `findByIDs` | yes | yes |  |
