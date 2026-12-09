@@ -193,6 +193,8 @@ make run-migration
 
 Before you point a deployment at PostgreSQL, follow [Switching the database backend to PostgreSQL](docs/runbooks/database-backend-switch.md). Accounts must stay on MongoDB while any other service still reads that database.
 
+To turn on policy acceptance or account mail, follow [Turning on policy acceptance and account mail](docs/runbooks/policy-and-mail.md).
+
 ## Environment Compatibility
 
 ### Operating Systems
