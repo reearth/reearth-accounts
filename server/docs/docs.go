@@ -226,6 +226,12 @@ const docTemplate = `{
                 "summary": "Check a permission for the current user, or for the user a client acts for",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "user:\u003cid\u003e; required with a registered client token, left out with a user token",
+                        "name": "X-Reearth-Act-As",
+                        "in": "header"
+                    },
+                    {
                         "description": "service/resource/action",
                         "name": "body",
                         "in": "body",
