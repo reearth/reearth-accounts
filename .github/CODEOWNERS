@@ -1,6 +1,7 @@
 *        @pyshx @zombozo12
 
 # ADR-0003 decision 12: access control and personal data need @pyshx.
+/.github/CODEOWNERS                                   @pyshx
 /server/internal/app/auth.go                          @pyshx
 /server/internal/app/public_fields.go                 @pyshx
 /server/schemas/                                      @pyshx
@@ -10,6 +11,7 @@
 /server/internal/adapter/gql/resolver_public_*.go     @pyshx
 /server/internal/adapter/gql/resolver_workspace.go    @pyshx
 /server/internal/adapter/gql/loader_user.go           @pyshx
+/server/internal/adapter/gql/codeowners_test.go       @pyshx
 /server/internal/adapter/gql/directive_visibility.go  @pyshx
 /server/internal/adapter/gql/gqlmodel/visibility.go   @pyshx
 /server/internal/adapter/gql/gqlmodel/convert_user.go @pyshx

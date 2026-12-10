@@ -41,6 +41,10 @@ func TestCodeownersCoverUserResolvers(t *testing.T) {
 	require.Contains(t, checked, "resolver_public_workspace.go")
 	require.Contains(t, checked, "resolver_workspace.go")
 	require.Contains(t, checked, "loader_user.go")
+
+	for _, file := range []string{"/.github/CODEOWNERS", "/" + gqlDir + "/codeowners_test.go"} {
+		require.Equalf(t, []string{sensitiveReview}, ownersOf(rules, file), "CODEOWNERS must name only %s for %s, or the rules above can be removed without that review", sensitiveReview, file)
+	}
 }
 
 func needsNamedReviewer(name string) bool {
