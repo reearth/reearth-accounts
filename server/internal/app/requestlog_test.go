@@ -36,6 +36,7 @@ func TestRequestLoggerReplacesCallerTextRequestID(t *testing.T) {
 		"oversized":   {echo.HeaderXRequestID, strings.Repeat("a", 10*1024), strings.Repeat("a", 65)},
 		"traceparent": {"traceparent", "00-someone@example.com-00f067aa0ba902b7-01", "someone@example.com"},
 		"spaces":      {echo.HeaderXRequestID, "Bearer abc def", "Bearer abc def"},
+		"65 chars":    {echo.HeaderXRequestID, strings.Repeat("b", 65), strings.Repeat("b", 65)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, rec := serveLogged(t, tc.header, tc.value)
@@ -53,6 +54,7 @@ func TestRequestLoggerKeepsPlainRequestID(t *testing.T) {
 		"ulid":        {echo.HeaderXRequestID, "01JD8Z6Q2M4X9V7T3K5R0B1C2D"},
 		"uuid":        {echo.HeaderXRequestID, "3f2b8c1e-6d4a-4e9b-a1c7-5b2f0e8d9a63"},
 		"traceparent": {"traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
+		"64 chars":    {echo.HeaderXRequestID, strings.Repeat("b", 64)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, _ := serveLogged(t, tc.header, tc.value)

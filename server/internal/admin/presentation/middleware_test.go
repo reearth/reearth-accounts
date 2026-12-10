@@ -42,14 +42,13 @@ func TestRequestLoggerOmitsCallerText(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/users?q=someone@example.com", nil)
-	req.Header.Set(echo.HeaderXRequestID, "caller-chosen-id")
 	req.Header.Set("User-Agent", "agent-of-someone")
 	e.ServeHTTP(httptest.NewRecorder(), req)
 
 	out := buf.String()
 	assert.Contains(t, out, `"route":"/api/v1/users"`)
 	assert.Contains(t, out, `"status":400`)
-	for _, banned := range []string{"someone@example.com", "caller-chosen-id", "agent-of-someone", "remote_ip", "user_agent"} {
+	for _, banned := range []string{"someone@example.com", "agent-of-someone", "remote_ip", "user_agent"} {
 		assert.NotContains(t, out, banned)
 	}
 }
