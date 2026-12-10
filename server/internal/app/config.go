@@ -92,6 +92,9 @@ type Config struct {
 
 	// UserLookupLimit caps user lookups per viewer (ADR-0003 decision 6).
 	UserLookupLimit ratelimit.Config
+	// AnonMailLimit caps createVerification and startPasswordReset requests
+	// per client IP. PerMinute 0 turns it off.
+	AnonMailLimit AnonMailLimitConfig
 
 	PolicyWebhookSecret string `envconfig:"REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET"`
 
@@ -282,6 +285,14 @@ func (c Auth0Config) AuthConfig() *AuthConfig {
 		ISS: domain,
 		AUD: aud,
 	}
+}
+
+// AnonMailLimitConfig is ratelimit.Config with defaults that enforce: each of
+// these requests can hold a request slot for AnonMailResponseFloor.
+type AnonMailLimitConfig struct {
+	Enforce   bool `default:"true"`
+	PerMinute int  `default:"10"`
+	Burst     int  `default:"5"`
 }
 
 type PolicyConfig struct {

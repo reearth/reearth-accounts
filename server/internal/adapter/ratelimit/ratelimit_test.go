@@ -41,6 +41,18 @@ func TestLimiter_LogOnlyAllowsAndLogs(t *testing.T) {
 	assert.Contains(t, out, `"enforced": false`)
 }
 
+func TestLimiter_MailRequestsLogTheirOwnMessage(t *testing.T) {
+	l := NewMailRequests(Config{Enforce: true, PerMinute: 60, Burst: 1})
+	ctx, logs := logCtx()
+
+	assert.True(t, l.Allow(ctx, "ip:192.0.2.1", "op", 1))
+	assert.False(t, l.Allow(ctx, "ip:192.0.2.1", "op", 1))
+	assert.Contains(t, logs.String(), "mail request rate limit exceeded")
+	assert.NotContains(t, logs.String(), "user lookup")
+
+	assert.Nil(t, NewMailRequests(Config{PerMinute: 0, Enforce: true}))
+}
+
 func TestLimiter_EnforceRejects(t *testing.T) {
 	l, now := newTestLimiter(true)
 	ctx, logs := logCtx()

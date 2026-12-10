@@ -380,7 +380,8 @@ The GraphQL gate checks every root field of the operation before any resolver ru
 | `401` | `{"status":401,"message":"unauthorized","description":"authentication is required"}` | REST only. The route needs a user or an operator, and the request has neither. For example, no token, or a user token whose `sub` has no account. |
 | `403` | `{"status":403,"message":"forbidden","description":"forbidden: this route is not open to client tokens"}` | REST only. The route is not open to your subject kind. |
 | `403` | `{"errors":[{"message":"this operation is not open to client tokens","extensions":{"code":"FORBIDDEN"}}],"data":null}` | GraphQL only. A root field of the operation is not open to your subject kind. |
-| `429` | REST: `{"status":429,"message":"too many user lookups; retry later",...}`. GraphQL: an error with the code `RATE_LIMITED`. | Too many user lookups, on a deployment that enforces the limit. See [Rate limits](#rate-limits). |
+| `400` | An error with the code `TOO_MANY_MAIL_REQUESTS`. | GraphQL only. One operation asks for more than one of `createVerification` and `startPasswordReset`. See [Rate limits](#rate-limits). |
+| `429` | REST: `{"status":429,"message":"too many user lookups; retry later",...}`. GraphQL: an error with the code `RATE_LIMITED`. | Too many user lookups, on a deployment that enforces the limit, or too many verification or password-reset requests from one IP address. See [Rate limits](#rate-limits). |
 | `500` | `{"message":"Something went wrong while checking the JWT."}` | The `Authorization` header is not `Bearer <token>`. |
 
 Accounts gives the same `401` for every client refusal, so the response does not say which check failed. The accounts log records a reason code with your client ID. Ask the operator for it.
@@ -396,6 +397,8 @@ Accounts limits user lookups. Each user-lookup field in a GraphQL operation cost
 All calls with one client token share one bucket, keyed by the issuer and the client ID, whatever subject they act for and whatever IP address they come from. A user token has its own bucket. A request with no token is bucketed by IP address.
 
 By default the limit only logs. Accounts writes a warning for each lookup over the budget, and no call gets `429`. A deployment that turns enforcement on refuses those lookups with `429`. The default budget refills at 120 lookups a minute with a burst of 60, on each accounts instance, and the deployment can change both numbers. The response has no `Retry-After` header. On a `429`, back off and retry.
+
+Accounts also limits requests for a verification or password-reset mail (`createVerification` and `startPasswordReset`, and the REST routes `POST /api/users/verifications` and `POST /api/users/password-reset/start`). They share one bucket for each IP address, with or without a token. This limit refuses by default with `429`: the budget refills at 10 requests a minute with a burst of 5, on each accounts instance, and the deployment can change both numbers. A GraphQL operation can ask for only one of the two mutations. Accounts refuses an operation with more with `400` and the code `TOO_MANY_MAIL_REQUESTS`, and runs none of them.
 
 GraphQL operations also have a complexity limit and a depth limit, 6000 and 10 by default.
 

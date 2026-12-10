@@ -1,6 +1,7 @@
 // Package ratelimit limits how many users one viewer can look up (ADR-0003
-// decision 6). Buckets are in memory and per instance: with N replicas a
-// viewer gets up to N times the configured budget. The load balancer limits
+// decision 6), and how many verification or password-reset mails one address
+// can ask for. Buckets are in memory and per instance: with N replicas a
+// caller gets up to N times the configured budget. The load balancer limits
 // per IP across instances.
 package ratelimit
 
@@ -22,17 +23,19 @@ const (
 )
 
 type Config struct {
-	// Enforce rejects over-budget lookups. When false, they are only logged.
+	// Enforce rejects over-budget calls. When false, they are only logged.
 	Enforce   bool `default:"false"`
 	PerMinute int  `default:"120"`
 	Burst     int  `default:"60"`
 }
 
 type Limiter struct {
-	enforce bool
-	limit   rate.Limit
-	burst   int
-	now     func() time.Time
+	// exceeded is the log message for an over-budget call. Log sinks filter on it.
+	exceeded string
+	enforce  bool
+	limit    rate.Limit
+	burst    int
+	now      func() time.Time
 
 	mu        sync.Mutex
 	viewers   map[string]*bucket
@@ -44,21 +47,33 @@ type bucket struct {
 	seen   time.Time
 }
 
-// New returns nil, which allows everything, when PerMinute is not positive.
+// New limits user lookups. It returns nil, which allows everything, when
+// PerMinute is not positive.
 func New(cfg Config) *Limiter {
+	return newLimiter(cfg, "user lookup rate limit exceeded")
+}
+
+// NewMailRequests limits requests for a verification or password-reset mail.
+// Like New, it returns nil when PerMinute is not positive.
+func NewMailRequests(cfg Config) *Limiter {
+	return newLimiter(cfg, "mail request rate limit exceeded")
+}
+
+func newLimiter(cfg Config, exceeded string) *Limiter {
 	if cfg.PerMinute <= 0 {
 		return nil
 	}
 	return &Limiter{
-		enforce: cfg.Enforce,
-		limit:   rate.Limit(float64(cfg.PerMinute) / 60),
-		burst:   max(cfg.Burst, 1),
-		now:     time.Now,
-		viewers: map[string]*bucket{},
+		exceeded: exceeded,
+		enforce:  cfg.Enforce,
+		limit:    rate.Limit(float64(cfg.PerMinute) / 60),
+		burst:    max(cfg.Burst, 1),
+		now:      time.Now,
+		viewers:  map[string]*bucket{},
 	}
 }
 
-// Allow takes n lookups from the viewer's budget. An over-budget call is
+// Allow takes n calls from the viewer's budget. An over-budget call is
 // logged, and rejected only in enforce mode.
 func (l *Limiter) Allow(ctx context.Context, viewer, op string, n int) bool {
 	if l == nil || n <= 0 {
@@ -67,7 +82,7 @@ func (l *Limiter) Allow(ctx context.Context, viewer, op string, n int) bool {
 	if l.take(viewer, n) {
 		return true
 	}
-	applog.Warn(ctx, "user lookup rate limit exceeded", applog.LimitKey(viewer), applog.Operation(op), applog.Count(n), applog.Enforced(l.enforce))
+	applog.Warn(ctx, l.exceeded, applog.LimitKey(viewer), applog.Operation(op), applog.Count(n), applog.Enforced(l.enforce))
 	return !l.enforce
 }
 
@@ -104,5 +119,8 @@ func ViewerKey(cc *adapter.ClientCall, u *user.User, clientIP string) string {
 	if u != nil {
 		return "user:" + u.ID().String()
 	}
-	return "ip:" + clientIP
+	return IPKey(clientIP)
 }
+
+// IPKey identifies a caller by client IP alone.
+func IPKey(clientIP string) string { return "ip:" + clientIP }
