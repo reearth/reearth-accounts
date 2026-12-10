@@ -562,7 +562,12 @@ func TestServiceCaller_RequestLogNamesTheClient(t *testing.T) {
 }
 
 func TestServiceCaller_SyncSSONeedsTheGrant(t *testing.T) {
-	e, idp := startServiceCallerServer(t)
+	e, idp := startServiceCallerServerWith(t, func(ctx context.Context, r *repo.Container) error {
+		if err := seedRoles(ctx, r); err != nil {
+			return err
+		}
+		return seedServiceCallers(ctx, r)
+	})
 	body := map[string]any{"name": "sso@e2e.com", "email": "sso@e2e.com", "sub": "samlp|org|sso"}
 
 	e.POST("/api/users/sync-sso").WithHeader("Authorization", "Bearer "+idp.clientToken(t, "svc-hook")).
