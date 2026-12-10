@@ -1214,7 +1214,8 @@ func TestPasswordReset(t *testing.T) {
 // TestStartPasswordReset_TokenPersistedOnMailerFailure verifies that the
 // password-reset token is committed to the DB before SendMail is called,
 // so a mailer failure does not leave the user with an emailed token that
-// the DB no longer recognises (REL-04).
+// the DB no longer recognises (REL-04). The caller still sees success, since
+// a failure only an existing account can produce would reveal the account.
 func TestStartPasswordReset_TokenPersistedOnMailerFailure(t *testing.T) {
 	ctx := context.Background()
 	repos := memory.New()
@@ -1240,7 +1241,8 @@ func TestStartPasswordReset_TokenPersistedOnMailerFailure(t *testing.T) {
 		WithBytes(body).
 		Expect().Status(http.StatusOK).JSON().Object()
 
-	resp.Value("errors").Array().NotEmpty()
+	resp.NotContainsKey("errors")
+	resp.Value("data").Object().Value("startPasswordReset").Boolean().IsTrue()
 
 	// Token must be committed even though the mailer failed.
 	saved, dbErr := repos.User.FindByID(ctx, uId)

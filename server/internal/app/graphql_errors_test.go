@@ -57,7 +57,7 @@ func TestGraphQLErrors_DevMatchesRelease(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(map[bool]string{false: "release", true: "dev"}[dev]+"/"+tc.name, func(t *testing.T) {
 				lookups := ratelimit.New(ratelimit.Config{Enforce: true, PerMinute: 1, Burst: 1})
-				h := GraphqlAPI(&Config{}, adapter.PhotoSigner{}, adapter.LoginTimeSource{}, lookups, dev)
+				h := GraphqlAPI(&Config{}, adapter.PhotoSigner{}, adapter.LoginTimeSource{}, lookups, nil, dev)
 
 				body, _ := json.Marshal(map[string]string{"query": tc.query})
 				req := httptest.NewRequest(http.MethodPost, "/api/graphql", strings.NewReader(string(body)))

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	"github.com/reearth/reearthx/appx"
+	"github.com/reearth/reearthx/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -209,6 +211,62 @@ func TestReadConfig_UserLookupLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, c.UserLookupLimit.Enforce)
 	assert.Equal(t, 30, c.UserLookupLimit.PerMinute)
+}
+
+func TestReadConfig_AnonMailLimitOnlyLogsWithoutTrustedProxies(t *testing.T) {
+	const warning = "mail request limit only logs"
+	cases := map[string]struct {
+		env         map[string]string
+		wantEnforce bool
+		wantWarning bool
+	}{
+		"off a managed platform the limit enforces without proxies": {wantEnforce: true},
+		"Cloud Run without proxies only logs": {
+			env: map[string]string{"K_SERVICE": "accounts"}, wantWarning: true,
+		},
+		"Kubernetes without proxies only logs": {
+			env: map[string]string{"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, wantWarning: true,
+		},
+		"a managed platform with proxies enforces": {
+			env:         map[string]string{"K_SERVICE": "accounts", "REEARTH_ACCOUNTS_TRUSTED_PROXIES": "10.0.0.0/8"},
+			wantEnforce: true,
+		},
+		"a limit that is off is left alone": {
+			env:         map[string]string{"K_SERVICE": "accounts", "REEARTH_ANONMAILLIMIT_PERMINUTE": "0"},
+			wantEnforce: true,
+		},
+		"a limit that already only logs writes no warning": {
+			env: map[string]string{"K_SERVICE": "accounts", "REEARTH_ANONMAILLIMIT_ENFORCE": "false"},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := map[string]string{
+				"SKIP_DOTENV": "1", "K_SERVICE": "", "KUBERNETES_SERVICE_HOST": "", "REEARTH_ACCOUNTS_TRUSTED_PROXIES": "",
+			}
+			for k, v := range tc.env {
+				env[k] = v
+			}
+			for k, v := range env {
+				t.Setenv(k, v)
+			}
+			var logs bytes.Buffer
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(os.Stdout) })
+
+			c, err := ReadConfig(false)
+			require.NoError(t, err, "a missing proxy list must not stop the server")
+			assert.Equal(t, tc.wantEnforce, c.AnonMailLimit.Enforce)
+			if !tc.wantWarning {
+				assert.NotContains(t, logs.String(), warning)
+				return
+			}
+			assert.Equal(t, 1, strings.Count(logs.String(), warning))
+			assert.Contains(t, logs.String(), "REEARTH_ACCOUNTS_TRUSTED_PROXIES")
+			assert.Contains(t, logs.String(), "REEARTH_ANONMAILLIMIT_ENFORCE")
+			assert.NotContains(t, logs.String(), "10.0.0.1")
+		})
+	}
 }
 
 var testMaintenanceKey = strings.Repeat("k", 32)

@@ -114,6 +114,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		interactor.NewPolicyCatalog(cfg.Repos.PolicyVersion, interactor.PolicyCatalogTTL),
 		interactor.ContainerConfig{
 			AllowedISS:            allowedISS,
+			AnonMailResponseFloor: cfg.Config.AnonMailResponseFloor,
 			AuthSrvUIDomain:       cfg.Config.HostWeb,
 			MFARecoveryMaxAuthAge: cfg.Config.MFARecoveryMaxAuthAge,
 			PolicySecret:          legal.NewSecret(cfg.Config.PolicyWebhookSecret),
@@ -154,7 +155,8 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		applog.Panic(ctx, "invalid REEARTH_ACCOUNTS_AUTH_TIME_CLAIM", applog.Err(err))
 	}
 	lookups := ratelimit.New(cfg.Config.UserLookupLimit)
-	api.POST("/graphql", GraphqlAPI(cfg.Config, photos, loginTime, lookups, cfg.Config.Dev), middlewares...)
+	mailRequests := ratelimit.NewMailRequests(ratelimit.Config(cfg.Config.AnonMailLimit))
+	api.POST("/graphql", GraphqlAPI(cfg.Config, photos, loginTime, lookups, mailRequests, cfg.Config.Dev), middlewares...)
 
 	// REST API (additive; GraphQL above is unchanged). Reuses the usecase middleware
 	// and, in non-mock mode, an optional JWT middleware that parses a bearer token into
@@ -178,6 +180,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		AuthConfigProvider: cfg.Config,
 		Photos:             photos,
 		UserLookupLimit:    lookups,
+		AnonMailLimit:      mailRequests,
 		APIKey:             cfg.Config.RestAPIKey,
 		SyncSSOAPIKey:      cfg.Config.SyncSSOAPIKey,
 		SwaggerUser:        cfg.Config.SwaggerBasicUser,

@@ -960,7 +960,6 @@ func TestUser_CreateVerification(t *testing.T) {
 			},
 			email:                             "erroruser@bbb.com",
 			authenticatorError:                rerror.NewE(i18n.T("failed to resend verification email")),
-			wantError:                         rerror.NewE(i18n.T("failed to resend verification email")),
 			wantAuthenticatorCalled:           true,
 			wantAuthenticatorCalledWithUserID: "auth0|error",
 		},
@@ -995,9 +994,8 @@ func TestUser_CreateVerification(t *testing.T) {
 			wantAuthenticatorCalled: false,
 		},
 		{
-			name:                    "not found",
+			name:                    "unknown email",
 			email:                   "ccc@bbb.com",
-			wantError:               rerror.ErrNotFound,
 			wantAuthenticatorCalled: false,
 		},
 	}
@@ -1023,12 +1021,9 @@ func TestUser_CreateVerification(t *testing.T) {
 			}
 			uc := NewUser(r, g, nil, "", "")
 
-			err := uc.CreateVerification(ctx, tt.email)
+			assert.NoError(t, uc.CreateVerification(ctx, tt.email))
 
-			if tt.wantError != nil {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
+			if tt.createUserBefore != nil {
 				user, err := r.User.FindByEmail(ctx, tt.email)
 				assert.NoError(t, err)
 				assert.NotNil(t, user.Verification())
@@ -1071,8 +1066,7 @@ func TestUser_CreateVerification_IdPErrorDoesNotRollBackVerification(t *testing.
 	}
 	uc := NewUser(r, g, nil, "", "")
 
-	err := uc.CreateVerification(ctx, "idperr@bbb.com")
-	assert.Error(t, err)
+	assert.NoError(t, uc.CreateVerification(ctx, "idperr@bbb.com"), "an IdP failure must not reveal that the account exists")
 
 	saved, fetchErr := r.User.FindByEmail(ctx, "idperr@bbb.com")
 	assert.NoError(t, fetchErr)
