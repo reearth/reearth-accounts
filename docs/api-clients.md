@@ -359,6 +359,8 @@ This table does not limit a user token. For a user token, the user's roles decid
 | GraphQL mutation `deleteWorkspace` |  | yes |  |
 | GraphQL mutation `leaveAllWorkspaces` |  | yes |  |
 | GraphQL mutation `removeIntegrationFromWorkspace` |  | yes |  |
+| GraphQL mutation `removeIntegrationsFromWorkspace` |  | yes |  |
+| GraphQL mutation `removeMultipleUsersFromWorkspace` |  | yes |  |
 | GraphQL mutation `removeUserFromWorkspace` |  | yes |  |
 | GraphQL mutation `updateIntegrationOfWorkspace` |  | yes |  |
 | GraphQL mutation `updateUserOfWorkspace` |  | yes |  |
