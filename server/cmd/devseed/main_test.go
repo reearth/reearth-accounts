@@ -9,7 +9,7 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/reearth/reearth-accounts/server/internal/app"
-	"github.com/reearth/reearth-accounts/server/pkg/servicetoken"
+	"github.com/reearth/reearthx/servicetoken"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

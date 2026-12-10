@@ -23,7 +23,7 @@ import (
 	"unicode"
 
 	"github.com/reearth/reearth-accounts/server/internal/app"
-	"github.com/reearth/reearth-accounts/server/pkg/servicetoken"
+	"github.com/reearth/reearthx/servicetoken"
 )
 
 const (

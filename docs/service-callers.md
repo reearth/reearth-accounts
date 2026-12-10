@@ -104,13 +104,17 @@ With `user:<id>`, accounts authorizes the call as that user, on the read list in
 
 A client token without the header is anonymous. It reaches only what the next section lists for anonymous clients.
 
-A Go client that uses `pkg/servicetoken` names the subject on each request's context, and `servicetoken.Transport` sends the header:
+A Go client that uses the reearthx `servicetoken` package (`github.com/reearth/reearthx/servicetoken`) names the subject on each request's context, and `servicetoken.Transport` sends the header:
 
 ```go
-ctx = servicetoken.WithActAs(ctx, servicetoken.IntegrationSubject(integrationID))
+subject, err := servicetoken.Integration(integrationID) // or servicetoken.User(userID)
+if err != nil {
+	return err
+}
+ctx = servicetoken.WithSubject(ctx, subject)
 ```
 
-The transport sends the header only with the service token. A request that already carries a user token gets neither.
+The transport sends the header only with the service token. A request that already carries a user token gets neither, and the transport refuses a request that has both a user token and a subject.
 
 ### Migrating
 
