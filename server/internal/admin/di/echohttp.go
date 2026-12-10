@@ -35,7 +35,7 @@ func NewAppEchoServer(
 
 	e.Use(
 		middleware.Recover(),
-		middleware.RequestID(),
+		presentation.RequestID(),
 	)
 	if origins := allowedOrigins(cfg); len(origins) > 0 {
 		// AllowCredentials is required so the browser stores/sends the
