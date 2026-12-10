@@ -104,6 +104,10 @@ func (i *Workspace) FetchByUserWithPagination(ctx context.Context, userID worksp
 		if err != nil {
 			return interfaces.FetchByUserWithPaginationResult{}, err
 		}
+		// The repository returns this list in no fixed order, and pages must not overlap.
+		slices.SortFunc(ws, func(a, b *workspace.Workspace) int {
+			return strings.Compare(a.ID().String(), b.ID().String())
+		})
 		start, end := pageBounds(p.Offset.Offset, p.Offset.Limit, len(ws))
 		return interfaces.FetchByUserWithPaginationResult{
 			Workspaces: ws[start:end],
