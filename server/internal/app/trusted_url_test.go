@@ -1,11 +1,16 @@
 package app
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/reearth/reearthx/appx"
+	"github.com/reearth/reearthx/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -315,22 +320,6 @@ func TestReadConfig_TrustedURLs(t *testing.T) {
 			wantError: "REEARTH_ACCOUNTS_LOCAL_ISSUER: not a boolean",
 		},
 		{
-			name: "local issuer switch is refused on Cloud Run",
-			env: map[string]string{
-				"REEARTH_ACCOUNTS_LOCAL_ISSUER": "true",
-				"K_SERVICE":                     "accounts",
-			},
-			wantError: "must not be set on Cloud Run",
-		},
-		{
-			name: "local issuer switch is refused on Kubernetes",
-			env: map[string]string{
-				"REEARTH_ACCOUNTS_LOCAL_ISSUER": "true",
-				"KUBERNETES_SERVICE_HOST":       "10.0.0.1",
-			},
-			wantError: "must not be set on Kubernetes",
-		},
-		{
 			name: "a managed platform without the switch starts",
 			env: map[string]string{
 				"K_SERVICE":    "accounts",
@@ -377,18 +366,7 @@ func TestReadConfig_TrustedURLs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("SKIP_DOTENV", "1")
-			for _, k := range []string{
-				"REEARTH_AUTH0_DOMAIN", "REEARTH_AUTH_ISS",
-				"REEARTH_ACCOUNTS_CIP_PROJECT_ID", "REEARTH_ACCOUNTS_SERVICE_CALLERS",
-				"REEARTH_ACCOUNTS_DEV", "K_SERVICE", "KUBERNETES_SERVICE_HOST",
-			} {
-				t.Setenv(k, "")
-			}
-			for _, k := range []string{"REEARTH_DEV", "REEARTH_MOCK_AUTH", "REEARTH_ACCOUNTS_LOCAL_ISSUER"} {
-				t.Setenv(k, "false")
-			}
-			t.Setenv("REEARTH_AUTH", "[]")
+			isolateConfigEnv(t)
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
@@ -404,4 +382,75 @@ func TestReadConfig_TrustedURLs(t *testing.T) {
 			assert.Equal(t, tt.wantDev, c.Dev)
 		})
 	}
+}
+
+func isolateConfigEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("SKIP_DOTENV", "1")
+	for _, k := range []string{
+		"REEARTH_AUTH0_DOMAIN", "REEARTH_AUTH_ISS",
+		"REEARTH_ACCOUNTS_CIP_PROJECT_ID", "REEARTH_ACCOUNTS_SERVICE_CALLERS",
+		"REEARTH_ACCOUNTS_DEV",
+	} {
+		t.Setenv(k, "")
+	}
+	for _, m := range managedPlatformMarkers {
+		t.Setenv(m.env, "")
+	}
+	for _, k := range []string{"REEARTH_DEV", "REEARTH_MOCK_AUTH", "REEARTH_ACCOUNTS_LOCAL_ISSUER"} {
+		t.Setenv(k, "false")
+	}
+	t.Setenv("REEARTH_AUTH", "[]")
+}
+
+func TestReadConfig_RefusesLocalIssuerOnManagedPlatforms(t *testing.T) {
+	markers := map[string]string{
+		"K_SERVICE":                "Cloud Run",
+		"CLOUD_RUN_JOB":            "Cloud Run",
+		"CLOUD_RUN_WORKER_POOL":    "Cloud Run",
+		"KUBERNETES_SERVICE_HOST":  "Kubernetes",
+		"GAE_APPLICATION":          "App Engine",
+		"AWS_LAMBDA_FUNCTION_NAME": "AWS Lambda",
+		"WEBSITE_SITE_NAME":        "Azure App Service",
+	}
+	const local = `[{"iss":"http://mock-oauth2/"}]`
+	for env, platform := range markers {
+		t.Run(env, func(t *testing.T) {
+			isolateConfigEnv(t)
+			t.Setenv("REEARTH_AUTH", local)
+			t.Setenv(env, "x")
+
+			t.Setenv("REEARTH_ACCOUNTS_LOCAL_ISSUER", "true")
+			_, err := ReadConfig(false)
+			require.ErrorContains(t, err, "REEARTH_ACCOUNTS_LOCAL_ISSUER is for a developer machine and must not be set on "+platform)
+
+			t.Setenv("REEARTH_ACCOUNTS_LOCAL_ISSUER", "false")
+			_, err = ReadConfig(false)
+			require.ErrorContains(t, err, "untrusted token URL", "the marker alone never relaxes the check")
+		})
+	}
+
+	t.Run("no marker", func(t *testing.T) {
+		isolateConfigEnv(t)
+		t.Setenv("REEARTH_AUTH", local)
+		t.Setenv("REEARTH_ACCOUNTS_LOCAL_ISSUER", "true")
+		c, err := ReadConfig(false)
+		require.NoError(t, err)
+		assert.True(t, c.LocalIssuer)
+	})
+}
+
+func TestWarnLocalIssuer(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stdout) })
+
+	warnLocalIssuer(context.Background(), &Config{})
+	assert.Empty(t, buf.String())
+
+	warnLocalIssuer(context.Background(), &Config{LocalIssuer: true})
+	out := buf.String()
+	assert.Contains(t, strings.ToLower(out), "warn")
+	assert.Contains(t, out, "REEARTH_ACCOUNTS_LOCAL_ISSUER is on")
+	assert.Contains(t, out, "Never use it in a deployed environment")
 }

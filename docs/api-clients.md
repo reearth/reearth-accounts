@@ -98,7 +98,7 @@ Fetch a token on the first call that needs one, keep it in memory until shortly 
 
 ### From Go
 
-The `servicetoken` package in this repository (`server/pkg/servicetoken`) fetches, caches, and sends the token for you:
+The `servicetoken` package in reearthx (`github.com/reearth/reearthx/servicetoken`) fetches, caches, and sends the token for you:
 
 ```go
 key, err := servicetoken.ParsePrivateKeyPEM(pemBytes)
@@ -114,14 +114,22 @@ src, err := servicetoken.New(servicetoken.Config{
 if err != nil {
 	return err
 }
-client := &http.Client{Transport: &servicetoken.Transport{Source: src}}
+transport, err := servicetoken.NewTransport(src, accountsURL, nil)
+if err != nil {
+	return err
+}
+client := &http.Client{Transport: transport}
 
-ctx = servicetoken.WithActAs(ctx, servicetoken.IntegrationSubject(integrationID))
+subject, err := servicetoken.Integration(integrationID)
+if err != nil {
+	return err
+}
+ctx = servicetoken.WithSubject(ctx, subject)
 req, _ := http.NewRequestWithContext(ctx, http.MethodGet, accountsURL+"/api/integrations/self/workspaces", nil)
 res, err := client.Do(req)
 ```
 
-The transport adds `Authorization: Bearer` and `X-Reearth-Act-As`. It leaves a request that already carries an `Authorization` header untouched, so a forwarded user token never gets the act-as header.
+The transport adds `Authorization: Bearer` and `X-Reearth-Act-As`, and it sends requests only to the origin of `accountsURL`. To act for a user, build the subject with `servicetoken.User(userID)`. A request that already carries an `Authorization` header keeps it and gets no act-as header. If its context also holds a subject, the transport refuses the request.
 
 ### From a shell
 
@@ -233,6 +241,8 @@ On a laptop, a local issuer gives your service real client tokens, and accounts 
 	```sh
 	cd server && make dev-seed ARGS='-client my-service=integration'
 	```
+
+	Each `-client` flag registers one client as `<client ID>=<act_as>`, where `act_as` lists what the client may act for: `integration`, `user`, or both, as in `-client my-service=integration,user`. Give the client only the kinds that it needs. Repeat the flag to register more clients. A plain `make dev-seed`, with no `-client` flag, registers two clients: `cms`, which may act for an integration, and `flow`, which may act for an integration or a user. Any `-client` flag replaces those two.
 
 	The seed step writes one RSA key for each client to `server/.dev/service-callers/`, which git ignores. It also writes `accounts.env` there and prints each client's token URL, client ID, audience, and key file.
 

@@ -16,7 +16,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/gqlclient"
-	"github.com/reearth/reearth-accounts/server/pkg/servicetoken"
+	"github.com/reearth/reearthx/servicetoken"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/go-jose/go-jose.v2"
@@ -70,8 +70,12 @@ func TestServiceToken_GQLClientCallsAccountsAsService(t *testing.T) {
 
 	src, err := servicetoken.New(servicetoken.Config{TokenURL: idp.URL + "/oauth/token", ClientID: "svc-flow", Audience: svcAudience, Key: clientKey})
 	require.NoError(t, err)
-	client := gqlclient.NewClient(host, 10, &servicetoken.Transport{Source: src})
-	ctx := servicetoken.WithActAs(context.Background(), servicetoken.IntegrationSubject(svcIntegration.String()))
+	transport, err := servicetoken.NewTransport(src, host, nil)
+	require.NoError(t, err)
+	client := gqlclient.NewClient(host, 10, transport)
+	subject, err := servicetoken.Integration(svcIntegration.String())
+	require.NoError(t, err)
+	ctx := servicetoken.WithSubject(context.Background(), subject)
 
 	_, err = client.WorkspaceRepo.FindByUser(context.Background(), svcOwnerUID.String())
 	require.Error(t, err, "a client token without a subject is anonymous")
