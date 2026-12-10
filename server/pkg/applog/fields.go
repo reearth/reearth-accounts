@@ -41,8 +41,8 @@ func Route(v string) Field            { return field("route", v) }
 func Method(v string) Field           { return field("method", v) }
 func Status(v int) Field              { return field("status", v) }
 func LatencyMS(v time.Duration) Field { return field("latency_ms", v.Milliseconds()) }
-func Err(v error) Field               { return field("error", v) }
-func ErrMessage(v string) Field       { return field("error", v) }
+func Err(v error) Field               { return field("error", redactErr(v)) }
+func ErrMessage(v string) Field       { return field("error", redactDuplicateKey(v)) }
 
 // Resource identifiers. These are opaque IDs, never names, aliases or emails.
 
