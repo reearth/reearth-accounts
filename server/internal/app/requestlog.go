@@ -20,6 +20,7 @@ import (
 const (
 	internalServiceHeader = "X-Internal-Service"
 	maxCallerLabelLen     = 64
+	maxRequestIDLen       = 64
 	maxLoggedFields       = 32
 )
 
@@ -43,7 +44,8 @@ type requestRecordKey struct{}
 // operation, top-level fields, status, latency, viewer and calling service
 // (ADR-0003 decision 9). It never logs the query string, variables, bodies,
 // IP address or user agent. It also attaches a request-scoped logger carrying
-// request_id to the request context.
+// request_id to the request context; a caller-supplied ID that is not short
+// and plain is replaced with a generated one.
 func RequestLogger() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
@@ -51,7 +53,7 @@ func RequestLogger() echo.MiddlewareFunc {
 			req := c.Request()
 
 			reqID := log.GetReqestID(c.Response(), req)
-			if reqID == "" {
+			if !plainRequestID(reqID) {
 				reqID = newRequestID()
 				c.Response().Header().Set(echo.HeaderXRequestID, reqID)
 			}
@@ -125,6 +127,21 @@ func callerLabel(v string) string {
 		}
 		return -1
 	}, v)
+}
+
+// plainRequestID reports whether a caller-supplied request ID is short and plain enough to log.
+func plainRequestID(v string) bool {
+	if v == "" || len(v) > maxRequestIDLen {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func newRequestID() string {

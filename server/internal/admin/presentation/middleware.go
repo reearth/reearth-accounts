@@ -5,6 +5,10 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 )
 
+// requestLogFormat leaves out everything the caller writes: URI and query, user agent, IP, error text, request ID.
+const requestLogFormat = `{"time":"${time_rfc3339_nano}","method":"${method}","route":"${route}",` +
+	`"status":${status},"latency":${latency},"bytes_in":${bytes_in},"bytes_out":${bytes_out}}` + "\n"
+
 // AppMiddlewares holds application-level middleware for admin-api, applied to
 // every route.
 type AppMiddlewares struct {
@@ -23,9 +27,9 @@ func (m *AppMiddlewares) Middlewares() []echo.MiddlewareFunc {
 // NewAppMiddlewares is a Wire provider for the admin-api middleware bundle.
 func NewAppMiddlewares() *AppMiddlewares {
 	return &AppMiddlewares{
-		CacheControl:  cacheControlMiddleware,
+		CacheControl: cacheControlMiddleware,
 		//nolint:staticcheck // RequestLogger() logs text to stderr via slog; Logger() keeps the JSON stdout format
-		RequestLogger: middleware.Logger(),
+		RequestLogger: middleware.LoggerWithConfig(middleware.LoggerConfig{Format: requestLogFormat}),
 	}
 }
 
