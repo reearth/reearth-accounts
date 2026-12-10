@@ -20,7 +20,6 @@ import (
 const (
 	internalServiceHeader = "X-Internal-Service"
 	maxCallerLabelLen     = 64
-	maxRequestIDLen       = 64
 	maxLoggedFields       = 32
 )
 
@@ -53,7 +52,7 @@ func RequestLogger() echo.MiddlewareFunc {
 			req := c.Request()
 
 			reqID := log.GetReqestID(c.Response(), req)
-			if !plainRequestID(reqID) {
+			if !applog.PlainRequestID(reqID) {
 				reqID = newRequestID()
 				c.Response().Header().Set(echo.HeaderXRequestID, reqID)
 			}
@@ -127,21 +126,6 @@ func callerLabel(v string) string {
 		}
 		return -1
 	}, v)
-}
-
-// plainRequestID reports whether a caller-supplied request ID is short and plain enough to log.
-func plainRequestID(v string) bool {
-	if v == "" || len(v) > maxRequestIDLen {
-		return false
-	}
-	for i := 0; i < len(v); i++ {
-		switch c := v[i]; {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 func newRequestID() string {
