@@ -93,3 +93,17 @@ func TestViewerKey(t *testing.T) {
 	assert.Equal(t, "user:"+a.ID().String(), ViewerKey(nil, a, "10.0.0.1"))
 	assert.Equal(t, "ip:10.0.0.1", ViewerKey(nil, nil, "10.0.0.1"))
 }
+
+func TestIPKey(t *testing.T) {
+	assert.Equal(t, IPKey("2001:db8:0:1::1"), IPKey("2001:db8:0:1:ffff:ffff:ffff:fffe"), "one /64 is one caller")
+	assert.NotEqual(t, IPKey("2001:db8:0:1::1"), IPKey("2001:db8:0:2::1"))
+
+	assert.Equal(t, "ip:192.0.2.1", IPKey("192.0.2.1"))
+	assert.NotEqual(t, IPKey("192.0.2.1"), IPKey("192.0.2.2"))
+	assert.NotEqual(t, IPKey("::ffff:192.0.2.1"), IPKey("::ffff:192.0.2.2"), "an IPv4-mapped address stays whole")
+	assert.Equal(t, "ip:not an address", IPKey("not an address"))
+}
+
+func TestViewerKey_AnonymousIPv6SharesItsPrefix(t *testing.T) {
+	assert.Equal(t, ViewerKey(nil, nil, "2001:db8:0:1::1"), ViewerKey(nil, nil, "2001:db8:0:1::2"))
+}

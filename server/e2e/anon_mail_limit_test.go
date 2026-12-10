@@ -114,6 +114,41 @@ func TestAnonMailLimit_GraphQL(t *testing.T) {
 		gqlMailRequest(e, "startPasswordReset", ip).Status(http.StatusTooManyRequests)
 	})
 
+	t.Run("addresses in one IPv6 /64 share a budget", func(t *testing.T) {
+		e := anonMailLimitServer(t, map[string]string{"REEARTH_ANONMAILLIMIT_PERMINUTE": "1", "REEARTH_ANONMAILLIMIT_BURST": "1"})
+		gqlMailRequest(e, "startPasswordReset", "2001:db8:0:1::1").Status(http.StatusOK)
+		gqlMailRequest(e, "startPasswordReset", "2001:db8:0:1:ffff::2").Status(http.StatusTooManyRequests)
+		gqlMailRequest(e, "startPasswordReset", "2001:db8:0:2::1").Status(http.StatusOK)
+	})
+
+	t.Run("a signed-in request is charged to its address", func(t *testing.T) {
+		e := anonMailLimitServer(t, map[string]string{
+			"REEARTH_MOCK_AUTH": "true", "REEARTH_ANONMAILLIMIT_PERMINUTE": "1", "REEARTH_ANONMAILLIMIT_BURST": "1",
+		})
+		// Mock auth signs in every request it cannot read as anonymous, and a fragment at the root is one.
+		signedIn := `mutation { ...v } fragment v on Mutation { createVerification(input: {email: "` + anonUnknownEmail + `"}) }`
+		send := func() *httpexpect.Response {
+			return e.POST("/api/graphql").WithHeader("X-Forwarded-For", ip).WithJSON(GraphQLRequest{Query: signedIn}).Expect()
+		}
+		send().Status(http.StatusOK).JSON().Object().NotContainsKey("errors")
+		send().Status(http.StatusTooManyRequests)
+		gqlMailRequest(e, "createVerification", ip).Status(http.StatusTooManyRequests)
+	})
+
+	t.Run("an operation refused for asking twice is not charged", func(t *testing.T) {
+		e := anonMailLimitServer(t, map[string]string{"REEARTH_ANONMAILLIMIT_PERMINUTE": "1", "REEARTH_ANONMAILLIMIT_BURST": "2"})
+		reset := `startPasswordReset(input: {email: "` + anonUnknownEmail + `"})`
+		for range 4 {
+			e.POST("/api/graphql").WithHeader("X-Forwarded-For", ip).
+				WithJSON(GraphQLRequest{Query: `mutation { a: ` + reset + ` b: ` + reset + ` }`}).
+				Expect().Status(http.StatusBadRequest)
+		}
+		for range 2 {
+			gqlMailRequest(e, "startPasswordReset", ip).Status(http.StatusOK)
+		}
+		gqlMailRequest(e, "startPasswordReset", ip).Status(http.StatusTooManyRequests)
+	})
+
 	t.Run("log-only mode allows over-budget requests", func(t *testing.T) {
 		e := anonMailLimitServer(t, map[string]string{
 			"REEARTH_ANONMAILLIMIT_ENFORCE": "false", "REEARTH_ANONMAILLIMIT_PERMINUTE": "1", "REEARTH_ANONMAILLIMIT_BURST": "1",
@@ -149,6 +184,12 @@ func TestAnonMailLimit_REST(t *testing.T) {
 			post(e, path, otherIP).Status(http.StatusOK)
 		})
 	}
+
+	t.Run("GraphQL and REST share one budget per address", func(t *testing.T) {
+		e := anonMailLimitServer(t, map[string]string{"REEARTH_ANONMAILLIMIT_PERMINUTE": "1", "REEARTH_ANONMAILLIMIT_BURST": "1"})
+		post(e, "/api/users/verifications", ip).Status(http.StatusOK)
+		gqlMailRequest(e, "createVerification", ip).Status(http.StatusTooManyRequests)
+	})
 
 	t.Run("both routes share one budget per address", func(t *testing.T) {
 		e := anonMailLimitServer(t, map[string]string{"REEARTH_ANONMAILLIMIT_PERMINUTE": "1", "REEARTH_ANONMAILLIMIT_BURST": "1"})
