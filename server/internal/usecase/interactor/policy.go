@@ -29,7 +29,7 @@ func (p *Policy) Accept(ctx context.Context, in []legal.RefInput, client legal.C
 	if !p.secret.Enabled() {
 		return nil, legal.ErrNotConfigured
 	}
-	if op == nil || op.User == nil {
+	if !op.IsUserSelf() {
 		return nil, interfaces.ErrInvalidOperator
 	}
 	uid := *op.User

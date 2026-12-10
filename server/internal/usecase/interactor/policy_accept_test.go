@@ -138,6 +138,20 @@ func TestPolicy_AcceptRefusesAServiceCaller(t *testing.T) {
 	assert.ErrorIs(t, err, interfaces.ErrInvalidOperator)
 }
 
+func TestPolicy_AcceptRefusesAClientActingForAUser(t *testing.T) {
+	ctx := context.Background()
+	f := newAcceptFixture(t, "s")
+	applyTos(t, f.repos.PolicyVersion, f.clock, "1.0.0")
+	viaClient := &workspace.Operator{User: &f.uid, Client: &workspace.Client{ID: "svc", Name: "svc"}}
+
+	_, err := f.policy.Accept(ctx, []legal.RefInput{tosIn("1.0.0")}, testClient, viaClient)
+	assert.ErrorIs(t, err, interfaces.ErrInvalidOperator)
+	assert.Empty(t, f.records(t))
+
+	_, err = f.policy.Overview(ctx, viaClient)
+	assert.NoError(t, err)
+}
+
 func TestPolicy_WithoutSecret(t *testing.T) {
 	ctx := context.Background()
 	f := newAcceptFixture(t, "")
