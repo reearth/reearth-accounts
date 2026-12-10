@@ -200,6 +200,7 @@ With `user:<id>`, accounts authorizes the call as that user, but only on the rea
 | REST `GET /api/workspaces?user_id=<user ID>` | The user's workspaces. `user_id` must be the same user, or the call gets `403`. With `ids`, `name`, or `alias` instead, you get only workspaces that the user belongs to. |
 | GraphQL `me` | The user's profile and personal workspace. |
 | GraphQL `findByUser`, `findByUserWithPagination` | The user's workspaces with member IDs and roles. `userId` must be the same user. |
+| REST `POST /api/permissions/check`, GraphQL `checkPermission` | The user's permission decision: whether that user may take the action. The decision is always for the user in the header, and it is made without the user's token, so a policy rule that requires the token denies it. |
 
 ```sh
 curl -H "Authorization: Bearer $CLIENT_TOKEN" \
@@ -212,6 +213,8 @@ The user must exist and must not be deactivated, or the call gets `401`. Every o
 ### Call without the header
 
 A client token without `X-Reearth-Act-As` is anonymous. It reaches `GET /api/auth/config` and the public GraphQL queries listed in [What a client token can reach](#what-a-client-token-can-reach). It can call no mutation.
+
+For a public page, read `publicWorkspace(id:)` or `publicWorkspace(alias:)` and `publicUsers(ids:)`. They return a workspace's profile, its member counts, and the user ID, name, alias and photo of each member or user, never a role or an email. `publicUsers` takes at most 100 IDs, leaves out unknown IDs, and counts as a user lookup (see [Rate limits](#rate-limits)).
 
 An anonymous GraphQL operation must select the public fields directly at the top level. If a fragment or `__typename` is at the top level, accounts refuses the operation, even when it selects only public fields. A client token without the header gets `403`. A request with no token gets `401`.
 
@@ -335,10 +338,12 @@ This table does not limit a user token. For a user token, the user's roles decid
 | REST `PATCH /api/workspaces/:id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/integrations/:integration_id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/members/:user_id` |  | yes |  |
+| REST `POST /api/permissions/check` |  |  | yes |
 | REST `POST /api/workspaces/:id/deactivate` |  | yes |  |
 | REST `POST /api/workspaces/:id/restore` |  | yes |  |
 | GraphQL query `actingIntegration` |  | yes |  |
 | GraphQL query `authConfig` | yes | yes |  |
+| GraphQL query `checkPermission` |  |  | yes |
 | GraphQL query `findByAlias` | yes | yes |  |
 | GraphQL query `findByID` | yes | yes |  |
 | GraphQL query `findByIDs` | yes | yes |  |
@@ -349,6 +354,7 @@ This table does not limit a user token. For a user token, the user's roles decid
 | GraphQL query `me` |  |  | yes |
 | GraphQL query `node` |  | yes |  |
 | GraphQL query `nodes` |  | yes |  |
+| GraphQL query `publicUsers` | yes |  |  |
 | GraphQL query `publicWorkspace` | yes | yes |  |
 | GraphQL mutation `deleteWorkspace` |  | yes |  |
 | GraphQL mutation `leaveAllWorkspaces` |  | yes |  |
@@ -385,7 +391,7 @@ Decide on the HTTP status and `extensions.code`, not the error text.
 
 ### Rate limits
 
-Accounts limits user lookups. Each user-lookup field in a GraphQL operation costs one token, so an alias repeated ten times costs ten. The lookup fields are `node`, `nodes`, `user`, `searchUser`, `findUserByAlias`, `findUsersByIDs`, `findUsersByIDsWithPagination`, `userByNameOrAlias`, and `userByNameOrEmail`. The REST user-lookup routes are closed to client tokens.
+Accounts limits user lookups. Each user-lookup field in a GraphQL operation costs one token, so an alias repeated ten times costs ten. The lookup fields are `node`, `nodes`, `user`, `searchUser`, `findUserByAlias`, `findUsersByIDs`, `findUsersByIDsWithPagination`, `publicUsers`, `userByNameOrAlias`, and `userByNameOrEmail`. The REST user-lookup routes are closed to client tokens.
 
 All calls with one client token share one bucket, keyed by the issuer and the client ID, whatever subject they act for and whatever IP address they come from. A user token has its own bucket. A request with no token is bucketed by IP address.
 

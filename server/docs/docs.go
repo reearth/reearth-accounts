@@ -223,7 +223,7 @@ const docTemplate = `{
                 "tags": [
                     "Permission"
                 ],
-                "summary": "Check a permission for the current user",
+                "summary": "Check a permission for the current user, or for the user a client acts for",
                 "parameters": [
                     {
                         "description": "service/resource/action",
@@ -244,6 +244,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/internal.ErrorResponse"
                         }

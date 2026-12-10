@@ -54,6 +54,12 @@ func LogClientVerdict(ctx context.Context, admitted bool) {
 	applog.Warn(ctx, "auth: rejected client call", applog.Reason("not_open_to_client"))
 }
 
+// ClientAdmitted reports whether access lets ctx through. A context without a client call always passes.
+func ClientAdmitted(ctx context.Context, access ClientAccess) bool {
+	cc := ClientCallOf(ctx)
+	return cc == nil || access.Admits(cc.Subject.Kind())
+}
+
 func ClientCallOf(ctx context.Context) *ClientCall {
 	cc, _ := ctx.Value(clientCallKey{}).(*ClientCall)
 	return cc

@@ -184,4 +184,22 @@ func TestClientGate_AuthConfigIsOpenToIntegrations(t *testing.T) {
 	publicGraphQL(e, flow).Status(http.StatusOK).JSON().Object().Value("data").Object().ContainsKey("authConfig")
 	refusedGQL(t, e, flow, `query($u: [ID!]!) { findUsersByIDsWithPagination(ids: $u, pagination: {page: 1, size: 1}) { totalCount } }`,
 		map[string]any{"u": []string{svcOwnerUID.String()}})
+	refusedGQL(t, e, flow, `query($u: [ID!]!) { publicUsers(ids: $u) { id } }`,
+		map[string]any{"u": []string{svcOwnerUID.String()}})
+}
+
+func TestClientGate_CheckPermissionIsOpenOnlyToUserClients(t *testing.T) {
+	e, idp := startServiceCallerServer(t)
+	tok := idp.clientToken(t, "svc-flow")
+	for name, h := range map[string]map[string]string{
+		"acting for an integration": actingFor(tok, "integration:"+svcIntegration.String()),
+		"with no header":            actingFor(tok),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e.POST("/api/permissions/check").WithHeaders(h).
+				WithJSON(map[string]any{"service": "s", "resource": "r", "action": "read"}).
+				Expect().Status(http.StatusForbidden).Body().Contains(clientGateRefusal)
+			refusedGQL(t, e, h, `{ checkPermission(input: {service: "s", resource: "r", action: "read"}) { allowed } }`, nil)
+		})
+	}
 }

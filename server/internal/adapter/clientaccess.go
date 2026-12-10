@@ -11,6 +11,8 @@ import (
 // which is the default for every route and field.
 type ClientAccess uint8
 
+const NoClients ClientAccess = 0
+
 const (
 	AnonymousClients ClientAccess = 1 << iota
 	IntegrationClients

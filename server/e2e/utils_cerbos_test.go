@@ -26,7 +26,7 @@ func newCerbosContainer() (*cerbosContainer, error) {
 	req := testcontainers.ContainerRequest{
 		Image:        "cerbos/cerbos:0.40.0",
 		ExposedPorts: []string{"3593/tcp"},
-		WaitingFor:   wait.ForListeningPort("3593/tcp"),
+		WaitingFor:   wait.ForHTTP("/_cerbos/health").WithPort("3593/tcp"),
 		Files: []testcontainers.ContainerFile{
 			{
 				HostFilePath:      policiesDir,

@@ -867,9 +867,14 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/internal.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/internal.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Check a permission for the current user
+      summary: Check a permission for the current user, or for the user a client acts
+        for
       tags:
       - Permission
   /api/policies/webhook:

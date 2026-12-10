@@ -18,6 +18,8 @@ Keep it short. State the decision and its consequences, not the history of the d
 | [0001](0001-rest-parity-with-graphql.md) | REST parity with GraphQL | Proposed |
 | [0002](0002-service-callers.md) | Service callers for the accounts API | Accepted, amendment proposed |
 | [0003](0003-personal-data-protection.md) | Personal data protection in the accounts API | Accepted |
+| [0004](0004-policy-acceptance.md) | Policy acceptance and account mail | Proposed |
+| [0005](0005-workspace-invitations.md) | Workspace invitations | Proposed |
 
 ## Template
 
