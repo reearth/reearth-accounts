@@ -64,6 +64,10 @@ type Config struct {
 	CIP          CIPConfig `pp:",omitempty"`
 	AuthProvider string    `default:"auth0" envconfig:"REEARTH_ACCOUNTS_AUTH_PROVIDER" pp:",omitempty"`
 
+	// AnonMailResponseFloor is the shortest time createVerification and
+	// startPasswordReset take to answer. Keep it above the slowest mail or IdP
+	// send; a slower send logs an error. 0 turns it off.
+	AnonMailResponseFloor time.Duration `default:"1500ms" envconfig:"REEARTH_ACCOUNTS_ANON_MAIL_RESPONSE_FLOOR"`
 	// MFARecoveryMaxAuthAge is how recent the token's auth_time must be to
 	// regenerate an MFA recovery code. 0 turns the check off.
 	MFARecoveryMaxAuthAge time.Duration `envconfig:"REEARTH_ACCOUNTS_MFA_RECOVERY_MAX_AUTH_AGE"`
@@ -297,6 +301,9 @@ func ReadConfig(debug bool) (*Config, error) {
 	var c Config
 	if err := envconfig.Process(configPrefix, &c); err != nil {
 		return nil, err
+	}
+	if c.AnonMailResponseFloor < 0 {
+		return nil, fmt.Errorf("REEARTH_ACCOUNTS_ANON_MAIL_RESPONSE_FLOOR must not be negative, got %s", c.AnonMailResponseFloor)
 	}
 	if c.MFARecoveryMaxAuthAge < 0 {
 		return nil, fmt.Errorf("REEARTH_ACCOUNTS_MFA_RECOVERY_MAX_AUTH_AGE must not be negative, got %s", c.MFARecoveryMaxAuthAge)

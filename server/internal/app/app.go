@@ -114,6 +114,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		interactor.NewPolicyCatalog(cfg.Repos.PolicyVersion, interactor.PolicyCatalogTTL),
 		interactor.ContainerConfig{
 			AllowedISS:            allowedISS,
+			AnonMailResponseFloor: cfg.Config.AnonMailResponseFloor,
 			AuthSrvUIDomain:       cfg.Config.HostWeb,
 			MFARecoveryMaxAuthAge: cfg.Config.MFARecoveryMaxAuthAge,
 			PolicySecret:          legal.NewSecret(cfg.Config.PolicyWebhookSecret),

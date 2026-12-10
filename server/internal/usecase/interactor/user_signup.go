@@ -579,14 +579,21 @@ func (i *User) findOrCreateRole(ctx context.Context, roleName string, mockAuth b
 }
 
 func (i *User) CreateVerification(ctx context.Context, email string) error {
+	defer i.holdAnonMailResponse(ctx, time.Now(), mail.KindVerificationResend)
 	var idpAuth gateway.Authenticator
 	var target gateway.VerificationTarget
+	var found *user.ID
 
 	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
+		if errors.Is(err, rerror.ErrNotFound) {
+			applog.Info(ctx, "verification for unknown email")
+			return nil
+		}
 		if err != nil {
 			return err
 		}
+		found = u.ID().Ref()
 
 		if u.Verification().IsVerified() {
 			applog.Warn(ctx, "user is already verified")
@@ -617,12 +624,16 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 
 		return nil
 	}); err != nil {
-		return err
+		if found == nil {
+			return err
+		}
+		applog.Error(ctx, "verification not created", applog.UserID(*found), applog.MailKind(mail.KindVerificationResend))
+		return nil
 	}
 
 	if idpAuth != nil {
 		if err := idpAuth.ResendVerificationEmail(ctx, target); err != nil {
-			return err
+			applog.Error(ctx, "verification resend failed", applog.UserID(target.UserID), applog.MailKind(mail.KindVerificationResend))
 		}
 	}
 
