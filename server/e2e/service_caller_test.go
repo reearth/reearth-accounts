@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,18 +39,38 @@ var (
 type svcIdP struct {
 	key *rsa.PrivateKey
 	srv *httptest.Server
+	mu  sync.Mutex
+	pub map[string]*rsa.PublicKey
 }
 
 func newSvcIdP(t *testing.T) *svcIdP {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	set := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	p := &svcIdP{key: key, pub: map[string]*rsa.PublicKey{"k1": &key.PublicKey}}
+	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		p.mu.Lock()
+		set := jose.JSONWebKeySet{}
+		for kid, pub := range p.pub {
+			set.Keys = append(set.Keys, jose.JSONWebKey{Key: pub, KeyID: kid, Algorithm: "RS256", Use: "sig"})
+		}
+		p.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(set)
 	}))
-	t.Cleanup(srv.Close)
-	return &svcIdP{key: key, srv: srv}
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+func (p *svcIdP) publish(kid string, pub *rsa.PublicKey) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pub[kid] = pub
+}
+
+func (p *svcIdP) unpublish(kid string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.pub, kid)
 }
 
 func (p *svcIdP) issuer() string { return p.srv.URL + "/" }
@@ -62,6 +83,12 @@ func (p *svcIdP) clientToken(t *testing.T, clientID string) string {
 // token signs claims over a valid issuer, audience and lifetime; claims override them.
 func (p *svcIdP) token(t *testing.T, claims jwt.MapClaims) string {
 	t.Helper()
+	return p.signedBy(t, p.key, "k1", claims)
+}
+
+// signedBy signs the same claims as token with the given key and kid.
+func (p *svcIdP) signedBy(t *testing.T, key *rsa.PrivateKey, kid string, claims jwt.MapClaims) string {
+	t.Helper()
 	all := jwt.MapClaims{
 		"iss": p.issuer(),
 		"aud": svcAudience,
@@ -72,8 +99,8 @@ func (p *svcIdP) token(t *testing.T, claims jwt.MapClaims) string {
 		all[k] = v
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, all)
-	tok.Header["kid"] = "k1"
-	s, err := tok.SignedString(p.key)
+	tok.Header["kid"] = kid
+	s, err := tok.SignedString(key)
 	require.NoError(t, err)
 	return s
 }
@@ -104,7 +131,11 @@ func startServiceCallerServer(t *testing.T) (*httpexpect.Expect, *svcIdP) {
 
 func startServiceCallerServerWith(t *testing.T, seed Seeder) (*httpexpect.Expect, *svcIdP) {
 	t.Helper()
-	idp := newSvcIdP(t)
+	return startServiceCallerServerFor(t, newSvcIdP(t), seed)
+}
+
+func startServiceCallerServerFor(t *testing.T, idp *svcIdP, seed Seeder) (*httpexpect.Expect, *svcIdP) {
+	t.Helper()
 	jwks := idp.srv.URL + "/jwks.json"
 	cfg := &app.Config{Auth: app.AuthConfigs{{ISS: idp.issuer(), AUD: []string{svcAudience}, JWKSURI: &jwks}}}
 	callers, err := json.Marshal([]map[string]any{
@@ -308,6 +339,15 @@ func TestServiceCaller_RefusedRequests(t *testing.T) {
 		return c
 	}
 
+	rogue, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	none := jwt.NewWithClaims(jwt.SigningMethodNone, clientClaims(jwt.MapClaims{
+		"iss": idp.issuer(), "aud": svcAudience, "exp": time.Now().Add(time.Hour).Unix(),
+	}))
+	none.Header["kid"] = "k1"
+	noneToken, err := none.SignedString(jwt.UnsafeAllowNoneSignatureType)
+	require.NoError(t, err)
+
 	refused := map[string]map[string]string{
 		"user token with the header":               actingFor(userTok, asInt),
 		"header with no token":                     {app.ActAsHeader: asInt},
@@ -323,7 +363,10 @@ func TestServiceCaller_RefusedRequests(t *testing.T) {
 		"unregistered client with no header":       actingFor(idp.clientToken(t, "svc-unknown")),
 		"client token from an unconfigured issuer": actingFor(other.token(t, jwt.MapClaims{"iss": other.issuer(), "sub": "svc-flow@clients", "azp": "svc-flow", "gty": "client-credentials"}), asInt),
 		"client token with the wrong audience":     actingFor(idp.token(t, clientClaims(jwt.MapClaims{"aud": "https://elsewhere.example.com"})), asInt),
-		"expired client token":                     actingFor(idp.token(t, clientClaims(jwt.MapClaims{"iat": time.Now().Add(-2 * time.Hour).Unix(), "exp": time.Now().Add(-time.Hour).Unix()})), asInt),
+		"client token signed by an unpublished key under a published kid": actingFor(idp.signedBy(t, rogue, "k1", clientClaims(nil)), asInt),
+		"client token signed by an unpublished key under an unknown kid":  actingFor(idp.signedBy(t, rogue, "rogue", clientClaims(nil)), asInt),
+		"client token with alg none":                                      actingFor(noneToken, asInt),
+		"expired client token":                                            actingFor(idp.token(t, clientClaims(jwt.MapClaims{"iat": time.Now().Add(-2 * time.Hour).Unix(), "exp": time.Now().Add(-time.Hour).Unix()})), asInt),
 	}
 	for name, h := range refused {
 		t.Run(name+" is 401 on REST", func(t *testing.T) {
@@ -347,6 +390,34 @@ func TestServiceCaller_RefusedRequests(t *testing.T) {
 		optionalREST(e, map[string]string{}).Status(http.StatusBadRequest)
 		publicGraphQL(e, map[string]string{}).Status(http.StatusOK)
 		e.GET("/api/workspaces/" + svcWsOwned.String()).WithHeaders(actingFor(flowTok, asInt)).Expect().Status(http.StatusOK)
+	})
+}
+
+func TestServiceCaller_KeysPublishedSideBySide(t *testing.T) {
+	idp := newSvcIdP(t)
+	oldKey := idp.key
+	newKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	idp.publish("k2", &newKey.PublicKey)
+
+	asInt := "integration:" + svcIntegration.String()
+	claims := jwt.MapClaims{"sub": "svc-flow@clients", "azp": "svc-flow", "gty": "client-credentials"}
+	oldTok := actingFor(idp.signedBy(t, oldKey, "k1", claims), asInt)
+	newTok := actingFor(idp.signedBy(t, newKey, "k2", claims), asInt)
+	ws := "/api/workspaces/" + svcWsOwned.String()
+
+	e, _ := startServiceCallerServerFor(t, idp, seedServiceCallers)
+	t.Run("both published keys are accepted", func(t *testing.T) {
+		e.GET(ws).WithHeaders(oldTok).Expect().Status(http.StatusOK)
+		e.GET(ws).WithHeaders(newTok).Expect().Status(http.StatusOK)
+	})
+
+	idp.unpublish("k1")
+	e, _ = startServiceCallerServerFor(t, idp, seedServiceCallers)
+	t.Run("the retired key is refused once the issuer stops publishing it", func(t *testing.T) {
+		e.GET(ws).WithHeaders(oldTok).Expect().Status(http.StatusUnauthorized)
+		publicGraphQL(e, oldTok).Status(http.StatusUnauthorized)
+		e.GET(ws).WithHeaders(newTok).Expect().Status(http.StatusOK)
 	})
 }
 
