@@ -10,6 +10,145 @@ import (
 	"github.com/Khan/genqlient/graphql"
 )
 
+// ActingIntegrationActingIntegration includes the requested fields of the GraphQL type ActingIntegration.
+// The GraphQL type's documentation follows.
+//
+// The integration a client token acts for through X-Reearth-Act-As.
+type ActingIntegrationActingIntegration struct {
+	Workspaces []ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspace `json:"workspaces"`
+}
+
+// GetWorkspaces returns ActingIntegrationActingIntegration.Workspaces, and is useful for accessing the field via an interface.
+func (v *ActingIntegrationActingIntegration) GetWorkspaces() []ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspace {
+	return v.Workspaces
+}
+
+// ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspace includes the requested fields of the GraphQL type IntegrationWorkspace.
+// The GraphQL type's documentation follows.
+//
+// A workspace the acting integration belongs to, with its role there.
+type ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspace struct {
+	Role      Role                                                                      `json:"role"`
+	Workspace ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace `json:"workspace"`
+}
+
+// GetRole returns ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspace.Role, and is useful for accessing the field via an interface.
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspace) GetRole() Role {
+	return v.Role
+}
+
+// GetWorkspace returns ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspace.Workspace, and is useful for accessing the field via an interface.
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspace) GetWorkspace() ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace {
+	return v.Workspace
+}
+
+// ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace includes the requested fields of the GraphQL type Workspace.
+type ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace struct {
+	FragmentWorkspace `json:"-"`
+}
+
+// GetId returns ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace.Id, and is useful for accessing the field via an interface.
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace) GetId() string {
+	return v.FragmentWorkspace.Id
+}
+
+// GetName returns ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace.Name, and is useful for accessing the field via an interface.
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace) GetName() string {
+	return v.FragmentWorkspace.Name
+}
+
+// GetPersonal returns ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace.Personal, and is useful for accessing the field via an interface.
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace) GetPersonal() bool {
+	return v.FragmentWorkspace.Personal
+}
+
+// GetMembers returns ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace.Members, and is useful for accessing the field via an interface.
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace) GetMembers() []FragmentWorkspaceMembersWorkspaceMember {
+	return v.FragmentWorkspace.Members
+}
+
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.FragmentWorkspace)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace struct {
+	Id string `json:"id"`
+
+	Name string `json:"name"`
+
+	Personal bool `json:"personal"`
+
+	Members []json.RawMessage `json:"members"`
+}
+
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace) __premarshalJSON() (*__premarshalActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace, error) {
+	var retval __premarshalActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace
+
+	retval.Id = v.FragmentWorkspace.Id
+	retval.Name = v.FragmentWorkspace.Name
+	retval.Personal = v.FragmentWorkspace.Personal
+	{
+
+		dst := &retval.Members
+		src := v.FragmentWorkspace.Members
+		*dst = make(
+			[]json.RawMessage,
+			len(src))
+		for i, src := range src {
+			dst := &(*dst)[i]
+			var err error
+			*dst, err = __marshalFragmentWorkspaceMembersWorkspaceMember(
+				&src)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"unable to marshal ActingIntegrationActingIntegrationWorkspacesIntegrationWorkspaceWorkspace.FragmentWorkspace.Members: %w", err)
+			}
+		}
+	}
+	return &retval, nil
+}
+
+// ActingIntegrationResponse is returned by ActingIntegration on success.
+type ActingIntegrationResponse struct {
+	// The integration this call acts for, and its workspaces and roles. Only a
+	// registered client token with X-Reearth-Act-As: integration:<id> may call it.
+	ActingIntegration ActingIntegrationActingIntegration `json:"actingIntegration"`
+}
+
+// GetActingIntegration returns ActingIntegrationResponse.ActingIntegration, and is useful for accessing the field via an interface.
+func (v *ActingIntegrationResponse) GetActingIntegration() ActingIntegrationActingIntegration {
+	return v.ActingIntegration
+}
+
 // AddIntegrationToWorkspaceAddIntegrationToWorkspaceAddUsersToWorkspacePayload includes the requested fields of the GraphQL type AddUsersToWorkspacePayload.
 type AddIntegrationToWorkspaceAddIntegrationToWorkspaceAddUsersToWorkspacePayload struct {
 	Workspace AddIntegrationToWorkspaceAddIntegrationToWorkspaceAddUsersToWorkspacePayloadWorkspace `json:"workspace"`
@@ -1449,6 +1588,41 @@ func (v *FragmentWorkspaceMembersWorkspaceUserMember) GetUserId() string { retur
 
 // GetRole returns FragmentWorkspaceMembersWorkspaceUserMember.Role, and is useful for accessing the field via an interface.
 func (v *FragmentWorkspaceMembersWorkspaceUserMember) GetRole() Role { return v.Role }
+
+// LeaveAllWorkspacesLeaveAllWorkspacesLeaveAllWorkspacesPayload includes the requested fields of the GraphQL type LeaveAllWorkspacesPayload.
+// The GraphQL type's documentation follows.
+//
+// The workspaces leaveAllWorkspaces removed the acting integration from, and
+// those it could not. Retrying the mutation removes only what is left.
+type LeaveAllWorkspacesLeaveAllWorkspacesLeaveAllWorkspacesPayload struct {
+	RemovedWorkspaceIds []string `json:"removedWorkspaceIds"`
+	FailedWorkspaceIds  []string `json:"failedWorkspaceIds"`
+}
+
+// GetRemovedWorkspaceIds returns LeaveAllWorkspacesLeaveAllWorkspacesLeaveAllWorkspacesPayload.RemovedWorkspaceIds, and is useful for accessing the field via an interface.
+func (v *LeaveAllWorkspacesLeaveAllWorkspacesLeaveAllWorkspacesPayload) GetRemovedWorkspaceIds() []string {
+	return v.RemovedWorkspaceIds
+}
+
+// GetFailedWorkspaceIds returns LeaveAllWorkspacesLeaveAllWorkspacesLeaveAllWorkspacesPayload.FailedWorkspaceIds, and is useful for accessing the field via an interface.
+func (v *LeaveAllWorkspacesLeaveAllWorkspacesLeaveAllWorkspacesPayload) GetFailedWorkspaceIds() []string {
+	return v.FailedWorkspaceIds
+}
+
+// LeaveAllWorkspacesResponse is returned by LeaveAllWorkspaces on success.
+type LeaveAllWorkspacesResponse struct {
+	// Removes the acting integration from every workspace it belongs to, for
+	// when the integration is deleted. Each workspace is left on its own: one
+	// that fails is listed in failedWorkspaceIds and the rest still run, so a
+	// retry is safe. Leaving needs no role. Only a registered client token with
+	// X-Reearth-Act-As: integration:<id> may call it.
+	LeaveAllWorkspaces LeaveAllWorkspacesLeaveAllWorkspacesLeaveAllWorkspacesPayload `json:"leaveAllWorkspaces"`
+}
+
+// GetLeaveAllWorkspaces returns LeaveAllWorkspacesResponse.LeaveAllWorkspaces, and is useful for accessing the field via an interface.
+func (v *LeaveAllWorkspacesResponse) GetLeaveAllWorkspaces() LeaveAllWorkspacesLeaveAllWorkspacesLeaveAllWorkspacesPayload {
+	return v.LeaveAllWorkspaces
+}
 
 // MeMe includes the requested fields of the GraphQL type Me.
 type MeMe struct {
@@ -4328,6 +4502,59 @@ type __WorkspaceByIDsInput struct {
 // GetId returns __WorkspaceByIDsInput.Id, and is useful for accessing the field via an interface.
 func (v *__WorkspaceByIDsInput) GetId() []string { return v.Id }
 
+// The query executed by ActingIntegration.
+const ActingIntegration_Operation = `
+query ActingIntegration {
+	actingIntegration {
+		workspaces {
+			role
+			workspace {
+				... FragmentWorkspace
+			}
+		}
+	}
+}
+fragment FragmentWorkspace on Workspace {
+	id
+	name
+	personal
+	members {
+		__typename
+		... on WorkspaceUserMember {
+			userId
+			role
+		}
+		... on WorkspaceIntegrationMember {
+			integrationId
+			role
+			active
+			invitedById
+		}
+	}
+}
+`
+
+func ActingIntegration(
+	ctx_ context.Context,
+	client_ graphql.Client,
+) (data_ *ActingIntegrationResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "ActingIntegration",
+		Query:  ActingIntegration_Operation,
+	}
+
+	data_ = &ActingIntegrationResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
 // The mutation executed by AddIntegrationToWorkspace.
 const AddIntegrationToWorkspace_Operation = `
 mutation AddIntegrationToWorkspace ($input: AddIntegrationToWorkspaceInput!) {
@@ -4901,6 +5128,37 @@ func FindOrCreate(
 	}
 
 	data_ = &FindOrCreateResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
+// The mutation executed by LeaveAllWorkspaces.
+const LeaveAllWorkspaces_Operation = `
+mutation LeaveAllWorkspaces {
+	leaveAllWorkspaces {
+		removedWorkspaceIds
+		failedWorkspaceIds
+	}
+}
+`
+
+func LeaveAllWorkspaces(
+	ctx_ context.Context,
+	client_ graphql.Client,
+) (data_ *LeaveAllWorkspacesResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "LeaveAllWorkspaces",
+		Query:  LeaveAllWorkspaces_Operation,
+	}
+
+	data_ = &LeaveAllWorkspacesResponse{}
 	resp_ := &graphql.Response{Data: data_}
 
 	err_ = client_.MakeRequest(

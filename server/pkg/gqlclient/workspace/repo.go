@@ -69,6 +69,8 @@ type WorkspaceRepo interface {
 	FindPublicByID(ctx context.Context, id string) (*PublicWorkspace, error)
 	FindPublicByAlias(ctx context.Context, alias string) (*PublicWorkspace, error)
 	FindByUserWithPagination(ctx context.Context, userID string, page int64, size int64) (workspace.List, int, error)
+	ActingIntegrationWorkspaces(ctx context.Context) ([]IntegrationWorkspace, error)
+	LeaveAllWorkspaces(ctx context.Context) (LeaveAllWorkspacesResult, error)
 	CreateWorkspace(ctx context.Context, input CreateWorkspaceInput) (*workspace.Workspace, error)
 	UpdateWorkspace(ctx context.Context, input UpdateWorkspaceInput) (*workspace.Workspace, error)
 	DeleteWorkspace(ctx context.Context, workspaceID string) error

@@ -273,3 +273,21 @@ mutation TransferWorkspaceOwnership($input: TransferWorkspaceOwnershipInput!) {
         workspace{...FragmentWorkspace}
     }
 }
+
+query ActingIntegration {
+  actingIntegration {
+    workspaces {
+      role
+      workspace {
+        ...FragmentWorkspace
+      }
+    }
+  }
+}
+
+mutation LeaveAllWorkspaces {
+  leaveAllWorkspaces {
+    removedWorkspaceIds
+    failedWorkspaceIds
+  }
+}
