@@ -111,3 +111,35 @@ func TestWorkspace_ReadsForAClientActingForAUserAreScoped(t *testing.T) {
 		assert.ElementsMatch(t, id.WorkspaceIDList{shared.ID()}, ws.IDs())
 	})
 }
+
+func TestWorkspace_FetchByUserWithPagination_AnotherUserSeesOnlyReadableWorkspaces(t *testing.T) {
+	ctx := context.Background()
+	db := memory.New()
+	a, b := id.NewUserID(), id.NewUserID()
+	member := func(name string, users ...id.UserID) *workspace.Workspace {
+		m := map[workspace.UserID]workspace.Member{}
+		for _, u := range users {
+			m[u] = workspace.Member{Role: role.RoleOwner}
+		}
+		return workspace.New().NewID().Name(name).Alias(name).Members(m).MustBuild()
+	}
+	mine, shared, theirs := member("mine", a), member("shared", a, b), member("theirs", b)
+	require.NoError(t, db.Workspace.SaveAll(ctx, workspace.List{mine, shared, theirs}))
+	uc := NewWorkspace(db, nil, &fakeCerbos{allowed: true})
+	op := &workspace.Operator{User: &a, OwningWorkspaces: id.WorkspaceIDList{mine.ID(), shared.ID()}}
+
+	page, err := uc.FetchByUserWithPagination(ctx, b, interfaces.FetchByUserWithPaginationParam{Page: 1, Size: 10}, op)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, id.WorkspaceIDList{shared.ID()}, page.Workspaces.IDs())
+	assert.Equal(t, 1, page.TotalCount)
+
+	page, err = uc.FetchByUserWithPagination(ctx, a, interfaces.FetchByUserWithPaginationParam{Page: 1, Size: 10}, op)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, id.WorkspaceIDList{mine.ID(), shared.ID()}, page.Workspaces.IDs())
+	assert.Equal(t, 2, page.TotalCount)
+
+	page, err = uc.FetchByUserWithPagination(ctx, b, interfaces.FetchByUserWithPaginationParam{Page: 1, Size: 10}, nil)
+	require.NoError(t, err)
+	assert.Empty(t, page.Workspaces)
+	assert.Zero(t, page.TotalCount)
+}

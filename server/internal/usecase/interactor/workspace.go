@@ -97,11 +97,17 @@ func (i *Workspace) FindByUser(ctx context.Context, id workspace.UserID, operato
 
 func (i *Workspace) FetchByUserWithPagination(ctx context.Context, userID workspace.UserID, input interfaces.FetchByUserWithPaginationParam, operator *workspace.Operator) (interfaces.FetchByUserWithPaginationResult, error) {
 	p := pagination.ToPagination(input.Page, input.Size)
-	if operator.ViaClient() {
+	// Only a user's own list needs no filtering, so only it pages in the repository.
+	ownList := operator.IsUserSelf() && *operator.User == userID
+	if !ownList {
 		ws, err := i.FindByUser(ctx, userID, operator)
 		if err != nil {
 			return interfaces.FetchByUserWithPaginationResult{}, err
 		}
+		// The repository returns this list in no fixed order, and pages must not overlap.
+		slices.SortFunc(ws, func(a, b *workspace.Workspace) int {
+			return strings.Compare(a.ID().String(), b.ID().String())
+		})
 		start, end := pageBounds(p.Offset.Offset, p.Offset.Limit, len(ws))
 		return interfaces.FetchByUserWithPaginationResult{
 			Workspaces: ws[start:end],
