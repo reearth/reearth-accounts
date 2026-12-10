@@ -8,6 +8,8 @@
 /server/internal/adapter/gql/resolver_user.go         @pyshx
 /server/internal/adapter/gql/resolver_mutation_user.go @pyshx
 /server/internal/adapter/gql/resolver_public_*.go     @pyshx
+/server/internal/adapter/gql/resolver_workspace.go    @pyshx
+/server/internal/adapter/gql/loader_user.go           @pyshx
 /server/internal/adapter/gql/directive_visibility.go  @pyshx
 /server/internal/adapter/gql/gqlmodel/visibility.go   @pyshx
 /server/internal/adapter/gql/gqlmodel/convert_user.go @pyshx
