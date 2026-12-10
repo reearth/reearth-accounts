@@ -341,9 +341,11 @@ func TestServiceCaller_RefusedRequests(t *testing.T) {
 
 	rogue, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	noneToken, err := jwt.NewWithClaims(jwt.SigningMethodNone, clientClaims(jwt.MapClaims{
+	none := jwt.NewWithClaims(jwt.SigningMethodNone, clientClaims(jwt.MapClaims{
 		"iss": idp.issuer(), "aud": svcAudience, "exp": time.Now().Add(time.Hour).Unix(),
-	})).SignedString(jwt.UnsafeAllowNoneSignatureType)
+	}))
+	none.Header["kid"] = "k1"
+	noneToken, err := none.SignedString(jwt.UnsafeAllowNoneSignatureType)
 	require.NoError(t, err)
 
 	refused := map[string]map[string]string{
@@ -391,7 +393,7 @@ func TestServiceCaller_RefusedRequests(t *testing.T) {
 	})
 }
 
-func TestServiceCaller_KeyRotation(t *testing.T) {
+func TestServiceCaller_KeysPublishedSideBySide(t *testing.T) {
 	idp := newSvcIdP(t)
 	oldKey := idp.key
 	newKey, err := rsa.GenerateKey(rand.Reader, 2048)
