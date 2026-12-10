@@ -45,7 +45,17 @@ When the switch is off and a failing URL would pass with the switch on, the erro
 
 The switch is for a developer machine. Do not set it in a deployed environment:
 
-- The server refuses to start with the switch on when it runs on Cloud Run or Kubernetes. It detects them by the `K_SERVICE` and `KUBERNETES_SERVICE_HOST` variables that those platforms set. A single-label host resolves to in-cluster services there.
+- The server refuses to start with the switch on when it runs on a managed platform. It detects the platform by a variable that the platform's runtime sets. A single-label host can resolve to a service inside the platform there.
+
+  | Variable | Platform |
+  |---|---|
+  | `K_SERVICE`, `CLOUD_RUN_JOB`, `CLOUD_RUN_WORKER_POOL` | Cloud Run services, jobs, and worker pools |
+  | `KUBERNETES_SERVICE_HOST` | Kubernetes |
+  | `GAE_APPLICATION` | App Engine |
+  | `AWS_LAMBDA_FUNCTION_NAME` | AWS Lambda |
+  | `WEBSITE_SITE_NAME` | Azure App Service |
+
+  The list does not cover every platform, so the refusal is a second guard and not a reason to set the switch anywhere else.
 - The server logs a warning at startup whenever the switch is on.
 - Only the variable `REEARTH_ACCOUNTS_LOCAL_ISSUER` sets the switch. A value that is not a boolean stops startup.
 
@@ -268,6 +278,6 @@ The other grant types that the mock offers (`password`, `urn:ietf:params:oauth:g
 
 The local path does not test the identity provider's check of the client assertion. The mock accepts any assertion, so any process on the laptop that reaches port 8091 can get a client token for any local client. It can also get an authorization code user token, whose `sub` is `local-user`, and tokens with a `sub` it chooses from the unmapped grant types. Accounts does not accept those tokens today only because they have no `aud`. For these reasons, compose publishes the mock on `127.0.0.1` only, and accounts trusts the mock only with `REEARTH_ACCOUNTS_LOCAL_ISSUER` (ADR-0002, accepted risk 6).
 
-The keys are for development only. Never register them, or the mock issuer, in a deployed environment. A deployed server refuses the mock issuer. The issuer is an `http` URL on a single-label host, which passes only with `REEARTH_ACCOUNTS_LOCAL_ISSUER`, and the server refuses that switch on Cloud Run and Kubernetes.
+The keys are for development only. Never register them, or the mock issuer, in a deployed environment. A deployed server refuses the mock issuer. The issuer is an `http` URL on a single-label host, which passes only with `REEARTH_ACCOUNTS_LOCAL_ISSUER`, and the server refuses that switch on the managed platforms listed in [Local issuers](#local-issuers).
 
 `make test-integration` runs `TestLocalIssuer`, which starts the pinned image with this config and checks the token shape, a call that acts for an integration, a call that acts for a user and its refusal for a client without `user` in `act_as`, the refusal without the switch, the refusal of a token fetched through another host name, a user token that is accepted as its user without `X-Reearth-Act-As` and refused with it, and the refusal of tokens from the unmapped grant types.

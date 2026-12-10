@@ -33,6 +33,12 @@ import (
 	"golang.org/x/net/http2"
 )
 
+func warnLocalIssuer(ctx context.Context, conf *Config) {
+	if conf.LocalIssuer {
+		applog.Warn(ctx, "REEARTH_ACCOUNTS_LOCAL_ISSUER is on: token issuers on loopback and single-label hosts are trusted. Never use it in a deployed environment")
+	}
+}
+
 func Start(debug bool) {
 
 	ctx := context.Background()
@@ -43,9 +49,7 @@ func Start(debug bool) {
 		applog.Fatal(ctx, "failed to read config", applog.Err(cerr))
 	}
 	applog.Info(ctx, "config", applog.Config(conf.Print()))
-	if conf.LocalIssuer {
-		applog.Warn(ctx, "REEARTH_ACCOUNTS_LOCAL_ISSUER is on: token issuers on loopback and single-label hosts are trusted. Never use it in a deployed environment")
-	}
+	warnLocalIssuer(ctx, conf)
 	log.GCPProject = gcpProject(ctx, conf)
 
 	// Init OpenTelemetry tracer

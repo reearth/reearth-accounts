@@ -380,15 +380,24 @@ type GraphQLConfig struct {
 
 const localIssuerEnv = "REEARTH_ACCOUNTS_LOCAL_ISSUER"
 
+var managedPlatformMarkers = []struct{ env, platform string }{
+	{"K_SERVICE", "Cloud Run"},
+	{"CLOUD_RUN_JOB", "Cloud Run"},
+	{"CLOUD_RUN_WORKER_POOL", "Cloud Run"},
+	{"KUBERNETES_SERVICE_HOST", "Kubernetes"},
+	{"GAE_APPLICATION", "App Engine"},
+	{"AWS_LAMBDA_FUNCTION_NAME", "AWS Lambda"},
+	{"WEBSITE_SITE_NAME", "Azure App Service"},
+}
+
 // managedPlatform names the hosting platform when its runtime sets a marker
 // variable. A single-label host resolves through the platform's search
 // domains there, so the local issuer switch could reach in-cluster services.
 func managedPlatform() string {
-	switch {
-	case os.Getenv("K_SERVICE") != "":
-		return "Cloud Run"
-	case os.Getenv("KUBERNETES_SERVICE_HOST") != "":
-		return "Kubernetes"
+	for _, m := range managedPlatformMarkers {
+		if os.Getenv(m.env) != "" {
+			return m.platform
+		}
 	}
 	return ""
 }
