@@ -91,7 +91,12 @@ func ToIntegrationMemberships(r []ActingIntegrationActingIntegrationWorkspacesIn
 		if err != nil {
 			return nil, err
 		}
-		ms[i] = interfaces.IntegrationMembership{Workspace: ws, Role: ToRole(m.Role)}
+		// ToRole reads an unknown role as owner, which must not happen for the caller's own role.
+		rt, err := role.RoleFrom(string(m.Role))
+		if err != nil {
+			return nil, err
+		}
+		ms[i] = interfaces.IntegrationMembership{Workspace: ws, Role: rt}
 	}
 	return ms, nil
 }
