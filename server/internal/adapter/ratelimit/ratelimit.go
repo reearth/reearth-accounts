@@ -8,6 +8,7 @@ package ratelimit
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -122,5 +123,13 @@ func ViewerKey(cc *adapter.ClientCall, u *user.User, clientIP string) string {
 	return IPKey(clientIP)
 }
 
-// IPKey identifies a caller by client IP alone.
-func IPKey(clientIP string) string { return "ip:" + clientIP }
+// IPKey identifies a caller by client IP alone. An IPv6 caller is its /64:
+// a network hands one subscriber at least that many addresses.
+func IPKey(clientIP string) string {
+	if a, err := netip.ParseAddr(clientIP); err == nil && a.Is6() && !a.Is4In6() {
+		if p, err := a.Prefix(64); err == nil {
+			return "ip:" + p.String()
+		}
+	}
+	return "ip:" + clientIP
+}

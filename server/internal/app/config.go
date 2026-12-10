@@ -93,7 +93,8 @@ type Config struct {
 	// UserLookupLimit caps user lookups per viewer (ADR-0003 decision 6).
 	UserLookupLimit ratelimit.Config
 	// AnonMailLimit caps createVerification and startPasswordReset requests
-	// per client IP. PerMinute 0 turns it off.
+	// per client IP. PerMinute 0 turns it off. On a managed platform it only
+	// logs until TrustedProxies is set.
 	AnonMailLimit AnonMailLimitConfig
 
 	PolicyWebhookSecret string `envconfig:"REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET"`
@@ -348,6 +349,10 @@ func ReadConfig(debug bool) (*Config, error) {
 		return nil, fmt.Errorf("REEARTH_ACCOUNTS_TRUSTED_PROXIES: %w", err)
 	}
 	c.TrustedProxyPrefixes = proxies
+	if c.mailLimitNeedsTrustedProxies(managedPlatform()) {
+		c.AnonMailLimit.Enforce = false
+		applog.Warn(context.Background(), "config: mail request limit only logs: on a managed platform REEARTH_ANONMAILLIMIT_ENFORCE needs REEARTH_ACCOUNTS_TRUSTED_PROXIES")
+	}
 
 	if err := c.checkMaintenance(); err != nil {
 		return nil, err
@@ -394,6 +399,13 @@ func (c *Config) Maintenance() maintenance.Config {
 type GraphQLConfig struct {
 	ComplexityLimit int `default:"6000"`
 	DepthLimit      int `default:"10"`
+}
+
+// mailLimitNeedsTrustedProxies reports a mail limit that would refuse every
+// caller together: without trusted proxies the client IP on a managed
+// platform is the platform's proxy, so all callers share one bucket.
+func (c *Config) mailLimitNeedsTrustedProxies(platform string) bool {
+	return platform != "" && c.AnonMailLimit.Enforce && c.AnonMailLimit.PerMinute > 0 && len(c.TrustedProxyPrefixes) == 0
 }
 
 const localIssuerEnv = "REEARTH_ACCOUNTS_LOCAL_ISSUER"
