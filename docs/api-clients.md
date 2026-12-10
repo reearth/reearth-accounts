@@ -234,6 +234,8 @@ On a laptop, a local issuer gives your service real client tokens, and accounts 
 	cd server && make dev-seed ARGS='-client my-service=integration'
 	```
 
+	Each `-client` flag registers one client as `<client ID>=<act_as>`, where `act_as` lists what the client may act for: `integration`, `user`, or both, as in `-client my-service=integration,user`. Give the client only the kinds that it needs. Repeat the flag to register more clients. A plain `make dev-seed`, with no `-client` flag, registers two clients: `cms`, which may act for an integration, and `flow`, which may act for an integration or a user. Any `-client` flag replaces those two.
+
 	The seed step writes one RSA key for each client to `server/.dev/service-callers/`, which git ignores. It also writes `accounts.env` there and prints each client's token URL, client ID, audience, and key file.
 
 3. Start accounts with `accounts.env` loaded and `REEARTH_MOCK_AUTH` off. The `reearth-accounts-dev` compose service loads the file on start. For a server that runs on the host, load it into the shell first:

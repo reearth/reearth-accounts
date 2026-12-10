@@ -82,33 +82,46 @@ func main() {
 	}
 }
 
+// The defaults cover both calls a service makes without a user token: for an integration and for a user.
+var defaultClients = []client{
+	{id: "cms", actAs: []string{"integration"}},
+	{id: "flow", actAs: []string{"integration", "user"}},
+}
+
 func run(args []string, out io.Writer) error {
+	o, err := parseArgs(args)
+	if err != nil {
+		return err
+	}
+	root, err := serverRoot()
+	if err != nil {
+		return err
+	}
+	if o.dir, err = guardDir(root, o.dir); err != nil {
+		return err
+	}
+	return seed(o, out)
+}
+
+func parseArgs(args []string) (options, error) {
 	fs := flag.NewFlagSet("devseed", flag.ContinueOnError)
-	dir := fs.String("dir", filepath.Join(ignoredDir, "service-callers"), "output directory, under the server module's "+ignoredDir+" directory")
 	o := options{}
+	fs.StringVar(&o.dir, "dir", filepath.Join(ignoredDir, "service-callers"), "output directory, under the server module's "+ignoredDir+" directory")
 	fs.StringVar(&o.host, "host", "mock-oauth2", "issuer host: the mock's compose service name")
 	fs.IntVar(&o.port, "port", 8091, "issuer port, the same inside and outside compose")
 	fs.StringVar(&o.issuerID, "issuer-id", "accounts-local", "issuer ID in server/dev/mock-oauth2/config.json")
 	fs.StringVar(&o.audience, "audience", "reearth-accounts-local", "accounts audience")
 	fs.BoolVar(&o.rotate, "rotate", false, "replace existing keys")
 	var clients clientFlags
-	fs.Var(&clients, "client", "a client as <id>=<act_as>[,<act_as>], repeatable (default cms=integration)")
+	fs.Var(&clients, "client", "a client as <id>=<act_as>[,<act_as>], repeatable; any -client replaces the defaults (default cms=integration and flow=integration,user)")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return options{}, err
 	}
 	o.clients = clients
 	if len(o.clients) == 0 {
-		o.clients = []client{{id: "cms", actAs: []string{"integration"}}}
+		o.clients = defaultClients
 	}
-
-	root, err := serverRoot()
-	if err != nil {
-		return err
-	}
-	if o.dir, err = guardDir(root, *dir); err != nil {
-		return err
-	}
-	return seed(o, out)
+	return o, nil
 }
 
 func serverRoot() (string, error) {

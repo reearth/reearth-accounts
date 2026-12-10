@@ -34,6 +34,7 @@ const (
 	localIssuerID       = "accounts-local"
 	localAudience       = "reearth-accounts-local"
 	localClientID       = "cms"
+	localUserClientID   = "flow"
 	localIssuerPortSpec = "8091/tcp"
 	localUserSub        = "local-user"
 	chosenUserSub       = "chosen-user"
@@ -86,7 +87,10 @@ func localIssuerEnv(t *testing.T, issuer string) {
 	t.Helper()
 	auth, err := json.Marshal([]map[string]any{{"iss": issuer, "aud": []string{localAudience}}})
 	require.NoError(t, err)
-	callers, err := json.Marshal([]map[string]any{{"issuer": issuer, "client_id": localClientID, "name": localClientID, "act_as": []string{"integration"}}})
+	callers, err := json.Marshal([]map[string]any{
+		{"issuer": issuer, "client_id": localClientID, "name": localClientID, "act_as": []string{"integration"}},
+		{"issuer": issuer, "client_id": localUserClientID, "name": localUserClientID, "act_as": []string{"integration", "user"}},
+	})
 	require.NoError(t, err)
 	t.Setenv("SKIP_DOTENV", "1")
 	t.Setenv("K_SERVICE", "")
@@ -96,11 +100,11 @@ func localIssuerEnv(t *testing.T, issuer string) {
 	t.Setenv("REEARTH_ACCOUNTS_SERVICE_CALLERS", string(callers))
 }
 
-func clientCredentialsToken(t *testing.T, tokenURL string) string {
+func clientCredentialsToken(t *testing.T, tokenURL, clientID string) string {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	src, err := servicetoken.New(servicetoken.Config{TokenURL: tokenURL, ClientID: localClientID, Audience: localAudience, Key: key})
+	src, err := servicetoken.New(servicetoken.Config{TokenURL: tokenURL, ClientID: clientID, Audience: localAudience, Key: key})
 	require.NoError(t, err)
 	tok, err := src.Token(context.Background())
 	require.NoError(t, err)
@@ -207,7 +211,7 @@ func TestLocalIssuer(t *testing.T) {
 
 	asIntegration := "integration:" + svcIntegration.String()
 	byUser := `{ findByUser(userId: "` + svcOwnerUID.String() + `") { id } }`
-	tok := clientCredentialsToken(t, issuer+"/token")
+	tok := clientCredentialsToken(t, issuer+"/token", localClientID)
 
 	t.Run("client token has a deployed issuer's shape", func(t *testing.T) {
 		c := jwtClaims(t, tok)
@@ -239,7 +243,7 @@ func TestLocalIssuer(t *testing.T) {
 	})
 
 	t.Run("token fetched through another hostname is refused", func(t *testing.T) {
-		other := clientCredentialsToken(t, "http://127.0.0.1:"+port+"/"+localIssuerID+"/token")
+		other := clientCredentialsToken(t, "http://127.0.0.1:"+port+"/"+localIssuerID+"/token", localClientID)
 		assert.Equal(t, "http://127.0.0.1:"+port+"/"+localIssuerID, jwtClaims(t, other)["iss"])
 		status, body := postGraphQL(t, host, other, asIntegration, byUser)
 		assert.Equal(t, http.StatusUnauthorized, status, body)
@@ -256,6 +260,35 @@ func TestLocalIssuer(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(body), &res), body)
 		return res.Data.Me.ID
 	}
+
+	asUser := "user:" + svcOwnerUID.String()
+	ownProfileAndWorkspaces := `{ me { id } findByUser(userId: "` + svcOwnerUID.String() + `") { id } }`
+
+	t.Run("client with the user grant reads that user's profile and workspaces", func(t *testing.T) {
+		userClient := clientCredentialsToken(t, issuer+"/token", localUserClientID)
+		assert.Equal(t, localUserClientID+"@clients", jwtClaims(t, userClient)["sub"])
+
+		status, body := postGraphQL(t, host, userClient, asUser, ownProfileAndWorkspaces)
+		require.Equal(t, http.StatusOK, status, body)
+		var res struct {
+			Data struct {
+				Me         struct{ ID string }   `json:"me"`
+				FindByUser []struct{ ID string } `json:"findByUser"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(body), &res), body)
+		assert.Equal(t, svcOwnerUID.String(), res.Data.Me.ID)
+		var ids []string
+		for _, w := range res.Data.FindByUser {
+			ids = append(ids, w.ID)
+		}
+		assert.ElementsMatch(t, []string{svcWsOwned.String(), svcWsWritable.String(), svcWsNotAMember.String()}, ids)
+	})
+
+	t.Run("client without the user grant cannot act for a user", func(t *testing.T) {
+		status, body := postGraphQL(t, host, tok, asUser, ownProfileAndWorkspaces)
+		assert.Equal(t, http.StatusUnauthorized, status, body)
+	})
 
 	t.Run("user token from the mock is not a client token", func(t *testing.T) {
 		user := authorizationCodeToken(t, issuer)

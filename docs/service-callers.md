@@ -238,7 +238,7 @@ On a laptop, a service can make client calls to accounts with tokens from a loca
    cd server && make dev-seed
    ```
 
-   The command creates one RSA key for each local client in `server/.dev/service-callers/`, which git ignores. The default client is `cms`, with `act_as` `["integration"]`. To add clients, pass them as flags, such as `make dev-seed ARGS='-client cms=integration -client flow=integration'`. A second run keeps the existing keys. To replace them, run `make dev-seed ARGS=-rotate`.
+   The command creates one RSA key for each local client in `server/.dev/service-callers/`, which git ignores. With no `-client` flag, it registers two clients: `cms`, with `act_as` `["integration"]`, and `flow`, with `act_as` `["integration", "user"]`, so a laptop can make a call that acts for an integration and a call that acts for a user. To register other clients, pass each one as a flag, such as `make dev-seed ARGS='-client cms=integration -client my-service=integration,user'`. Any `-client` flag replaces the two defaults, so name every client that you need. A second run keeps the existing keys. To replace them, run `make dev-seed ARGS=-rotate`.
 
 3. Load the accounts config. The command writes `server/.dev/service-callers/accounts.env`, which sets three variables: `REEARTH_ACCOUNTS_LOCAL_ISSUER=true`, `REEARTH_AUTH` with one entry for the mock issuer, and `REEARTH_ACCOUNTS_SERVICE_CALLERS` with one entry for each client.
    - `reearth-accounts-dev` in `docker-compose.dev.yml` loads this file after `server/.env.docker` on every start once the file exists. The optional `env_file` entry needs Docker Compose 2.24 or later.
@@ -270,4 +270,4 @@ The local path does not test the identity provider's check of the client asserti
 
 The keys are for development only. Never register them, or the mock issuer, in a deployed environment. A deployed server refuses the mock issuer. The issuer is an `http` URL on a single-label host, which passes only with `REEARTH_ACCOUNTS_LOCAL_ISSUER`, and the server refuses that switch on Cloud Run and Kubernetes.
 
-`make test-integration` runs `TestLocalIssuer`, which starts the pinned image with this config and checks the token shape, a call that acts for an integration, the refusal without the switch, the refusal of a token fetched through another host name, a user token that is accepted as its user without `X-Reearth-Act-As` and refused with it, and the refusal of tokens from the unmapped grant types.
+`make test-integration` runs `TestLocalIssuer`, which starts the pinned image with this config and checks the token shape, a call that acts for an integration, a call that acts for a user and its refusal for a client without `user` in `act_as`, the refusal without the switch, the refusal of a token fetched through another host name, a user token that is accepted as its user without `X-Reearth-Act-As` and refused with it, and the refusal of tokens from the unmapped grant types.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -220,6 +221,37 @@ func TestSeed_EnvPassesReadConfigOnlyWithLocalIssuerSwitch(t *testing.T) {
 	t.Setenv("REEARTH_ACCOUNTS_LOCAL_ISSUER", "")
 	_, err = app.ReadConfig(false)
 	assert.ErrorContains(t, err, "untrusted token URL")
+}
+
+func TestParseArgs_DefaultClientsCoverIntegrationAndUserCalls(t *testing.T) {
+	o, err := parseArgs(nil)
+	require.NoError(t, err)
+	o.dir = t.TempDir()
+	out := seedInto(t, o)
+	assert.Contains(t, out, "client cms (act_as: integration)\n")
+	assert.Contains(t, out, "client flow (act_as: integration, user)\n")
+
+	var entries []struct {
+		ClientID string   `json:"client_id"`
+		ActAs    []string `json:"act_as"`
+	}
+	env := loadEnv(t, filepath.Join(o.dir, envFileName))
+	require.NoError(t, json.Unmarshal([]byte(env["REEARTH_ACCOUNTS_SERVICE_CALLERS"]), &entries))
+	granted := map[string][]string{}
+	for _, e := range entries {
+		granted[e.ClientID] = e.ActAs
+	}
+	assert.Equal(t, map[string][]string{"cms": {"integration"}, "flow": {"integration", "user"}}, granted)
+
+	var callers app.ServiceCallers
+	require.NoError(t, callers.Decode(env["REEARTH_ACCOUNTS_SERVICE_CALLERS"]))
+	assert.Len(t, callers, 2)
+}
+
+func TestParseArgs_ClientFlagReplacesTheDefaults(t *testing.T) {
+	o, err := parseArgs([]string{"-client", "my-service=user"})
+	require.NoError(t, err)
+	assert.Equal(t, []client{{id: "my-service", actAs: []string{"user"}}}, o.clients)
 }
 
 func TestGuardDir(t *testing.T) {
