@@ -178,8 +178,6 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		AuthConfigProvider: cfg.Config,
 		Photos:             photos,
 		UserLookupLimit:    lookups,
-		APIKey:             cfg.Config.RestAPIKey,
-		SyncSSOAPIKey:      cfg.Config.SyncSSOAPIKey,
 		SyncSSOAllowed: func(cc *adapter.ClientCall) bool {
 			return cfg.Config.ServiceCallers.CanSyncSSO(cc.Issuer, cc.Client.ID)
 		},

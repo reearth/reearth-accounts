@@ -27,10 +27,6 @@ type RouterConfig struct {
 	JWTMiddleware echo.MiddlewareFunc
 	// AuthConfigProvider exposes Auth0 settings for GET /api/auth/config.
 	AuthConfigProvider adapter.Auth0ConfigProvider
-	// APIKey is the M2M key for service-to-service routes (find-or-create, permissions/check).
-	APIKey string
-	// SyncSSOAPIKey is the dedicated M2M key for the sync-sso route.
-	SyncSSOAPIKey string
 	// SyncSSOAllowed reports whether a client may call sync-sso.
 	SyncSSOAllowed func(*adapter.ClientCall) bool
 	// Photos signs photo URLs.
@@ -63,11 +59,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 
 	base := []echo.MiddlewareFunc{AttachClient}
 	if cfg.JWTMiddleware != nil {
-		// Wrap so requests bearing the M2M API key skip JWT validation and reach
-		// APIKeyOrAuth (the API key is not a JWT, so the validator would otherwise
-		// reject it as malformed before APIKeyOrAuth ever runs). When no API key is
-		// configured this is a no-op.
-		base = append(base, skipJWTOnAPIKey(cfg.JWTMiddleware, cfg.APIKey, cfg.SyncSSOAPIKey))
+		base = append(base, cfg.JWTMiddleware)
 	}
 	if cfg.UsecaseMiddleware != nil {
 		base = append(base, cfg.UsecaseMiddleware)
@@ -86,7 +78,6 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	required := RequiredAuth(cfg.AuthResolver)
 	userOnly := RequiredUser(cfg.AuthResolver)
 	optional := OptionalAuth(cfg.AuthResolver)
-	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
 
 	api := e.Group("/api", base...)
@@ -122,12 +113,12 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/:id/restore", uh.Restore, userOnly)       // undo deactivate (maintainer-only)
 	api.POST("/users/signup", uh.Signup, optional)
 	api.POST("/users/signup-oidc", uh.SignupOIDC, optional)
-	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOGate(cfg.SyncSSOAPIKey, cfg.SyncSSOAllowed))
+	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, userOrSyncSSOClient(cfg.SyncSSOAllowed))
 	api.POST("/users/verifications", uh.CreateVerification, optional)
 	api.POST("/users/verify", uh.VerifyUser)
 	api.POST("/users/password-reset/start", uh.StartPasswordReset)
 	api.POST("/users/password-reset", uh.PasswordReset)
-	api.POST("/users/find-or-create", uh.FindOrCreate, optional, apikeyOrAuth)
+	api.POST("/users/find-or-create", uh.FindOrCreate, userOnly)
 	// PATCH /api/users/by-sub/:sub — JWT required; caller must hold the maintainer
 	// role (Cerbos, falling back to a direct Permittable check). Updates mutable
 	// user fields (name) by Firebase sub.
@@ -180,7 +171,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 
 	// --- Permission ---
 	ph := handlers.NewPermissionHandler()
-	api.POST("/permissions/check", ph.Check, optional, APIKeyOrAuth(cfg.APIKey, adapter.UserClients))
+	api.POST("/permissions/check", ph.Check, userOnly)
 
 	// No user or service auth: the HMAC signature is the only check.
 	api.POST("/policies/webhook", polh.Webhook)
@@ -220,12 +211,9 @@ func pathHasPrefix(c echo.Context, prefix string) bool {
 	return len(p) >= len(prefix) && p[:len(prefix)] == prefix
 }
 
-// syncSSOGate admits a client call that allow accepts, and otherwise a user or
-// the sync-sso key.
-func syncSSOGate(key string, allow func(*adapter.ClientCall) bool) echo.MiddlewareFunc {
-	keyOrAuth := APIKeyOrAuth(key, adapter.NoClients)
+// userOrSyncSSOClient admits a signed-in user, or a client call that allow accepts.
+func userOrSyncSSOClient(allow func(*adapter.ClientCall) bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		userOrKey := keyOrAuth(next)
 		return func(c echo.Context) error {
 			if cc := adapter.ClientCallOf(c.Request().Context()); cc != nil {
 				if allow != nil && allow(cc) {
@@ -236,7 +224,10 @@ func syncSSOGate(key string, allow func(*adapter.ClientCall) bool) echo.Middlewa
 				adapter.LogClientVerdict(c.Request().Context(), false)
 				return httpinternal.ErrClientRouteClosed
 			}
-			return userOrKey(c)
+			if httpinternal.User(c) == nil {
+				return httpinternal.ErrUnauthorized
+			}
+			return next(c)
 		}
 	}
 }

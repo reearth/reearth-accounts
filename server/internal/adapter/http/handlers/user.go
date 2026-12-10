@@ -628,7 +628,7 @@ func (h *UserHandler) SignupOIDC(c echo.Context) error {
 // SyncSSOUser godoc
 // @Tags User
 // @Summary Sync (provision) a SAML SSO user into accounts
-// @Description Send a user token, the sync-SSO API key, or a client token from a client registered with sync_sso, as Authorization: Bearer.
+// @Description Send a user token, or a client token from a client registered with sync_sso, as Authorization: Bearer.
 // @Security BearerAuth
 // @Accept json
 // @Produce json
@@ -756,7 +756,9 @@ func (h *UserHandler) PasswordReset(c echo.Context) error {
 
 // FindOrCreate godoc
 // @Tags User
-// @Summary Find or create a user (M2M or JWT)
+// @Summary Find or create a user
+// @Security BearerAuth
+// @Failure 401 {object} internal.ErrorResponse
 // @Accept json
 // @Produce json
 // @Param body body httpmodel.FindOrCreateRequest true "sub, iss, token"

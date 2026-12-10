@@ -231,7 +231,7 @@ definitions:
       email:
         description: |-
           Email is empty unless the caller is this user. Signup, verification,
-          maintainer-only routes and sync-sso called with its API key include it.
+          maintainer-only routes and sync-sso called by a client include it.
         type: string
       host:
         type: string
@@ -552,7 +552,7 @@ definitions:
       email:
         description: |-
           Email is empty unless the caller is this user. Signup, verification,
-          maintainer-only routes and sync-sso called with its API key include it.
+          maintainer-only routes and sync-sso called by a client include it.
         type: string
       host:
         type: string
@@ -1279,7 +1279,13 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/internal.ErrorResponse'
-      summary: Find or create a user (M2M or JWT)
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/internal.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Find or create a user
       tags:
       - User
   /api/users/me:
@@ -1649,8 +1655,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Send a user token, the sync-SSO API key, or a client token from
-        a client registered with sync_sso, as Authorization: Bearer.'
+      description: 'Send a user token, or a client token from a client registered
+        with sync_sso, as Authorization: Bearer.'
       parameters:
       - description: SSO user fields
         in: body

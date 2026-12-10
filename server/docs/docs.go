@@ -729,6 +729,11 @@ const docTemplate = `{
         },
         "/api/users/find-or-create": {
             "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "consumes": [
                     "application/json"
                 ],
@@ -738,7 +743,7 @@ const docTemplate = `{
                 "tags": [
                     "User"
                 ],
-                "summary": "Find or create a user (M2M or JWT)",
+                "summary": "Find or create a user",
                 "parameters": [
                     {
                         "description": "sub, iss, token",
@@ -756,6 +761,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/internal.ErrorResponse"
                         }
@@ -1334,7 +1345,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Send a user token, the sync-SSO API key, or a client token from a client registered with sync_sso, as Authorization: Bearer.",
+                "description": "Send a user token, or a client token from a client registered with sync_sso, as Authorization: Bearer.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2833,7 +2844,7 @@ const docTemplate = `{
                     }
                 },
                 "email": {
-                    "description": "Email is empty unless the caller is this user. Signup, verification,\nmaintainer-only routes and sync-sso called with its API key include it.",
+                    "description": "Email is empty unless the caller is this user. Signup, verification,\nmaintainer-only routes and sync-sso called by a client include it.",
                     "type": "string"
                 },
                 "host": {
@@ -3308,7 +3319,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "email": {
-                    "description": "Email is empty unless the caller is this user. Signup, verification,\nmaintainer-only routes and sync-sso called with its API key include it.",
+                    "description": "Email is empty unless the caller is this user. Signup, verification,\nmaintainer-only routes and sync-sso called by a client include it.",
                     "type": "string"
                 },
                 "host": {
