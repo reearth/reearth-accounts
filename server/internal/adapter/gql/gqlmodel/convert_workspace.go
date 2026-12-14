@@ -37,10 +37,14 @@ func ToWorkspace(
 		})
 	}
 
-	// Integration members are shown to signed-in users and service callers
-	// only, never to anonymous callers of the @public finders.
+	// Integration members are shown to signed-in users and registered clients
+	// only, never to anonymous callers of the @public finders. A registered
+	// client with no X-Reearth-Act-As header sees them too: a product service
+	// with no subject (such as CMS webhook dispatch for an anonymous or machine
+	// request) needs a workspace's integrations, and only trusted, registered
+	// services hold a client token.
 	integrationMembers := []*WorkspaceIntegrationMember{}
-	if adapter.User(ctx) != nil || adapter.Operator(ctx).IsService() {
+	if adapter.User(ctx) != nil || adapter.Operator(ctx).IsService() || adapter.ClientCallOf(ctx) != nil {
 		for iid, m := range integrationsMap {
 			integrationMembers = append(integrationMembers, &WorkspaceIntegrationMember{
 				IntegrationID: IDFrom(iid),

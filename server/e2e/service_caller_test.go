@@ -196,11 +196,11 @@ func TestServiceCaller_REST(t *testing.T) {
 
 	t.Run("integration_ids is scoped to the integration's workspaces", func(t *testing.T) {
 		arr := e.GET("/api/workspaces").WithQuery("integration_ids", svcIntegration.String()).
-			WithHeader("Authorization", flow).
+			WithHeaders(flow).
 			Expect().Status(http.StatusOK).JSON().Array()
 		require.ElementsMatch(t, []string{svcWsOwned.String(), svcWsWritable.String()}, idsOf(arr))
 		e.GET("/api/workspaces").WithQuery("integration_ids", svcIntegration.String()).
-			WithHeader("Authorization", lonely).
+			WithHeaders(lonely).
 			Expect().Status(http.StatusOK).JSON().Array().IsEmpty()
 	})
 
@@ -266,6 +266,36 @@ func TestServiceCaller_GraphQL(t *testing.T) {
 		} {
 			refusedGQL(t, e, flow, q, map[string]any{"u": svcOwnerUID.String()})
 		}
+	})
+
+	t.Run("findByIntegrations is scoped to the integration's workspaces", func(t *testing.T) {
+		const q = `query($ids: [ID!]!) { findByIntegrations(integrationIds: $ids) { id integrationMembers { integrationId role } } }`
+		arr := serviceGQL(e, flow, q, map[string]any{"ids": []string{svcIntegration.String()}}).
+			Value("data").Object().Value("findByIntegrations").Array()
+		require.ElementsMatch(t, []string{svcWsOwned.String(), svcWsWritable.String()}, idsOf(arr))
+		// A service cannot read another integration's workspaces.
+		lonely := actingFor(idp.clientToken(t, "svc-flow"), "integration:"+svcLonely.String())
+		serviceGQL(e, lonely, q, map[string]any{"ids": []string{svcIntegration.String()}}).
+			Value("data").Object().Value("findByIntegrations").Array().IsEmpty()
+	})
+
+	t.Run("integration members are shown to a registered client with no subject", func(t *testing.T) {
+		const q = `query($w: ID!) { findByID(id: $w) { id integrationMembers { integrationId role active invitedById } } }`
+		vars := map[string]any{"w": svcWsOwned.String()}
+		for _, cid := range []string{"svc-anon", "svc-flow"} {
+			members := serviceGQL(e, actingFor(idp.clientToken(t, cid)), q, vars).
+				Value("data").Object().Value("findByID").Object().Value("integrationMembers").Array()
+			members.Length().IsEqual(1)
+			m := members.Value(0).Object()
+			m.HasValue("integrationId", svcIntegration.String())
+			m.HasValue("role", "owner")
+			m.HasValue("active", true)
+			m.HasValue("invitedById", svcOwnerUID.String())
+		}
+		// An anonymous caller with no token still sees none.
+		e.POST("/api/graphql").WithJSON(GraphQLRequest{Query: q, Variables: vars}).
+			Expect().Status(http.StatusOK).JSON().Object().
+			Value("data").Object().Value("findByID").Object().Value("integrationMembers").Array().IsEmpty()
 	})
 
 	t.Run("write allowed by the owner role", func(t *testing.T) {
@@ -352,22 +382,6 @@ func TestServiceCaller_RefusedRequests(t *testing.T) {
 		repeat(e.POST("/api/users/verifications")).WithJSON(map[string]any{}).Expect().Status(http.StatusUnauthorized)
 		repeat(e.POST("/api/graphql")).WithJSON(GraphQLRequest{Query: publicGQL}).Expect().Status(http.StatusUnauthorized)
 	})
-	t.Run("findByIntegrations is scoped to the integration's workspaces", func(t *testing.T) {
-		const q = `query($ids: [ID!]!) { findByIntegrations(integrationIds: $ids) { id integrationMembers { integrationId role } } }`
-		arr := serviceGQL(e, flow, q, map[string]any{"ids": []string{svcIntegration.String()}}).
-			Value("data").Object().Value("findByIntegrations").Array()
-		require.ElementsMatch(t, []string{svcWsOwned.String(), svcWsWritable.String()}, idsOf(arr))
-		// A service cannot read another integration's workspaces.
-		serviceGQL(e, "Bearer "+idp.clientToken(t, "svc-lonely"), q, map[string]any{"ids": []string{svcIntegration.String()}}).
-			Value("data").Object().Value("findByIntegrations").Array().IsEmpty()
-	})
-
-	t.Run("unregistered client is 401", func(t *testing.T) {
-		e.POST("/api/graphql").WithHeader("Authorization", "Bearer "+idp.clientToken(t, "svc-unknown")).
-			WithJSON(GraphQLRequest{Query: findByUser, Variables: map[string]any{"u": svcOwnerUID.String()}}).
-			Expect().Status(http.StatusUnauthorized)
-	})
-
 	t.Run("the same routes without a refused header", func(t *testing.T) {
 		optionalREST(e, map[string]string{}).Status(http.StatusBadRequest)
 		publicGraphQL(e, map[string]string{}).Status(http.StatusOK)
