@@ -64,6 +64,9 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 		if err := i.ensureUserIDFree(ctx, param.UserID); err != nil {
 			return nil, err
 		}
+		if err := i.ensureWorkspaceIDFree(ctx, param.WorkspaceID); err != nil {
+			return nil, err
+		}
 
 		u, ws, err := workspace.Init(workspace.InitParams{
 			Email:       param.Email,
@@ -169,6 +172,9 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 			return nil, user.ErrDuplicatedUser
 		}
 		if err := i.ensureUserIDFree(ctx, param.User.UserID); err != nil {
+			return nil, err
+		}
+		if err := i.ensureWorkspaceIDFree(ctx, param.User.WorkspaceID); err != nil {
 			return nil, err
 		}
 
@@ -549,6 +555,20 @@ func (i *User) ensureUserIDFree(ctx context.Context, uid *user.ID) error {
 		return err
 	}
 	return interfaces.ErrUserAlreadyExists
+}
+
+func (i *User) ensureWorkspaceIDFree(ctx context.Context, wid *workspace.ID) error {
+	if wid == nil {
+		return nil
+	}
+	_, err := i.repos.Workspace.FindByID(ctx, *wid)
+	if errors.Is(err, rerror.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return interfaces.ErrWorkspaceAlreadyExists
 }
 
 func (i *User) verifySignupSecret(secret *string) error {

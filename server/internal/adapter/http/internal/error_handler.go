@@ -109,7 +109,8 @@ func mapError(err error) *ErrorResponse {
 		return &ErrorResponse{Status: http.StatusNotFound, Message: "not found", Description: "the requested resource was not found"}
 	case errors.Is(err, interfaces.ErrUserAlreadyExists),
 		errors.Is(err, interfaces.ErrUserAliasAlreadyExists),
-		errors.Is(err, interfaces.ErrWorkspaceAliasAlreadyExists):
+		errors.Is(err, interfaces.ErrWorkspaceAliasAlreadyExists),
+		errors.Is(err, interfaces.ErrWorkspaceAlreadyExists):
 		return &ErrorResponse{Status: http.StatusConflict, Message: "conflict", Description: err.Error(), Err: err}
 	case errors.Is(err, ErrForbidden),
 		errors.Is(err, interfaces.ErrPermissionDenied),
