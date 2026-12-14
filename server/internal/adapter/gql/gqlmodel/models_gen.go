@@ -374,13 +374,10 @@ type VerifyUserInput struct {
 }
 
 type Workspace struct {
-	ID      ID                `json:"id"`
-	Name    string            `json:"name"`
-	Alias   string            `json:"alias"`
-	Members []WorkspaceMember `json:"members"`
-	// The integrations that are members, including disabled ones (active: false).
-	// members lists user members only (ADR-0001 decision 6.2). Empty for an
-	// anonymous caller.
+	ID                 ID                            `json:"id"`
+	Name               string                        `json:"name"`
+	Alias              string                        `json:"alias"`
+	Members            []WorkspaceMember             `json:"members"`
 	IntegrationMembers []*WorkspaceIntegrationMember `json:"integrationMembers"`
 	Metadata           *WorkspaceMetadata            `json:"metadata"`
 	Personal           bool                          `json:"personal"`

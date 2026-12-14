@@ -2109,11 +2109,6 @@ extend type Mutation {
     name: String!
     alias: String!
     members: [WorkspaceMember!]!
-    """
-    The integrations that are members, including disabled ones (active: false).
-    members lists user members only (ADR-0001 decision 6.2). Empty for an
-    anonymous caller.
-    """
     integrationMembers: [WorkspaceIntegrationMember!]!
     metadata: WorkspaceMetadata!
     personal: Boolean!
@@ -2305,11 +2300,7 @@ extend type Query {
     findByName(name: String!): Workspace @client(as: [INTEGRATION])
     findByAlias(alias: String!): Workspace @public @client(as: [INTEGRATION])
     findByUser(userId: ID!): [Workspace] @client(as: [INTEGRATION, USER])
-    """
-    The active workspaces where any of the integrations is a member, limited to
-    those the caller can read. At most 100 IDs.
-    """
-    findByIntegrations(integrationIds: [ID!]!): [Workspace!]!
+    findByIntegrations(integrationIds: [ID!]!): [Workspace!]! @client(as: [INTEGRATION, USER])
     findByUserWithPagination(userId: ID!, pagination: Pagination!): WorkspacesWithPagination! @client(as: [INTEGRATION, USER])
     "Looks a workspace up by exactly one of id or alias. Returns null when none matches."
     publicWorkspace(id: ID, alias: String): PublicWorkspace @public @client(as: [INTEGRATION])
@@ -3508,6 +3499,8 @@ func (ec *executionContext) fieldContext_IntegrationWorkspace_workspace(_ contex
 				return ec.fieldContext_Workspace_alias(ctx, field)
 			case "members":
 				return ec.fieldContext_Workspace_members(ctx, field)
+			case "integrationMembers":
+				return ec.fieldContext_Workspace_integrationMembers(ctx, field)
 			case "metadata":
 				return ec.fieldContext_Workspace_metadata(ctx, field)
 			case "personal":
