@@ -89,7 +89,7 @@ func (i *Scim) removePermittable(ctx context.Context, workspaceID workspace.ID, 
 	}
 	before := p.UpdatedAt()
 	p.RemoveWorkspaceRole(workspaceID)
-	if p.UpdatedAt() == before {
+	if p.UpdatedAt().Equal(before) {
 		return nil
 	}
 	return i.permittableRepo.Save(ctx, *p)
@@ -172,6 +172,9 @@ func (i *Scim) DeprovisionScimUserByUserID(ctx context.Context, workspaceID work
 }
 
 func (i *Scim) GenerateScimToken(ctx context.Context, workspaceID workspace.ID, operator *workspace.Operator) (string, error) {
+	if !operator.IsUserSelf() {
+		return "", interfaces.ErrInvalidOperator
+	}
 	return Run1(ctx, operator, i.repos, Usecase().Transaction().WithMaintainableWorkspaces(workspaceID), func(ctx context.Context) (string, error) {
 		ws, err := i.repos.Workspace.FindByIDForUpdate(ctx, workspaceID)
 		if err != nil {
@@ -212,6 +215,9 @@ func (i *Scim) GenerateScimToken(ctx context.Context, workspaceID workspace.ID, 
 }
 
 func (i *Scim) GetScimConfig(ctx context.Context, workspaceID workspace.ID, operator *workspace.Operator) (*workspace.ScimConfig, error) {
+	if !operator.IsUserSelf() {
+		return nil, interfaces.ErrInvalidOperator
+	}
 	return Run1(ctx, operator, i.repos, Usecase().WithMaintainableWorkspaces(workspaceID), func(ctx context.Context) (*workspace.ScimConfig, error) {
 		ws, err := i.repos.Workspace.FindByID(ctx, workspaceID)
 		if err != nil {
@@ -424,6 +430,19 @@ func (i *Scim) ProvisionScimUser(ctx context.Context, param interfaces.Provision
 		if err != nil {
 			return nil, err
 		}
+		roleSelf, err := i.findRole(ctx, role.RoleSelf.String())
+		if err != nil {
+			return nil, err
+		}
+		roleOwner, err := i.findRole(ctx, role.RoleOwner.String())
+		if err != nil {
+			return nil, err
+		}
+		if !param.Disabled {
+			if _, err := i.findRole(ctx, roleType.String()); err != nil {
+				return nil, err
+			}
+		}
 		if err := i.repos.User.Create(ctx, newUser); err != nil {
 			return nil, err
 		}
@@ -434,14 +453,6 @@ func (i *Scim) ProvisionScimUser(ctx context.Context, param interfaces.Provision
 		// Bootstrap permittable with the self role and personal workspace owner
 		// role, mirroring what normal signup paths do so the user can access
 		// their own personal workspace through Cerbos.
-		roleSelf, err := i.findRole(ctx, role.RoleSelf.String())
-		if err != nil {
-			return nil, err
-		}
-		roleOwner, err := i.findRole(ctx, role.RoleOwner.String())
-		if err != nil {
-			return nil, err
-		}
 		personalWsRole := permittable.NewWorkspaceRole(personalWS.ID(), roleOwner.ID())
 		perm := permittable.New().NewID().
 			RoleIDs([]id.RoleID{roleSelf.ID()}).
@@ -505,6 +516,9 @@ func (i *Scim) ReactivateScimUserByUserID(ctx context.Context, workspaceID works
 }
 
 func (i *Scim) RevokeScimToken(ctx context.Context, workspaceID workspace.ID, operator *workspace.Operator) error {
+	if !operator.IsUserSelf() {
+		return interfaces.ErrInvalidOperator
+	}
 	return Run0(ctx, operator, i.repos, Usecase().Transaction().WithMaintainableWorkspaces(workspaceID), func(ctx context.Context) error {
 		ws, err := i.repos.Workspace.FindByIDForUpdate(ctx, workspaceID)
 		if err != nil {
@@ -682,6 +696,9 @@ func (i *Scim) SyncScimGroup(ctx context.Context, workspaceID workspace.ID, _, g
 }
 
 func (i *Scim) UpdateScimConfig(ctx context.Context, workspaceID workspace.ID, enabled bool, groupRoleMapping map[string]role.RoleType, operator *workspace.Operator) (*workspace.ScimConfig, error) {
+	if !operator.IsUserSelf() {
+		return nil, interfaces.ErrInvalidOperator
+	}
 	return Run1(ctx, operator, i.repos, Usecase().Transaction().WithMaintainableWorkspaces(workspaceID), func(ctx context.Context) (*workspace.ScimConfig, error) {
 		ws, err := i.repos.Workspace.FindByIDForUpdate(ctx, workspaceID)
 		if err != nil {
@@ -771,7 +788,7 @@ func (i *Scim) SetWorkspaceScimAvailable(ctx context.Context, workspaceID worksp
 // checkMaintainerPermission gates admin SCIM operations to platform-level
 // maintainer/owner principals, mirroring the same check used by User.Deactivate.
 func (i *Scim) checkMaintainerPermission(ctx context.Context, operator *workspace.Operator) error {
-	if operator == nil || operator.User == nil {
+	if !operator.IsUserSelf() {
 		return interfaces.ErrPermissionDenied
 	}
 

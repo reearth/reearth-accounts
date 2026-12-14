@@ -408,7 +408,7 @@ func TestTransferOwner_DatabaseConflictIsTransactionError(t *testing.T) {
 				b.ID(): {Role: role.RoleWriter},
 			})
 			f := newTransferFixture(t, ws, a, b)
-			var wsRepo workspace.Repo = f.wsRepo
+			wsRepo := f.wsRepo
 			if tt.saveErr != nil {
 				wsRepo = failingSaveWorkspaceRepo{Repo: f.wsRepo, err: tt.saveErr}
 			}

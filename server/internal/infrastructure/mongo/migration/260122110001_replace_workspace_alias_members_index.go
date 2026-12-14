@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/mongodoc"
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -38,7 +39,7 @@ func AddWorkspaceMembersHash(ctx context.Context, c DBClient) error {
 	if err != nil {
 		return fmt.Errorf("failed to count workspaces without members_hash: %w", err)
 	}
-	fmt.Printf("Workspaces without members_hash field: %d\n", missingHashCount)
+	applog.Info(ctx, "Workspaces without members_hash field", applog.Collection("workspace"), applog.Count(int(missingHashCount)))
 
 	// Get all workspaces that don't have members_hash field
 	cursor, err := col.Find(ctx, bson.M{"members_hash": bson.M{"$exists": false}})
@@ -49,7 +50,7 @@ func AddWorkspaceMembersHash(ctx context.Context, c DBClient) error {
 		_ = cursor.Close(ctx)
 	}()
 
-	fmt.Printf("Starting to process workspaces without members_hash field...\n")
+	applog.Info(ctx, "Starting to process workspaces without members_hash field", applog.Collection("workspace"))
 	updateCount := 0
 	var bulkWrites []mongo.WriteModel
 
@@ -61,7 +62,7 @@ func AddWorkspaceMembersHash(ctx context.Context, c DBClient) error {
 		}
 
 		if err := cursor.Decode(&doc); err != nil {
-			fmt.Printf("Warning: failed to decode workspace document: %v\n", err)
+			applog.Warn(ctx, "failed to decode workspace document", applog.Err(err))
 			continue
 		}
 
@@ -70,7 +71,7 @@ func AddWorkspaceMembersHash(ctx context.Context, c DBClient) error {
 		integrations := convertToWorkspaceMemberDocument(doc.Integrations)
 		membersHash, err := mongodoc.ComputeWorkspaceMembersHash(members, integrations)
 		if err != nil {
-			fmt.Printf("Warning: failed to compute members_hash for workspace %s: %v\n", doc.ID.Hex(), err)
+			applog.Warn(ctx, "failed to compute members_hash for workspace", applog.WorkspaceID(doc.ID.Hex()), applog.Err(err))
 			continue
 		}
 
@@ -101,7 +102,7 @@ func AddWorkspaceMembersHash(ctx context.Context, c DBClient) error {
 		return fmt.Errorf("cursor error: %w", err)
 	}
 
-	fmt.Printf("Updated %d workspaces with members_hash field\n", updateCount)
+	applog.Info(ctx, "Updated workspaces with members_hash field", applog.Collection("workspace"), applog.Count(updateCount))
 	return nil
 }
 
@@ -111,9 +112,9 @@ func ReplaceWorkspaceAliasMembersIndex(ctx context.Context, c DBClient) error {
 	// Drop the old problematic index
 	_, err := col.Indexes().DropOne(ctx, "alias_members_case_insensitive_unique")
 	if err != nil {
-		fmt.Printf("Warning: failed to drop old index (might not exist): %v\n", err)
+		applog.Warn(ctx, "failed to drop old index (might not exist)", applog.Collection("workspace"), applog.IndexName("alias_members_case_insensitive_unique"), applog.Err(err))
 	} else {
-		fmt.Println("Dropped old alias_members index")
+		applog.Info(ctx, "Dropped old alias_members index", applog.Collection("workspace"), applog.IndexName("alias_members_case_insensitive_unique"))
 	}
 
 	// Create new compound index with alias and members_hash
@@ -133,6 +134,6 @@ func ReplaceWorkspaceAliasMembersIndex(ctx context.Context, c DBClient) error {
 		return fmt.Errorf("failed to create new compound unique index on workspace.alias+members_hash: %w", err)
 	}
 
-	fmt.Println("Created new compound unique case-insensitive index on workspace.alias+members_hash")
+	applog.Info(ctx, "Created new compound unique case-insensitive index on workspace.alias+members_hash", applog.Collection("workspace"), applog.IndexName("alias_members_hash_case_insensitive_unique"))
 	return nil
 }

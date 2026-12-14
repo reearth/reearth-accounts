@@ -290,19 +290,19 @@ func TestPolicyAcceptance_ServiceCallerRefused(t *testing.T) {
 		Auth:                app.AuthConfigs{{ISS: idp.issuer(), AUD: []string{svcAudience}, JWKSURI: &jwks}},
 		PolicyWebhookSecret: webhookSecret,
 	}
-	callers, err := json.Marshal([]map[string]string{{"issuer": idp.issuer(), "client_id": "svc-flow", "integration_id": svcIntegration.String()}})
+	callers, err := json.Marshal([]map[string]any{{"issuer": idp.issuer(), "client_id": "svc-flow", "name": "flow-app", "act_as": []string{"integration"}}})
 	require.NoError(t, err)
 	require.NoError(t, cfg.ServiceCallers.Decode(string(callers)))
 	e, r := StartServerNoDebug(t, cfg, false, seedServiceCallers)
 	deliverPolicies(t, e, upcomingTosPayload(time.Now().Truncate(time.Second)))
-	auth := "Bearer " + idp.clientToken(t, "svc-flow")
+	auth := actingFor(idp.clientToken(t, "svc-flow"), "integration:"+svcIntegration.String())
 
-	serviceGQL(e, auth, acceptMutation, acceptInput("tos", tosCurrent)).Value("errors").Array().NotEmpty()
-	e.POST("/api/users/me/policies/accept").WithHeader("Authorization", auth).
+	refusedGQL(t, e, auth, acceptMutation, acceptInput("tos", tosCurrent))
+	e.POST("/api/users/me/policies/accept").WithHeaders(auth).
 		WithJSON(map[string]any{"policies": acceptInput("tos", tosCurrent)["input"]}).
-		Expect().Status(http.StatusUnauthorized)
-	e.GET("/api/users/me/policies").WithHeader("Authorization", auth).
-		Expect().Status(http.StatusUnauthorized)
+		Expect().Status(http.StatusForbidden)
+	e.GET("/api/users/me/policies").WithHeaders(auth).
+		Expect().Status(http.StatusForbidden)
 
 	as, err := r.PolicyAcceptance.FindByUser(context.Background(), svcOwnerUID)
 	require.NoError(t, err)

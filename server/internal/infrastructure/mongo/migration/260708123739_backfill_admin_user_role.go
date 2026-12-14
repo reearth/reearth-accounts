@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"go.mongodb.org/mongo-driver/bson"
 )
 
@@ -26,6 +27,6 @@ func BackfillAdminUserRole(ctx context.Context, c DBClient) error {
 	if err != nil {
 		return fmt.Errorf("failed to backfill adminuser.role: %w", err)
 	}
-	fmt.Printf("Backfilled adminuser.role=system_admin for %d approved users\n", res.ModifiedCount)
+	applog.Info(ctx, "Backfilled adminuser.role=system_admin for approved users", applog.Collection("adminuser"), applog.Count(int(res.ModifiedCount)))
 	return nil
 }

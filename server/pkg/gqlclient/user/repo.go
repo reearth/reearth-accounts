@@ -73,6 +73,7 @@ type Repo interface {
 	FindByID(ctx context.Context, id string) (*user.User, error)
 	FindByIDs(ctx context.Context, ids []string) ([]*user.User, error)
 	FindByNameOrAlias(ctx context.Context, nameOrAlias string) ([]*user.User, error)
+	FindPublicByIDs(ctx context.Context, ids []string) ([]PublicUser, error)
 	FindByNameOrEmail(ctx context.Context, nameOrEmail string) (*user.User, error)
 	FindMe(ctx context.Context) (*user.User, error)
 	FindUsersByIDsWithPagination(ctx context.Context, id []string, alias string, page, size int64) (user.List, int, error)
@@ -163,6 +164,23 @@ func (r *userRepo) FindByID(ctx context.Context, id string) (*user.User, error) 
 		Workspace(wid).
 		Metadata(gqlmodel.ToUserMetadata(q.User.Metadata)).
 		Build()
+}
+
+// FindPublicByIDs reads users' public profiles, which needs no token. Unknown
+// IDs are left out. The server takes at most 100 IDs.
+func (r *userRepo) FindPublicByIDs(ctx context.Context, ids []string) ([]PublicUser, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	graphqlIDs := make([]graphql.ID, 0, len(ids))
+	for _, id := range ids {
+		graphqlIDs = append(graphqlIDs, graphql.ID(id))
+	}
+	var q publicUsersQuery
+	if err := r.client.Query(ctx, &q, map[string]interface{}{"ids": graphqlIDs}); err != nil {
+		return nil, gqlerror.ReturnAccountsError(ctx, err)
+	}
+	return toPublicUsers(q.PublicUsers)
 }
 
 func (r *userRepo) FindByIDs(ctx context.Context, ids []string) ([]*user.User, error) {

@@ -64,6 +64,108 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/integrations/self/workspaces": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Only a registered client token with X-Reearth-Act-As: integration:\u003cid\u003e may call this.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integration"
+                ],
+                "summary": "List the acting integration's workspaces and roles",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "integration:\u003cid\u003e",
+                        "name": "X-Reearth-Act-As",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpmodel.IntegrationWorkspacesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Call this when the integration is deleted. Each workspace is left on its own, so the response is 200 even when some fail: they are listed in failed_workspace_ids. Retrying is safe and removes only what is left. Leaving needs no role. Only a registered client token with X-Reearth-Act-As: integration:\u003cid\u003e may call this.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integration"
+                ],
+                "summary": "Remove the acting integration from all its workspaces",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "integration:\u003cid\u003e",
+                        "name": "X-Reearth-Act-As",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpmodel.LeaveAllWorkspacesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/maintenance/run": {
             "post": {
                 "description": "Sweeps the mail outbox, runs retention steps and sends due mail for up to 30 seconds, then reports the counts. For a scheduler. Returns 404 when REEARTH_ACCOUNTS_MAINTENANCE_KEY is unset.",
@@ -121,7 +223,7 @@ const docTemplate = `{
                 "tags": [
                     "Permission"
                 ],
-                "summary": "Check a permission for the current user",
+                "summary": "Check a permission for the current user, or for the user a client acts for",
                 "parameters": [
                     {
                         "description": "service/resource/action",
@@ -142,6 +244,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/internal.ErrorResponse"
                         }
@@ -2546,6 +2654,54 @@ const docTemplate = `{
                 }
             }
         },
+        "httpmodel.IntegrationWorkspaceResponse": {
+            "type": "object",
+            "properties": {
+                "alias": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpmodel.IntegrationWorkspacesResponse": {
+            "type": "object",
+            "properties": {
+                "integration_id": {
+                    "type": "string"
+                },
+                "workspaces": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/httpmodel.IntegrationWorkspaceResponse"
+                    }
+                }
+            }
+        },
+        "httpmodel.LeaveAllWorkspacesResponse": {
+            "type": "object",
+            "properties": {
+                "failed_workspace_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "removed_workspace_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "httpmodel.MFAEnrollResponse": {
             "type": "object",
             "properties": {
@@ -2676,6 +2832,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "auths": {
+                    "description": "Auths lists the user's login providers. Like Email, it is empty unless\nthe caller is this user.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -3144,6 +3301,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "auths": {
+                    "description": "Auths lists the user's login providers. Like Email, it is empty unless\nthe caller is this user.",
                     "type": "array",
                     "items": {
                         "type": "string"

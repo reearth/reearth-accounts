@@ -334,7 +334,7 @@ func generateERDiagram(collections []Collection) string {
 
 	// Generate entities
 	for _, coll := range collections {
-		sb.WriteString(fmt.Sprintf("    %s {\n", capitalize(coll.Name)))
+		fmt.Fprintf(&sb, "    %s {\n", capitalize(coll.Name))
 		for _, prop := range coll.Properties {
 			constraint := ""
 			if prop.IsPK {
@@ -353,13 +353,13 @@ func generateERDiagram(collections []Collection) string {
 			}
 
 			if constraint != "" && comment != "" {
-				sb.WriteString(fmt.Sprintf("        %s %s %s %s\n", prop.Type, prop.Name, constraint, comment))
+				fmt.Fprintf(&sb, "        %s %s %s %s\n", prop.Type, prop.Name, constraint, comment)
 			} else if constraint != "" {
-				sb.WriteString(fmt.Sprintf("        %s %s %s\n", prop.Type, prop.Name, constraint))
+				fmt.Fprintf(&sb, "        %s %s %s\n", prop.Type, prop.Name, constraint)
 			} else if comment != "" {
-				sb.WriteString(fmt.Sprintf("        %s %s %s\n", prop.Type, prop.Name, comment))
+				fmt.Fprintf(&sb, "        %s %s %s\n", prop.Type, prop.Name, comment)
 			} else {
-				sb.WriteString(fmt.Sprintf("        %s %s\n", prop.Type, prop.Name))
+				fmt.Fprintf(&sb, "        %s %s\n", prop.Type, prop.Name)
 			}
 		}
 		sb.WriteString("    }\n\n")

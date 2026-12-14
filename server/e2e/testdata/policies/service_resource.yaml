@@ -8,3 +8,16 @@ resourcePolicy:
     effect: EFFECT_ALLOW
     roles:
     - role1
+  - actions:
+    - edit
+    effect: EFFECT_ALLOW
+    roles:
+    - workspace_editor
+  - actions:
+    - read_with_token
+    effect: EFFECT_ALLOW
+    roles:
+    - role1
+    condition:
+      match:
+        expr: has(request.auxData.jwt)

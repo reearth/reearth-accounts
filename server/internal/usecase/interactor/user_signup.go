@@ -64,6 +64,9 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 		if err := i.ensureUserIDFree(ctx, param.UserID); err != nil {
 			return nil, err
 		}
+		if err := i.ensureWorkspaceIDFree(ctx, param.WorkspaceID); err != nil {
+			return nil, err
+		}
 
 		u, ws, err := workspace.Init(workspace.InitParams{
 			Email:       param.Email,
@@ -81,6 +84,17 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 		vr := user.NewVerification()
 		u.SetVerification(vr)
 
+		// Find or create required roles (auto-create when MockAuth is enabled)
+		roleSelf, err := i.findOrCreateRole(ctx, interfaces.RoleSelf, param.MockAuth)
+		if err != nil {
+			return nil, err
+		}
+
+		roleOwner, err := i.findOrCreateRole(ctx, role.RoleOwner.String(), param.MockAuth)
+		if err != nil {
+			return nil, err
+		}
+
 		if err = i.repos.User.Create(ctx, u); err != nil {
 			if errors.Is(err, user.ErrDuplicatedUser) {
 				return nil, interfaces.ErrUserAlreadyExists
@@ -94,17 +108,6 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 			if errors.Is(err, workspace.ErrDuplicateWorkspaceAlias) {
 				return nil, interfaces.ErrWorkspaceAliasAlreadyExists
 			}
-			return nil, err
-		}
-
-		// Find or create required roles (auto-create when MockAuth is enabled)
-		roleSelf, err := i.findOrCreateRole(ctx, interfaces.RoleSelf, param.MockAuth)
-		if err != nil {
-			return nil, err
-		}
-
-		roleOwner, err := i.findOrCreateRole(ctx, role.RoleOwner.String(), param.MockAuth)
-		if err != nil {
 			return nil, err
 		}
 
@@ -171,6 +174,9 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 		if err := i.ensureUserIDFree(ctx, param.User.UserID); err != nil {
 			return nil, err
 		}
+		if err := i.ensureWorkspaceIDFree(ctx, param.User.WorkspaceID); err != nil {
+			return nil, err
+		}
 
 		// Initialize user and ws
 		u, ws, err := workspace.Init(workspace.InitParams{
@@ -186,16 +192,7 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 			return nil, err
 		}
 
-		if err = i.repos.User.Create(ctx, u); err != nil {
-			return nil, err
-		}
-
-		if err = i.repos.Workspace.Save(ctx, ws); err != nil {
-			return nil, err
-		}
-
-		// Find or create required roles (auto-create when MockAuth is enabled)
-		// Note: SignupOIDC doesn't have MockAuth param, so roles must exist in DB
+		// Roles must already exist: unlike Signup, this path has no MockAuth to create them.
 		roleSelf, err := i.repos.Role.FindByName(ctx, interfaces.RoleSelf)
 		if err != nil {
 			return nil, err
@@ -203,6 +200,14 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 
 		roleOwner, err := i.repos.Role.FindByName(ctx, role.RoleOwner.String())
 		if err != nil {
+			return nil, err
+		}
+
+		if err = i.repos.User.Create(ctx, u); err != nil {
+			return nil, err
+		}
+
+		if err = i.repos.Workspace.Save(ctx, ws); err != nil {
 			return nil, err
 		}
 
@@ -254,6 +259,16 @@ func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserPara
 			return nil, err
 		}
 
+		roleSelf, err := i.repos.Role.FindByName(ctx, interfaces.RoleSelf)
+		if err != nil {
+			return nil, err
+		}
+
+		roleOwner, err := i.repos.Role.FindByName(ctx, role.RoleOwner.String())
+		if err != nil {
+			return nil, err
+		}
+
 		if err = i.repos.User.Create(ctx, u); err != nil {
 			if errors.Is(err, user.ErrDuplicatedUser) {
 				return nil, interfaces.ErrUserAlreadyExists
@@ -264,16 +279,6 @@ func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserPara
 			if errors.Is(err, workspace.ErrDuplicateWorkspaceAlias) {
 				return nil, interfaces.ErrWorkspaceAliasAlreadyExists
 			}
-			return nil, err
-		}
-
-		roleSelf, err := i.repos.Role.FindByName(ctx, interfaces.RoleSelf)
-		if err != nil {
-			return nil, err
-		}
-
-		roleOwner, err := i.repos.Role.FindByName(ctx, role.RoleOwner.String())
-		if err != nil {
 			return nil, err
 		}
 
@@ -550,6 +555,20 @@ func (i *User) ensureUserIDFree(ctx context.Context, uid *user.ID) error {
 		return err
 	}
 	return interfaces.ErrUserAlreadyExists
+}
+
+func (i *User) ensureWorkspaceIDFree(ctx context.Context, wid *workspace.ID) error {
+	if wid == nil {
+		return nil
+	}
+	_, err := i.repos.Workspace.FindByID(ctx, *wid)
+	if errors.Is(err, rerror.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return interfaces.ErrWorkspaceAlreadyExists
 }
 
 func (i *User) verifySignupSecret(secret *string) error {

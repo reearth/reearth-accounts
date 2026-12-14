@@ -17,6 +17,8 @@ import (
 type RouterConfig struct {
 	// AuthResolver reuses app/auth.go's FindBySub + operator builder pipeline.
 	AuthResolver AuthResolver
+	// ClientResolver classifies client calls for ClientGate. Required.
+	ClientResolver ClientResolver
 	// CacheControl sets response cache headers (e.g. Cache-Control: private) on all REST responses.
 	CacheControl echo.MiddlewareFunc
 	// UsecaseMiddleware attaches *interfaces.Container to context (same as GraphQL path).
@@ -68,6 +70,13 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	if cfg.UsecaseMiddleware != nil {
 		base = append(base, cfg.UsecaseMiddleware)
 	}
+	if cfg.ClientResolver == nil {
+		panic("RouterConfig.ClientResolver is required")
+	}
+	// After the usecase middleware, which filters the repos when the context
+	// already carries an operator. The gate attaches the client's operator, so
+	// with the gate first an integration's GET /api/workspaces?ids= answers 404.
+	base = append(base, ClientGate(cfg.ClientResolver, clientRoutes))
 	if cfg.CacheControl != nil {
 		base = append(base, cfg.CacheControl)
 	}
@@ -75,8 +84,8 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	required := RequiredAuth(cfg.AuthResolver)
 	userOnly := RequiredUser(cfg.AuthResolver)
 	optional := OptionalAuth(cfg.AuthResolver)
-	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey)
-	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey)
+	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
+	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
 
 	api := e.Group("/api", base...)
@@ -163,11 +172,14 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	// This can bypass the self-promotion guard that PATCH .../members/:user_id enforces.
 	api.PATCH("/service/workspaces/:id/members/:user_id", wh.UpdateMemberViaService, required, wsExpand)
 
+	// --- Integrations ---
+	ih := handlers.NewIntegrationHandler()
+	api.GET("/integrations/self/workspaces", ih.Workspaces, required)
+	api.DELETE("/integrations/self/workspaces", ih.LeaveAll, required)
+
 	// --- Permission ---
 	ph := handlers.NewPermissionHandler()
-	// OptionalAuth resolves a JWT/mock user (attaching it for APIKeyOrAuth and the
-	// handler's RequireUser); APIKeyOrAuth then admits either that user or a valid M2M key.
-	api.POST("/permissions/check", ph.Check, optional, apikeyOrAuth)
+	api.POST("/permissions/check", ph.Check, optional, APIKeyOrAuth(cfg.APIKey, adapter.UserClients))
 
 	// No user or service auth: the HMAC signature is the only check.
 	api.POST("/policies/webhook", polh.Webhook)
@@ -195,6 +207,10 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 		}))
 	case cfg.Debug:
 		e.GET("/swagger/*", echoSwagger.WrapHandler)
+	}
+
+	if err := checkClientRoutes(e, clientRoutes); err != nil {
+		panic(err)
 	}
 }
 

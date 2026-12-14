@@ -6,7 +6,8 @@
 // Each argument maps to a field constructor through the rules table below. An
 // argument that carries personal data maps to drop. A call with an argument
 // the table does not know is left unchanged and printed, so a rerun after a
-// rebase shows exactly which new call sites need a rule.
+// rebase shows exactly which new call sites need a rule. fmt.Print, fmt.Printf
+// and fmt.Println are always reported, never rewritten: they bypass applog.
 package main
 
 import (
@@ -92,6 +93,8 @@ var rules = map[string]string{
 	"authenticator.go|r": drop, "debugLog": drop,
 }
 
+var stdoutPrinters = map[string]bool{"Print": true, "Printf": true, "Println": true}
+
 var levels = map[string]string{
 	"Trace": "Debug", "Debug": "Debug", "Info": "Info", "Print": "Info", "Println": "Info",
 	"Warn": "Warn", "Error": "Error", "Fatal": "Fatal", "Panic": "Panic",
@@ -157,17 +160,21 @@ func rewriteFile(path string, write bool) (int, []unmapped, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	logName := ""
+	logName, fmtName := "", ""
 	for _, imp := range f.Imports {
 		p, _ := strconv.Unquote(imp.Path.Value)
+		name := filepath.Base(p)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
 		if logPackages[p] {
-			logName = "log"
-			if imp.Name != nil {
-				logName = imp.Name.Name
-			}
+			logName = name
+		}
+		if p == "fmt" {
+			fmtName = name
 		}
 	}
-	if logName == "" {
+	if logName == "" && fmtName == "" {
 		return 0, nil, nil
 	}
 
@@ -189,7 +196,15 @@ func rewriteFile(path string, write bool) (int, []unmapped, error) {
 		if !ok {
 			return true
 		}
-		if id, ok := sel.X.(*ast.Ident); !ok || id.Name != logName {
+		id, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		if id.Name == fmtName && stdoutPrinters[sel.Sel.Name] {
+			skipped = append(skipped, unmapped{fset.Position(call.Pos()).String(), "fmt." + sel.Sel.Name + " writes to stdout; use applog"})
+			return true
+		}
+		if id.Name != logName {
 			return true
 		}
 		text, bg, reason, ok := convert(fset, src, path, sel.Sel.Name, call, stack)

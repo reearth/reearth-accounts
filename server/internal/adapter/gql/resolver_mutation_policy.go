@@ -8,7 +8,7 @@ import (
 )
 
 func (r *mutationResolver) AcceptPolicies(ctx context.Context, input []*gqlmodel.PolicyAcceptanceInput) (*gqlmodel.AcceptPoliciesPayload, error) {
-	if err := denyServiceCaller(ctx); err != nil {
+	if err := denyClient(ctx); err != nil {
 		return nil, err
 	}
 	u, err := usecases(ctx).Policy.Accept(ctx, gqlmodel.ToPolicyRefInputs(input), adapter.Client(ctx), getOperator(ctx))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -26,6 +27,6 @@ func AddAdminUserEmailIndex(ctx context.Context, c DBClient) error {
 	if _, err := col.Indexes().CreateOne(ctx, emailIndexModel); err != nil {
 		return fmt.Errorf("failed to create unique index on adminuser.email: %w", err)
 	}
-	fmt.Println("Created unique case-insensitive index on adminuser.email")
+	applog.Info(ctx, "Created unique case-insensitive index on adminuser.email", applog.Collection("adminuser"), applog.IndexName("adminuser_email_case_insensitive_unique"))
 	return nil
 }

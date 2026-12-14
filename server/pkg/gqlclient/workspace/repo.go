@@ -10,10 +10,14 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/gqlclient/gqlerror"
 	"github.com/reearth/reearth-accounts/server/pkg/gqlclient/gqlmodel"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
+	"github.com/reearth/reearthx/rerror"
 )
 
 var (
 	ErrWorkspaceNotFound = func(err error) bool {
+		if errors.Is(err, rerror.ErrNotFound) {
+			return true
+		}
 		var gqlErrs graphql.Errors
 		if errors.As(err, &gqlErrs) {
 			for _, gqlErr := range gqlErrs {
@@ -62,6 +66,8 @@ type WorkspaceRepo interface {
 	FindByID(ctx context.Context, id string) (*workspace.Workspace, error)
 	FindByIDs(ctx context.Context, ids []string) (workspace.List, error)
 	FindByAlias(ctx context.Context, alias string) (*workspace.Workspace, error)
+	FindPublicByID(ctx context.Context, id string) (*PublicWorkspace, error)
+	FindPublicByAlias(ctx context.Context, alias string) (*PublicWorkspace, error)
 	FindByUserWithPagination(ctx context.Context, userID string, page int64, size int64) (workspace.List, int, error)
 	CreateWorkspace(ctx context.Context, input CreateWorkspaceInput) (*workspace.Workspace, error)
 	UpdateWorkspace(ctx context.Context, input UpdateWorkspaceInput) (*workspace.Workspace, error)
@@ -163,6 +169,25 @@ func (r *workspaceRepo) FindByAlias(ctx context.Context, alias string) (*workspa
 	}
 
 	return gqlmodel.ToWorkspace(ctx, q.Workspace)
+}
+
+// FindPublicByID reads the public view, which needs no token. It returns an
+// error that ErrWorkspaceNotFound matches when no workspace has the ID.
+func (r *workspaceRepo) FindPublicByID(ctx context.Context, id string) (*PublicWorkspace, error) {
+	var q publicWorkspaceByIDQuery
+	if err := r.client.Query(ctx, &q, map[string]interface{}{"id": graphql.ID(id)}); err != nil {
+		return nil, gqlerror.ReturnAccountsError(ctx, err)
+	}
+	return toPublicWorkspace(q.PublicWorkspace)
+}
+
+// FindPublicByAlias is FindPublicByID keyed by alias.
+func (r *workspaceRepo) FindPublicByAlias(ctx context.Context, alias string) (*PublicWorkspace, error) {
+	var q publicWorkspaceByAliasQuery
+	if err := r.client.Query(ctx, &q, map[string]interface{}{"alias": graphql.String(alias)}); err != nil {
+		return nil, gqlerror.ReturnAccountsError(ctx, err)
+	}
+	return toPublicWorkspace(q.PublicWorkspace)
 }
 
 func (r *workspaceRepo) FindByUserWithPagination(ctx context.Context, userID string, page int64, size int64) (workspace.List, int, error) {

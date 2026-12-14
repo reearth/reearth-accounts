@@ -299,11 +299,21 @@ func TestSyncPersonalWorkspaceAlias(t *testing.T) {
 			assert.NoError(t, err)
 		}
 
+		logs := captureLog(t)
+
 		err = SyncPersonalWorkspaceAlias(ctx, client)
 		require.NoError(t, err)
 
 		assert.Equal(t, "oldblocked", workspaceAlias(t, ctx, db, "blockedws"))
 		assert.Equal(t, "freealias", workspaceAlias(t, ctx, db, "okws"))
+
+		updated := logLines(logs.String(), aliasSyncUpdateMarker)
+		require.Len(t, updated, 1)
+		assert.Contains(t, updated[0], "okws")
+		skipped := logLines(logs.String(), aliasSyncSkipMarker)
+		require.Len(t, skipped, 1)
+		assert.Contains(t, skipped[0], "blockedws")
+		assertLogLacks(t, logs.String(), "takenalias", "freealias", "oldblocked", "oldok")
 
 		records := fetchAliasSyncSkips(t, ctx, db)
 		require.Len(t, records, 1)

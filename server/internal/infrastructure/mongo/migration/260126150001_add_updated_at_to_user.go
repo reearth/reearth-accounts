@@ -15,7 +15,7 @@ func ApplyUserUpdatedAtSchema(ctx context.Context, c DBClient) error {
 	if err != nil {
 		return err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	for cursor.Next(ctx) {
 		var doc bson.M

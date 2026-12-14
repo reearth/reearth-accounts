@@ -23,6 +23,12 @@ type AcceptPoliciesPayload struct {
 	Me *Me `json:"me"`
 }
 
+// The integration a client token acts for through X-Reearth-Act-As.
+type ActingIntegration struct {
+	ID         ID                      `json:"id"`
+	Workspaces []*IntegrationWorkspace `json:"workspaces"`
+}
+
 type AddIntegrationToWorkspaceInput struct {
 	WorkspaceID   ID   `json:"workspaceId"`
 	IntegrationID ID   `json:"integrationId"`
@@ -106,6 +112,19 @@ type FindOrCreateInput struct {
 	Token string `json:"token"`
 }
 
+// A workspace the acting integration belongs to, with its role there.
+type IntegrationWorkspace struct {
+	Workspace *Workspace `json:"workspace"`
+	Role      Role       `json:"role"`
+}
+
+// The workspaces leaveAllWorkspaces removed the acting integration from, and
+// those it could not. Retrying the mutation removes only what is left.
+type LeaveAllWorkspacesPayload struct {
+	RemovedWorkspaceIds []ID `json:"removedWorkspaceIds"`
+	FailedWorkspaceIds  []ID `json:"failedWorkspaceIds"`
+}
+
 type MFAEnrollResult struct {
 	EnrollmentURL string `json:"enrollmentUrl"`
 }
@@ -177,16 +196,34 @@ type PolicyVersion struct {
 	Version       string    `json:"version"`
 }
 
+// A user as any caller may see it (ADR-0003 decision 2).
+type PublicUser struct {
+	ID       ID     `json:"id"`
+	Name     string `json:"name"`
+	Alias    string `json:"alias"`
+	PhotoURL string `json:"photoURL"`
+}
+
 // A workspace as an anonymous caller may see it. It leaves out member roles,
-// emails and user IDs (ADR-0003 decision 2).
+// emails and integrations (ADR-0003 decision 2).
 type PublicWorkspace struct {
-	ID      ID                       `json:"id"`
-	Name    string                   `json:"name"`
-	Alias   string                   `json:"alias"`
-	Members []*PublicWorkspaceMember `json:"members"`
+	ID          ID     `json:"id"`
+	Name        string `json:"name"`
+	Alias       string `json:"alias"`
+	Personal    bool   `json:"personal"`
+	Description string `json:"description"`
+	Website     string `json:"website"`
+	PhotoURL    string `json:"photoURL"`
+	// Number of user members whose account still exists, the length of members.
+	MemberCount int `json:"memberCount"`
+	// Number of those members whose role is not reader.
+	NonReaderMemberCount int                      `json:"nonReaderMemberCount"`
+	Members              []*PublicWorkspaceMember `json:"members"`
 }
 
 type PublicWorkspaceMember struct {
+	// The member's user ID.
+	ID       ID     `json:"id"`
 	Name     string `json:"name"`
 	Alias    string `json:"alias"`
 	PhotoURL string `json:"photoURL"`
@@ -382,6 +419,62 @@ func (WorkspaceUserMember) IsWorkspaceMember() {}
 type WorkspacesWithPagination struct {
 	Workspaces []*Workspace `json:"workspaces"`
 	TotalCount int          `json:"totalCount"`
+}
+
+// What a registered client token acts for (ADR-0002).
+type ClientSubject string
+
+const (
+	ClientSubjectIntegration ClientSubject = "INTEGRATION"
+	ClientSubjectUser        ClientSubject = "USER"
+)
+
+var AllClientSubject = []ClientSubject{
+	ClientSubjectIntegration,
+	ClientSubjectUser,
+}
+
+func (e ClientSubject) IsValid() bool {
+	switch e {
+	case ClientSubjectIntegration, ClientSubjectUser:
+		return true
+	}
+	return false
+}
+
+func (e ClientSubject) String() string {
+	return string(e)
+}
+
+func (e *ClientSubject) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ClientSubject(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ClientSubject", str)
+	}
+	return nil
+}
+
+func (e ClientSubject) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ClientSubject) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ClientSubject) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type NodeType string

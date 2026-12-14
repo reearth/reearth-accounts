@@ -133,3 +133,36 @@ func TestGQL_MeSignsPhotoURL(t *testing.T) {
 	data = photoQuery(t, e, f.noPhoto, `{ me { metadata { photoURL } } }`)
 	assert.Empty(t, photoOf(data["me"]))
 }
+
+// An anonymous caller that moves from the full user query to the public view
+// gets each photo signed the same way, and an empty photo stays empty.
+func TestGQL_PublicViewSignsPhotoURLLikeTheFullQuery(t *testing.T) {
+	e, f := startPhotoServer(t)
+	data := photoQuery(t, e, f.viewer, fmt.Sprintf(
+		`{ findUsersByIDs(ids: ["%s", "%s"]) { id metadata { photoURL } } }`, f.withPhoto, f.noPhoto))
+	full := map[string]string{}
+	for _, u := range data["findUsersByIDs"].([]any) {
+		full[u.(map[string]any)["id"].(string)] = photoOf(u)
+	}
+
+	views := map[string]*httpexpect.Array{
+		"publicWorkspace members": anonGQL(e, fmt.Sprintf(`{ publicWorkspace(id: "%s") { members { id photoURL } } }`, f.ws), nil).
+			Status(http.StatusOK).JSON().Path("$.data.publicWorkspace.members").Array(),
+		"publicUsers": anonGQL(e, fmt.Sprintf(`{ publicUsers(ids: ["%s", "%s"]) { id photoURL } }`, f.withPhoto, f.noPhoto), nil).
+			Status(http.StatusOK).JSON().Path("$.data.publicUsers").Array(),
+	}
+	for name, list := range views {
+		t.Run(name, func(t *testing.T) {
+			got := map[string]string{}
+			for _, v := range list.Iter() {
+				got[v.Object().Value("id").String().Raw()] = v.Object().Value("photoURL").String().Raw()
+			}
+			for _, photo := range []string{full[f.withPhoto.String()], got[f.withPhoto.String()]} {
+				assertSigned(t, photo, "users/owner.webp")
+			}
+			require.Contains(t, got, f.noPhoto.String())
+			assert.Empty(t, full[f.noPhoto.String()])
+			assert.Empty(t, got[f.noPhoto.String()])
+		})
+	}
+}

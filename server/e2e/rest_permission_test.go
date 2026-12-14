@@ -43,3 +43,23 @@ func TestREST_RealJWT_PermissionBadRequest(t *testing.T) {
 		WithJSON(map[string]any{}).
 		Expect().Status(http.StatusBadRequest)
 }
+
+func TestPermissionCheck_WithoutCerbos(t *testing.T) {
+	exp, _ := StartServer(t, &app.Config{Mock_Auth: true}, false, seedDemoUser)
+	input := map[string]any{"service": "dashboard", "resource": "user", "action": "read"}
+
+	rest := exp.POST("/api/permissions/check").WithJSON(input).Expect()
+	rest.Status(http.StatusForbidden)
+	restBody := rest.JSON().Object()
+	restBody.NotContainsKey("allowed")
+	restBody.Value("description").String().IsEqual("operation denied")
+
+	gql := exp.POST("/api/graphql").
+		WithJSON(GraphQLRequest{
+			Query:     `query($input: CheckPermissionInput!) { checkPermission(input: $input) { allowed } }`,
+			Variables: map[string]any{"input": input},
+		}).
+		Expect().Status(http.StatusOK).JSON().Object()
+	gql.Value("data").Object().Value("checkPermission").IsNull()
+	gql.Value("errors").Array().Value(0).Object().Value("message").String().IsEqual("operation denied")
+}

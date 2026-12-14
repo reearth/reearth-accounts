@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -25,6 +26,6 @@ func AddCaseInsensitiveUserWorkspaceIndex(ctx context.Context, c DBClient) error
 	if err != nil {
 		return fmt.Errorf("failed to create unique index on user.workspace: %w", err)
 	}
-	fmt.Println("Created unique case-insensitive index on user.workspace")
+	applog.Info(ctx, "Created unique case-insensitive index on user.workspace", applog.Collection("user"), applog.IndexName("workspace_case_insensitive_unique"))
 	return nil
 }

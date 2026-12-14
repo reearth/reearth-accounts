@@ -44,6 +44,9 @@ The server selects its persistence backend at startup from `REEARTH_ACCOUNTS_DB`
 - `postgres://…` / `postgresql://…` → PostgreSQL backend
 - `REEARTH_ACCOUNTS_DB_DRIVER=postgres|mongo` overrides scheme inference
 
+Do not switch a deployment to PostgreSQL while another service still reads the
+accounts MongoDB. See `docs/runbooks/database-backend-switch.md`.
+
 The PostgreSQL backend lives in `internal/infrastructure/postgres/`. SQL queries
 are in `internal/infrastructure/postgres/sqlc/queries/`; the schema mirror used
 for codegen is `internal/infrastructure/postgres/sqlc/schema/schema.sql`; the

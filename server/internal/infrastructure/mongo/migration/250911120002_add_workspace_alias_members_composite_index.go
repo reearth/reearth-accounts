@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -27,6 +28,6 @@ func AddWorkspaceAliasMembersCompositeUniqueIndex(ctx context.Context, c DBClien
 	if err != nil {
 		return fmt.Errorf("failed to create composite unique index on workspace.alias+members: %w", err)
 	}
-	fmt.Println("Created composite unique case-insensitive index on workspace.alias+members")
+	applog.Info(ctx, "Created composite unique case-insensitive index on workspace.alias+members", applog.Collection("workspace"), applog.IndexName("alias_members_case_insensitive_unique"))
 	return nil
 }

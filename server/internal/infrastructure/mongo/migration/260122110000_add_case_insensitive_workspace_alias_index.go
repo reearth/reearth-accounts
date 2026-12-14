@@ -6,6 +6,7 @@ import (
 
 	"github.com/labstack/gommon/random"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/mongodoc"
+	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"github.com/reearth/reearthx/mongox"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -21,14 +22,14 @@ func AddCaseInsensitiveWorkspaceAliasIndex(ctx context.Context, c DBClient) erro
 		return fmt.Errorf("failed to scan for duplicate workspace aliases: %w", err)
 	}
 	if len(duplicates) > 0 {
-		fmt.Println("Duplicate workspace aliases found (case-insensitive):")
-		for alias, ids := range duplicates {
-			fmt.Printf("Alias: %s, Workspace IDs: %v\n", alias, ids)
+		applog.Warn(ctx, "Duplicate workspace aliases found (case-insensitive)", applog.Collection("workspace"), applog.Count(len(duplicates)))
+		for _, ids := range duplicates {
+			applog.Warn(ctx, "Duplicate workspace alias", applog.WorkspaceIDs(ids))
 		}
 		if err := GenerateNewAliasesForDuplicates(ctx, colWorkspace, duplicates); err != nil {
 			return fmt.Errorf("failed to generate new aliases for duplicates: %w", err)
 		}
-		fmt.Println("Generated new random aliases for duplicate workspaces.")
+		applog.Info(ctx, "Generated new random aliases for duplicate workspaces", applog.Collection("workspace"))
 	}
 
 	aliasIndexModel := mongo.IndexModel{
@@ -45,7 +46,7 @@ func AddCaseInsensitiveWorkspaceAliasIndex(ctx context.Context, c DBClient) erro
 	if err != nil {
 		return fmt.Errorf("failed to create unique index on workspace.alias: %w", err)
 	}
-	fmt.Println("Created unique case-insensitive index on workspace.alias")
+	applog.Info(ctx, "Created unique case-insensitive index on workspace.alias", applog.Collection("workspace"), applog.IndexName("alias_case_insensitive_unique"))
 	return nil
 }
 
@@ -103,7 +104,7 @@ func GenerateNewAliasesForDuplicates(ctx context.Context, col *mongox.Collection
 		// Keep the first workspace with the original alias, change the rest
 		for i, id := range wsIDs {
 			if i == 0 {
-				fmt.Printf("Keeping workspace %v with original alias for: %s\n", id, lowerAlias)
+				applog.Info(ctx, "Keeping workspace with original alias", applog.WorkspaceID(id))
 				continue
 			}
 
@@ -119,7 +120,7 @@ func GenerateNewAliasesForDuplicates(ctx context.Context, col *mongox.Collection
 
 			ids = append(ids, doc.ID)
 			newRows = append(newRows, doc)
-			fmt.Printf("Prepared workspace %v with new alias: %s\n", doc.ID, newAlias)
+			applog.Info(ctx, "Prepared workspace with new alias", applog.WorkspaceID(doc.ID))
 		}
 	}
 

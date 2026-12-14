@@ -162,6 +162,36 @@ func (mr *MockWorkspaceRepoMockRecorder) FindByUserWithPagination(ctx, userID, p
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByUserWithPagination", reflect.TypeOf((*MockWorkspaceRepo)(nil).FindByUserWithPagination), ctx, userID, page, size)
 }
 
+// FindPublicByAlias mocks base method.
+func (m *MockWorkspaceRepo) FindPublicByAlias(ctx context.Context, alias string) (*workspace.PublicWorkspace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindPublicByAlias", ctx, alias)
+	ret0, _ := ret[0].(*workspace.PublicWorkspace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindPublicByAlias indicates an expected call of FindPublicByAlias.
+func (mr *MockWorkspaceRepoMockRecorder) FindPublicByAlias(ctx, alias any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindPublicByAlias", reflect.TypeOf((*MockWorkspaceRepo)(nil).FindPublicByAlias), ctx, alias)
+}
+
+// FindPublicByID mocks base method.
+func (m *MockWorkspaceRepo) FindPublicByID(ctx context.Context, id string) (*workspace.PublicWorkspace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindPublicByID", ctx, id)
+	ret0, _ := ret[0].(*workspace.PublicWorkspace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindPublicByID indicates an expected call of FindPublicByID.
+func (mr *MockWorkspaceRepoMockRecorder) FindPublicByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindPublicByID", reflect.TypeOf((*MockWorkspaceRepo)(nil).FindPublicByID), ctx, id)
+}
+
 // RemoveUserFromWorkspace mocks base method.
 func (m *MockWorkspaceRepo) RemoveUserFromWorkspace(ctx context.Context, workspaceID, userID string) (*workspace0.Workspace, error) {
 	m.ctrl.T.Helper()

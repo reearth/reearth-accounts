@@ -597,6 +597,41 @@ func TestProvisionScimUser_RefusesOwnerRole(t *testing.T) {
 	assert.ErrorIs(t, err, rerror.ErrNotFound)
 }
 
+func TestProvisionScimUser_MissingWorkspaceRoleSavesNothing(t *testing.T) {
+	ctx := context.Background()
+	db := accountmemory.New()
+	for _, name := range []role.RoleType{role.RoleSelf, role.RoleOwner} {
+		require.NoError(t, db.Role.Save(ctx, *role.New().NewID().Name(string(name)).MustBuild()))
+	}
+	ws := newScimEnabledWorkspace(user.NewID())
+	require.NoError(t, db.Workspace.Save(ctx, ws))
+	membersBefore := len(ws.Members().Users())
+
+	provision := func() error {
+		_, err := NewScim(db, nil).ProvisionScimUser(ctx, interfaces.ProvisionScimUserParam{
+			Email:       "frank@example.com",
+			ExternalID:  "ext-frank",
+			Name:        "Frank",
+			WorkspaceID: ws.ID(),
+		})
+		return err
+	}
+
+	require.ErrorIs(t, provision(), rerror.ErrNotFound, "provisioning must fail while the reader role is missing")
+
+	_, err := db.User.FindByEmail(ctx, "frank@example.com")
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a failed provisioning must not leave the user behind")
+	saved, err := db.Workspace.FindByID(ctx, ws.ID())
+	require.NoError(t, err)
+	assert.Len(t, saved.Members().Users(), membersBefore, "a failed provisioning must not add a workspace member")
+	_, ok := saved.Members().UserByExternalID("ext-frank")
+	assert.False(t, ok, "a failed provisioning must not record the external ID")
+
+	assert.ErrorIs(t, provision(), rerror.ErrNotFound, "a retry must fail for the same reason, not as a duplicate")
+	_, err = db.User.FindByEmail(ctx, "frank@example.com")
+	assert.ErrorIs(t, err, rerror.ErrNotFound, "a retry must not leave the user behind either")
+}
+
 func TestListScimUsers_SkipsMembersWithoutAUser(t *testing.T) {
 	ctx := context.Background()
 	db := accountmemory.New()

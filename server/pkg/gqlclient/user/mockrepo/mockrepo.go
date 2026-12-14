@@ -190,6 +190,21 @@ func (mr *MockRepoMockRecorder) FindMe(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindMe", reflect.TypeOf((*MockRepo)(nil).FindMe), ctx)
 }
 
+// FindPublicByIDs mocks base method.
+func (m *MockRepo) FindPublicByIDs(ctx context.Context, ids []string) ([]user.PublicUser, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindPublicByIDs", ctx, ids)
+	ret0, _ := ret[0].([]user.PublicUser)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindPublicByIDs indicates an expected call of FindPublicByIDs.
+func (mr *MockRepoMockRecorder) FindPublicByIDs(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindPublicByIDs", reflect.TypeOf((*MockRepo)(nil).FindPublicByIDs), ctx, ids)
+}
+
 // FindUsersByIDsWithPagination mocks base method.
 func (m *MockRepo) FindUsersByIDsWithPagination(ctx context.Context, id []string, alias string, page, size int64) (user0.List, int, error) {
 	m.ctrl.T.Helper()

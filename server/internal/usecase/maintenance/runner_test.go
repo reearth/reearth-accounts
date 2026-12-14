@@ -384,8 +384,8 @@ func TestShutdown_FinishesTheSendAndClaimsNothingMore(t *testing.T) {
 	shutdownDone := make(chan error)
 	go func() { shutdownDone <- f.runner.Shutdown(context.Background()) }()
 	select {
-	case <-shutdownDone:
-		t.Fatal("Shutdown returned while a send was in flight")
+	case err := <-shutdownDone:
+		t.Fatalf("Shutdown returned (err=%v) while a send was in flight", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(m.release)

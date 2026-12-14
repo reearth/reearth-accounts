@@ -109,9 +109,14 @@ func TestAddCaseInsensitiveWorkspaceIndexes_DuplicateHandling(t *testing.T) {
 		assert.NoError(t, err)
 	}
 
+	logs := captureLog(t)
+
 	// Run migration - should handle duplicates and create index
 	err := AddCaseInsensitiveWorkspaceAliasIndex(ctx, mongoxClient)
 	assert.NoError(t, err)
+
+	assert.Contains(t, logs.String(), "Duplicate workspace aliases found")
+	assertLogLacks(t, logs.String(), "testworkspace")
 
 	// Verify results
 	var results []mongodoc.WorkspaceDocument
