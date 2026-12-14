@@ -13,6 +13,7 @@ import (
 
 type ContainerConfig struct {
 	AllowedISS            []string
+	AnonMailResponseFloor time.Duration
 	AuthSrvUIDomain       string
 	MFARecoveryMaxAuthAge time.Duration
 	PolicySecret          legal.Secret
@@ -31,6 +32,7 @@ func NewContainer(
 	policy := NewPolicy(r, config.PolicySecret, catalog)
 	u := NewUser(r, acg, cerbos, config.SignupSecret, config.AuthSrvUIDomain,
 		WithAllowedISS(config.AllowedISS...),
+		WithAnonMailResponseFloor(config.AnonMailResponseFloor),
 		WithMFARecoveryMaxAuthAge(config.MFARecoveryMaxAuthAge),
 		WithPolicy(policy),
 	)

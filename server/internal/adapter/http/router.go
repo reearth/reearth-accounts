@@ -35,6 +35,8 @@ type RouterConfig struct {
 	Photos adapter.PhotoSigner
 	// UserLookupLimit caps user lookups per viewer. Nil allows everything.
 	UserLookupLimit *ratelimit.Limiter
+	// AnonMailLimit caps verification and password-reset requests per client IP. Nil allows everything.
+	AnonMailLimit *ratelimit.Limiter
 	// Swagger basic-auth (optional).
 	SwaggerUser, SwaggerPass string
 	// LoginTime reads the login time for the recovery code step-up check.
@@ -87,6 +89,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
 	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
+	mailRequest := AnonMailLimit(cfg.AnonMailLimit)
 
 	api := e.Group("/api", base...)
 
@@ -122,9 +125,9 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/signup", uh.Signup, optional)
 	api.POST("/users/signup-oidc", uh.SignupOIDC, optional)
 	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOApikeyOrAuth)
-	api.POST("/users/verifications", uh.CreateVerification, optional)
+	api.POST("/users/verifications", uh.CreateVerification, optional, mailRequest)
 	api.POST("/users/verify", uh.VerifyUser)
-	api.POST("/users/password-reset/start", uh.StartPasswordReset)
+	api.POST("/users/password-reset/start", uh.StartPasswordReset, mailRequest)
 	api.POST("/users/password-reset", uh.PasswordReset)
 	api.POST("/users/find-or-create", uh.FindOrCreate, optional, apikeyOrAuth)
 	// PATCH /api/users/by-sub/:sub — JWT required; caller must hold the maintainer

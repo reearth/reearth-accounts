@@ -34,7 +34,7 @@ test-integration:
 		./internal/infrastructure/conformance/... \
 		./e2e/... \
 		./internal/admin/usecase/workspaceuc/... \
-		-run 'Conformance|TestMigrate|TestTransaction|TestResolveDBTX|TestPostgresE2E_GetAndUpdateMe|TestTransferOwner_Postgres|TestLocalIssuer'
+		-run 'Conformance|TestMigrate|TestTransaction|TestResolveDBTX|TestPostgresE2E_GetAndUpdateMe|TestAnonMailRequests_SameAnswerForEveryEmail|TestTransferOwner_Postgres|TestLocalIssuer'
 
 # Dev-only keys and accounts config for service callers that use the mock
 # issuer in docker-compose.dev.yml. Pass ARGS, such as ARGS=-rotate.

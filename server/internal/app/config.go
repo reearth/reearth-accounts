@@ -64,6 +64,10 @@ type Config struct {
 	CIP          CIPConfig `pp:",omitempty"`
 	AuthProvider string    `default:"auth0" envconfig:"REEARTH_ACCOUNTS_AUTH_PROVIDER" pp:",omitempty"`
 
+	// AnonMailResponseFloor is the shortest time createVerification and
+	// startPasswordReset take to answer. Keep it above the slowest mail or IdP
+	// send; a slower send logs an error. 0 turns it off.
+	AnonMailResponseFloor time.Duration `default:"1500ms" envconfig:"REEARTH_ACCOUNTS_ANON_MAIL_RESPONSE_FLOOR"`
 	// MFARecoveryMaxAuthAge is how recent the token's auth_time must be to
 	// regenerate an MFA recovery code. 0 turns the check off.
 	MFARecoveryMaxAuthAge time.Duration `envconfig:"REEARTH_ACCOUNTS_MFA_RECOVERY_MAX_AUTH_AGE"`
@@ -88,6 +92,10 @@ type Config struct {
 
 	// UserLookupLimit caps user lookups per viewer (ADR-0003 decision 6).
 	UserLookupLimit ratelimit.Config
+	// AnonMailLimit caps createVerification and startPasswordReset requests
+	// per client IP. PerMinute 0 turns it off. On a managed platform it only
+	// logs until TrustedProxies is set.
+	AnonMailLimit AnonMailLimitConfig
 
 	PolicyWebhookSecret string `envconfig:"REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET"`
 
@@ -280,6 +288,14 @@ func (c Auth0Config) AuthConfig() *AuthConfig {
 	}
 }
 
+// AnonMailLimitConfig is ratelimit.Config with defaults that enforce: each of
+// these requests can hold a request slot for AnonMailResponseFloor.
+type AnonMailLimitConfig struct {
+	Enforce   bool `default:"true"`
+	PerMinute int  `default:"10"`
+	Burst     int  `default:"5"`
+}
+
 type PolicyConfig struct {
 	Default *workspace.PolicyID
 }
@@ -297,6 +313,9 @@ func ReadConfig(debug bool) (*Config, error) {
 	var c Config
 	if err := envconfig.Process(configPrefix, &c); err != nil {
 		return nil, err
+	}
+	if c.AnonMailResponseFloor < 0 {
+		return nil, fmt.Errorf("REEARTH_ACCOUNTS_ANON_MAIL_RESPONSE_FLOOR must not be negative, got %s", c.AnonMailResponseFloor)
 	}
 	if c.MFARecoveryMaxAuthAge < 0 {
 		return nil, fmt.Errorf("REEARTH_ACCOUNTS_MFA_RECOVERY_MAX_AUTH_AGE must not be negative, got %s", c.MFARecoveryMaxAuthAge)
@@ -330,6 +349,10 @@ func ReadConfig(debug bool) (*Config, error) {
 		return nil, fmt.Errorf("REEARTH_ACCOUNTS_TRUSTED_PROXIES: %w", err)
 	}
 	c.TrustedProxyPrefixes = proxies
+	if c.mailLimitNeedsTrustedProxies(managedPlatform()) {
+		c.AnonMailLimit.Enforce = false
+		applog.Warn(context.Background(), "config: mail request limit only logs: on a managed platform REEARTH_ANONMAILLIMIT_ENFORCE needs REEARTH_ACCOUNTS_TRUSTED_PROXIES")
+	}
 
 	if err := c.checkMaintenance(); err != nil {
 		return nil, err
@@ -376,6 +399,13 @@ func (c *Config) Maintenance() maintenance.Config {
 type GraphQLConfig struct {
 	ComplexityLimit int `default:"6000"`
 	DepthLimit      int `default:"10"`
+}
+
+// mailLimitNeedsTrustedProxies reports a mail limit that would refuse every
+// caller together: without trusted proxies the client IP on a managed
+// platform is the platform's proxy, so all callers share one bucket.
+func (c *Config) mailLimitNeedsTrustedProxies(platform string) bool {
+	return platform != "" && c.AnonMailLimit.Enforce && c.AnonMailLimit.PerMinute > 0 && len(c.TrustedProxyPrefixes) == 0
 }
 
 const localIssuerEnv = "REEARTH_ACCOUNTS_LOCAL_ISSUER"
