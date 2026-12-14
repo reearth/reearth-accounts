@@ -1491,6 +1491,38 @@ func TestUser_SyncSSOUser(t *testing.T) {
 		assert.NotNil(t, u)
 		assert.True(t, auth0Mock.resendVerificationEmailCalled, "ResendVerificationEmail must be retried on the next login")
 	})
+
+	t.Run("rejects an existing workspace id", func(t *testing.T) {
+		ctx := context.Background()
+		r := accountmemory.New()
+		setupRoles(ctx, r)
+
+		victimOwner := id.NewUserID()
+		existingWSID := id.NewWorkspaceID()
+		existingWS := workspace.New().
+			ID(existingWSID).
+			Name("victim").
+			Alias("victim").
+			Members(map[user.ID]workspace.Member{victimOwner: {Role: role.RoleOwner, InvitedBy: victimOwner}}).
+			Personal(true).
+			MustBuild()
+		assert.NoError(t, r.Workspace.Save(ctx, existingWS))
+
+		uc := NewUser(r, nil, nil, "", "")
+		u, err := uc.SyncSSOUser(ctx, interfaces.SyncSSOUserParam{
+			Email:       "attacker@example.com",
+			Name:        "attacker",
+			Sub:         "samlp|org123|attacker",
+			WorkspaceID: &existingWSID,
+		})
+
+		assert.Nil(t, u)
+		assert.Equal(t, interfaces.ErrWorkspaceAlreadyExists, err)
+
+		got, ferr := r.Workspace.FindByID(ctx, existingWSID)
+		assert.NoError(t, ferr)
+		assert.Equal(t, existingWS.Members(), got.Members())
+	})
 }
 
 func TestSignupPaths_MissingRolesLeaveNothingBehind(t *testing.T) {
