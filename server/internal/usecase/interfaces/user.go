@@ -28,6 +28,7 @@ var (
 	ErrWorkspaceAlreadyExists          = rerror.NewE(i18n.T("workspace already exists"))
 	ErrNoAuthenticator                 = rerror.NewE(i18n.T("no authenticator found"))
 	ErrRecentLoginRequired             = rerror.NewE(i18n.T("recent login required"))
+	ErrTooManyUserSubs                 = rerror.NewE(i18n.T("too many user subs requested"))
 )
 
 type SignupOIDCParam struct {
@@ -130,6 +131,7 @@ type UserQuery interface {
 	// checkMaintainerPermission) since it exposes every user across every tenant.
 	FindAll(context.Context, FindAllUsersParam) (FindAllUsersResult, error)
 	FetchBySub(context.Context, string) (*user.User, error)
+	FetchBySubs(context.Context, []string) (user.List, error)
 	FetchByNameOrAlias(context.Context, string) (user.List, error)
 	FetchByNameOrEmail(context.Context, string) (*user.Simple, error)
 	FetchByAlias(context.Context, string) (*user.User, error)

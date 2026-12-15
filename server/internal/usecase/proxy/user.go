@@ -35,6 +35,10 @@ func (u *User) FetchBySub(ctx context.Context, sub string) (*user.User, error) {
 	panic("unsupported")
 }
 
+func (u *User) FetchBySubs(ctx context.Context, subs []string) (user.List, error) {
+	return nil, user.ErrNotImplemented
+}
+
 func (u *User) FetchByID(ctx context.Context, ids user.IDList) (user.List, error) {
 	return UserByIDsResponseTo(UserByIDs(ctx, u.gql, ids.Strings()))
 }
