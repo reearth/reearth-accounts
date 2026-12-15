@@ -31,7 +31,7 @@ func TestREST_FindUsersBySubs(t *testing.T) {
 
 	t.Run("one entry per known sub, deleted users included", func(t *testing.T) {
 		res := exp.GET("/api/users/by-sub").
-			WithQuery("subs", "auth0|demo,auth0|missing,auth0|deleted,auth0|demo").
+			WithQuery("subs", "auth0|demo, auth0|missing,auth0|deleted ,auth0|demo").
 			Expect().Status(http.StatusOK).JSON().Array()
 		res.Length().IsEqual(2)
 		own := res.Value(0).Object().HasValue("sub", "auth0|demo").Value("user").Object()

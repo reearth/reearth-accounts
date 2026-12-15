@@ -498,7 +498,7 @@ func (h *UserHandler) FindByAlias(c echo.Context) error {
 // @Router /api/users/by-sub [get]
 func (h *UserHandler) FindBySubs(c echo.Context) error {
 	ctx := c.Request().Context()
-	subs := lo.Uniq(lo.Compact(strings.Split(c.QueryParam("subs"), ",")))
+	subs := lo.Uniq(lo.Compact(lo.Map(strings.Split(c.QueryParam("subs"), ","), func(s string, _ int) string { return strings.TrimSpace(s) })))
 	if len(subs) == 0 {
 		return httpinternal.NewError(http.StatusBadRequest, "subs is required", nil)
 	}
