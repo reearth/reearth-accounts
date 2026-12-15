@@ -33,6 +33,7 @@ func closedToClientsREST() [][2]string {
 		{http.MethodGet, "/api/users/by-alias"},
 		{http.MethodGet, "/api/users/by-name-or-email"},
 		{http.MethodGet, "/api/users/by-name-or-alias"},
+		{http.MethodGet, "/api/users/by-sub"},
 		{http.MethodGet, "/api/users"},
 		{http.MethodGet, "/api/users/all"},
 		{http.MethodGet, "/api/users/" + svcOwnerUID.String()},
