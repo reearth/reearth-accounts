@@ -107,6 +107,28 @@ func (u MultiUser) FindBySub(ctx context.Context, sub string) (*user.User, error
 	})
 }
 
+func (u MultiUser) FindBySubs(ctx context.Context, subs []string) (user.List, error) {
+	seen := map[user.ID]struct{}{}
+	res := user.List{}
+	for _, r := range u {
+		found, err := r.FindBySubs(ctx, subs)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range found {
+			if f == nil {
+				continue
+			}
+			if _, ok := seen[f.ID()]; ok {
+				continue
+			}
+			seen[f.ID()] = struct{}{}
+			res = append(res, f)
+		}
+	}
+	return res, nil
+}
+
 func (u MultiUser) FindByEmail(ctx context.Context, email string) (*user.User, error) {
 	return u.findOne(func(r user.Repo) (*user.User, error) {
 		return r.FindByEmail(ctx, email)

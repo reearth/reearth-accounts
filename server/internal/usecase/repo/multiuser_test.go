@@ -58,3 +58,18 @@ func TestMultiUser_FindByIDs_MatchesByIDForCompactingRepo(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, user.List{a, nil, b}, got)
 }
+
+func TestMultiUser_FindBySubs_FirstRepoWins(t *testing.T) {
+	newUser := func(uid user.ID, name, sub string) *user.User {
+		return user.New().ID(uid).Name(name).Email(name + "@example.com").Workspace(workspace.NewID()).
+			Auths([]user.Auth{user.AuthFrom(sub)}).MustBuild()
+	}
+	bID := user.NewID()
+	a := newUser(user.NewID(), "a", "sub-a")
+	bFirst, bSecond := newUser(bID, "b-first", "sub-b"), newUser(bID, "b-second", "sub-b")
+
+	m := repo.NewMultiUser(memory.NewUserWith(a, bFirst), memory.NewUserWith(bSecond))
+	got, err := m.FindBySubs(context.Background(), []string{"sub-a", "sub-b"})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, user.List{a, bFirst}, got)
+}

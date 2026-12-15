@@ -110,6 +110,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/me/policies/accept", polh.AcceptMyPolicies, userOnly)
 	api.GET("/users/search", uh.Search, userOnly, lookup)
 	api.GET("/users/by-alias", uh.FindByAlias, userOnly, lookup)
+	api.GET("/users/by-sub", uh.FindBySubs, userOnly, lookup) // ?subs=a,b
 	api.GET("/users/by-name-or-email", uh.FindByNameOrEmail, userOnly, lookup)
 	api.GET("/users/by-name-or-alias", uh.FindByNameOrAlias, userOnly, lookup)
 	api.GET("/users", uh.List, userOnly, lookup) // ?ids= | ?ids=&alias=&page=&page_size=

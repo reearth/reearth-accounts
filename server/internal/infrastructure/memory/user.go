@@ -161,6 +161,22 @@ func (r *User) FindBySub(_ context.Context, auth0sub string) (*user.User, error)
 	}), rerror.ErrNotFound)
 }
 
+func (r *User) FindBySubs(_ context.Context, subs []string) (user.List, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+
+	res := user.List(r.data.FindAll(func(key user.ID, value *user.User) bool {
+		for _, s := range subs {
+			if value.Auths().Has(s) {
+				return true
+			}
+		}
+		return false
+	}))
+	return res, nil
+}
+
 func (r *User) FindByPasswordResetRequest(_ context.Context, token string) (*user.User, error) {
 	if r.err != nil {
 		return nil, r.err

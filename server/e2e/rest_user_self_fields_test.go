@@ -83,6 +83,10 @@ func TestREST_SelfOnlyUserFieldsHiddenFromOtherUsers(t *testing.T) {
 			return findByID(t, exp.GET("/api/users").WithQuery("ids", ids).WithQuery("page", 1).
 				Expect().Status(http.StatusOK).JSON().Object().Value("items").Array(), other)
 		}},
+		"by sub": {get: func() *httpexpect.Object {
+			return exp.GET("/api/users/by-sub").WithQuery("subs", "google-oauth2|other").
+				Expect().Status(http.StatusOK).JSON().Array().Value(0).Object().Value("user").Object()
+		}},
 		"search": {get: func() *httpexpect.Object {
 			return findByID(t, exp.GET("/api/users/search").WithQuery("keyword", "Other REST").
 				Expect().Status(http.StatusOK).JSON().Array(), other)
@@ -106,7 +110,7 @@ func TestREST_SelfOnlyUserFieldsHiddenFromOtherUsers(t *testing.T) {
 	}
 	for name, l := range lookups {
 		t.Run(name, func(t *testing.T) {
-			o := l.get().HasValue("id", other)
+			o := l.get().HasValue("id", other).NotContainsKey("subs")
 			for _, k := range keys {
 				if slices.Contains(l.absent, k) {
 					o.NotContainsKey(k)
@@ -133,7 +137,7 @@ func TestREST_SelfOnlyUserFieldsHiddenFromOtherUsers(t *testing.T) {
 			memberUser(t, exp.GET(team).WithQuery("expand", "members.user").
 				Expect().Status(http.StatusOK).JSON().Object(), own),
 		} {
-			o.HasValue("email", "demo@example.com").HasValue("auths", []string{"auth0"})
+			o.HasValue("email", "demo@example.com").HasValue("auths", []string{"auth0"}).NotContainsKey("subs")
 		}
 	})
 }

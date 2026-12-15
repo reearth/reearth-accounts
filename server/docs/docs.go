@@ -607,6 +607,49 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/users/by-sub": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns one entry per requested sub that a user holds, deleted users included. Unknown subs are left out.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Find users by login subs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "comma-separated login subs (at most 100)",
+                        "name": "subs",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/httpmodel.UserBySubResponse"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/users/by-sub/{sub}": {
             "patch": {
                 "security": [
@@ -3267,6 +3310,17 @@ const docTemplate = `{
                 }
             }
         },
+        "httpmodel.UserBySubResponse": {
+            "type": "object",
+            "properties": {
+                "sub": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/httpmodel.UserResponse"
+                }
+            }
+        },
         "httpmodel.UserMetadataResponse": {
             "type": "object",
             "properties": {
@@ -3328,6 +3382,13 @@ const docTemplate = `{
                 },
                 "platform_roles": {
                     "description": "PlatformRoles and Workspaces are populated by GET /api/users/all and by\nGET /api/users/{id} when callers request their own record. Other endpoints\nleave them nil.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "subs": {
+                    "description": "Subs lists the login subs; only maintainer routes return it.",
                     "type": "array",
                     "items": {
                         "type": "string"

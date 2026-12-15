@@ -252,6 +252,21 @@ func (mr *MockRepoMockRecorder) FindBySubOrCreate(arg0, arg1, arg2 any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBySubOrCreate", reflect.TypeOf((*MockRepo)(nil).FindBySubOrCreate), arg0, arg1, arg2)
 }
 
+// FindBySubs mocks base method.
+func (m *MockRepo) FindBySubs(arg0 context.Context, arg1 []string) (List, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindBySubs", arg0, arg1)
+	ret0, _ := ret[0].(List)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindBySubs indicates an expected call of FindBySubs.
+func (mr *MockRepoMockRecorder) FindBySubs(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBySubs", reflect.TypeOf((*MockRepo)(nil).FindBySubs), arg0, arg1)
+}
+
 // FindByVerification mocks base method.
 func (m *MockRepo) FindByVerification(arg0 context.Context, arg1 string) (*User, error) {
 	m.ctrl.T.Helper()
@@ -499,6 +514,21 @@ func (m *MockQuery) FindBySub(arg0 context.Context, arg1 string) (*User, error) 
 func (mr *MockQueryMockRecorder) FindBySub(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBySub", reflect.TypeOf((*MockQuery)(nil).FindBySub), arg0, arg1)
+}
+
+// FindBySubs mocks base method.
+func (m *MockQuery) FindBySubs(arg0 context.Context, arg1 []string) (List, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindBySubs", arg0, arg1)
+	ret0, _ := ret[0].(List)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindBySubs indicates an expected call of FindBySubs.
+func (mr *MockQueryMockRecorder) FindBySubs(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBySubs", reflect.TypeOf((*MockQuery)(nil).FindBySubs), arg0, arg1)
 }
 
 // SearchByKeyword mocks base method.

@@ -218,7 +218,7 @@ func (h *UserHandler) Deactivate(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.MaintainerViewer()))
 }
 
 // Restore godoc
@@ -241,7 +241,7 @@ func (h *UserHandler) Restore(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.MaintainerViewer()))
 }
 
 // Get godoc
@@ -374,7 +374,7 @@ func (h *UserHandler) ListAll(c echo.Context) error {
 		return err
 	}
 
-	userResponses := httpmodel.NewUserResponses(c.Request().Context(), h.photos, res.Users, httpmodel.UnrestrictedViewer())
+	userResponses := httpmodel.NewUserResponses(c.Request().Context(), h.photos, res.Users, httpmodel.MaintainerViewer())
 	if err := applyPermittablesToResponses(ctx, c, userResponses, res.Users); err != nil {
 		return err
 	}
@@ -484,6 +484,42 @@ func (h *UserHandler) FindByAlias(c echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, res, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c))))
+}
+
+// FindBySubs godoc
+// @Tags User
+// @Summary Find users by login subs
+// @Description Returns one entry per requested sub that a user holds, deleted users included. Unknown subs are left out.
+// @Security BearerAuth
+// @Param subs query string true "comma-separated login subs (at most 100)"
+// @Produce json
+// @Success 200 {array} httpmodel.UserBySubResponse
+// @Failure 400 {object} internal.ErrorResponse
+// @Router /api/users/by-sub [get]
+func (h *UserHandler) FindBySubs(c echo.Context) error {
+	ctx := c.Request().Context()
+	subs := lo.Uniq(lo.Compact(lo.Map(strings.Split(c.QueryParam("subs"), ","), func(s string, _ int) string { return strings.TrimSpace(s) })))
+	if len(subs) == 0 {
+		return httpinternal.NewError(http.StatusBadRequest, "subs is required", nil)
+	}
+	res, err := httpinternal.Usecases(c).User.FetchBySubs(ctx, subs)
+	if err != nil {
+		return err
+	}
+	users := httpmodel.NewUserResponses(ctx, h.photos, res, httpmodel.ViewerOf(httpinternal.User(c), httpinternal.Operator(c)))
+	bySub := map[string]*httpmodel.UserResponse{}
+	for i, u := range res {
+		for _, a := range u.Auths() {
+			bySub[a.Sub] = users[i]
+		}
+	}
+	out := make([]httpmodel.UserBySubResponse, 0, len(subs))
+	for _, s := range subs {
+		if u, ok := bySub[s]; ok {
+			out = append(out, httpmodel.UserBySubResponse{Sub: s, User: u})
+		}
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 // FindByNameOrEmail godoc

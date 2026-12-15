@@ -59,6 +59,14 @@ type UserResponse struct {
 	// leave them nil.
 	PlatformRoles []string                `json:"platform_roles,omitempty"`
 	Workspaces    []UserWorkspaceResponse `json:"workspaces,omitempty"`
+	// Subs lists the login subs; only maintainer routes return it.
+	Subs []string `json:"subs,omitempty"`
+}
+
+// UserBySubResponse pairs a requested login sub with the user that holds it.
+type UserBySubResponse struct {
+	Sub  string        `json:"sub"`
+	User *UserResponse `json:"user"`
 }
 
 // UserWorkspaceResponse is a single workspace membership surfaced on UserResponse.Workspaces.
@@ -127,6 +135,7 @@ type EmailViewer struct {
 	all                  bool
 	self                 *user.ID
 	billingEmailAsMember bool
+	subs                 bool
 }
 
 // ViewerOf shows the caller's own email and login providers only. A nil
@@ -146,6 +155,10 @@ func ViewerOf(caller *user.User, op *workspace.Operator) EmailViewer {
 // the caller's own record, the sync-sso API key is a trusted service, and the
 // interactor admits only maintainers.
 func UnrestrictedViewer() EmailViewer { return EmailViewer{all: true} }
+
+// MaintainerViewer is UnrestrictedViewer plus login subs, for routes the
+// interactor admits only maintainers to.
+func MaintainerViewer() EmailViewer { return EmailViewer{all: true, subs: true} }
 
 func (v EmailViewer) sees(uid user.ID) bool {
 	return v.all || (v.self != nil && *v.self == uid)
@@ -215,6 +228,9 @@ func NewUserResponses(ctx context.Context, photos adapter.PhotoSigner, ul user.L
 			IsDeleted:          u.IsDeleted(),
 			DeletedAt:          u.DeletedAt(),
 			CreatedAt:          u.CreatedAt(),
+		}
+		if viewer.subs {
+			r.Subs = util.Map(u.Auths(), func(a user.Auth) string { return a.Sub })
 		}
 		urls = append(urls, &r.Metadata.PhotoURL)
 		out = append(out, r)
