@@ -110,7 +110,7 @@ func TestREST_SelfOnlyUserFieldsHiddenFromOtherUsers(t *testing.T) {
 	}
 	for name, l := range lookups {
 		t.Run(name, func(t *testing.T) {
-			o := l.get().HasValue("id", other)
+			o := l.get().HasValue("id", other).NotContainsKey("subs")
 			for _, k := range keys {
 				if slices.Contains(l.absent, k) {
 					o.NotContainsKey(k)
@@ -137,7 +137,7 @@ func TestREST_SelfOnlyUserFieldsHiddenFromOtherUsers(t *testing.T) {
 			memberUser(t, exp.GET(team).WithQuery("expand", "members.user").
 				Expect().Status(http.StatusOK).JSON().Object(), own),
 		} {
-			o.HasValue("email", "demo@example.com").HasValue("auths", []string{"auth0"})
+			o.HasValue("email", "demo@example.com").HasValue("auths", []string{"auth0"}).NotContainsKey("subs")
 		}
 	})
 }

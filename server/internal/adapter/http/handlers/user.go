@@ -218,7 +218,7 @@ func (h *UserHandler) Deactivate(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.MaintainerViewer()))
 }
 
 // Restore godoc
@@ -241,7 +241,7 @@ func (h *UserHandler) Restore(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.UnrestrictedViewer()))
+	return c.JSON(http.StatusOK, httpmodel.NewUserResponse(c.Request().Context(), h.photos, u, httpmodel.MaintainerViewer()))
 }
 
 // Get godoc
@@ -374,7 +374,7 @@ func (h *UserHandler) ListAll(c echo.Context) error {
 		return err
 	}
 
-	userResponses := httpmodel.NewUserResponses(c.Request().Context(), h.photos, res.Users, httpmodel.UnrestrictedViewer())
+	userResponses := httpmodel.NewUserResponses(c.Request().Context(), h.photos, res.Users, httpmodel.MaintainerViewer())
 	if err := applyPermittablesToResponses(ctx, c, userResponses, res.Users); err != nil {
 		return err
 	}

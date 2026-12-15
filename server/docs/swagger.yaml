@@ -579,6 +579,11 @@ definitions:
         items:
           type: string
         type: array
+      subs:
+        description: Subs lists the login subs; only maintainer routes return it.
+        items:
+          type: string
+        type: array
       verification:
         $ref: '#/definitions/httpmodel.VerificationResponse'
       workspace:

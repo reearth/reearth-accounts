@@ -3387,6 +3387,13 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "subs": {
+                    "description": "Subs lists the login subs; only maintainer routes return it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "verification": {
                     "$ref": "#/definitions/httpmodel.VerificationResponse"
                 },
