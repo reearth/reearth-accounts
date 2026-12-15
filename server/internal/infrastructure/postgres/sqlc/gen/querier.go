@@ -64,6 +64,7 @@ type Querier interface {
 	UserFindByNameOrEmail(ctx context.Context, name string) (User, error)
 	UserFindByPasswordResetRequest(ctx context.Context, dollar_1 string) (User, error)
 	UserFindBySub(ctx context.Context, dollar_1 string) (User, error)
+	UserFindBySubs(ctx context.Context, dollar_1 []string) ([]User, error)
 	UserFindByVerification(ctx context.Context, dollar_1 string) (User, error)
 	UserInsert(ctx context.Context, arg UserInsertParams) error
 	// created_at is intentionally excluded from the ON CONFLICT SET clause: it is

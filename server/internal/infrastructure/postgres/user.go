@@ -207,6 +207,18 @@ func (r *User) FindBySub(ctx context.Context, sub string) (*user.User, error) {
 	return one(ctx, row, err)
 }
 
+// FindBySubs returns each user that has any of the subs, deleted users included.
+func (r *User) FindBySubs(ctx context.Context, subs []string) (user.List, error) {
+	if len(subs) == 0 {
+		return nil, nil
+	}
+	rows, err := r.c.queries(ctx).UserFindBySubs(ctx, subs)
+	if err != nil {
+		return nil, rerror.ErrInternalByWithContext(ctx, err)
+	}
+	return userModels(rows)
+}
+
 func (r *User) FindByNameOrEmail(ctx context.Context, nameOrEmail string) (*user.User, error) {
 	row, err := r.c.queries(ctx).UserFindByNameOrEmail(ctx, nameOrEmail)
 	return one(ctx, row, err)

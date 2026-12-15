@@ -117,6 +117,14 @@ func (r *User) FindByNameOrEmail(ctx context.Context, nameOrEmail string) (*user
 	})
 }
 
+// FindBySubs returns each user that has any of the subs, deleted users included.
+func (r *User) FindBySubs(ctx context.Context, subs []string) (user.List, error) {
+	if len(subs) == 0 {
+		return nil, nil
+	}
+	return r.find(ctx, bson.M{"subs": bson.M{"$in": subs}})
+}
+
 func (r *User) FindByAlias(ctx context.Context, alias string) (*user.User, error) {
 	return r.findOne(ctx, bson.M{"alias": alias})
 }

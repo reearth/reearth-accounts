@@ -309,6 +309,48 @@ func (q *Queries) UserFindBySub(ctx context.Context, dollar_1 string) (User, err
 	return i, err
 }
 
+const userFindBySubs = `-- name: UserFindBySubs :many
+SELECT id, name, alias, email, workspace, password, subs, latest_logout_at, metadata, verification, password_reset, team, lang, theme, updated_at, deleted_at, created_at FROM users WHERE subs && $1::text[] ORDER BY id
+`
+
+func (q *Queries) UserFindBySubs(ctx context.Context, dollar_1 []string) ([]User, error) {
+	rows, err := q.db.Query(ctx, userFindBySubs, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []User
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Alias,
+			&i.Email,
+			&i.Workspace,
+			&i.Password,
+			&i.Subs,
+			&i.LatestLogoutAt,
+			&i.Metadata,
+			&i.Verification,
+			&i.PasswordReset,
+			&i.Team,
+			&i.Lang,
+			&i.Theme,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const userFindByVerification = `-- name: UserFindByVerification :one
 SELECT id, name, alias, email, workspace, password, subs, latest_logout_at, metadata, verification, password_reset, team, lang, theme, updated_at, deleted_at, created_at FROM users WHERE verification ->> 'code' = $1::text LIMIT 1
 `
