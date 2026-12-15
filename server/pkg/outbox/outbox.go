@@ -1,6 +1,7 @@
 // Package outbox holds queued mail. A record leaves sending only through a
-// claim-guarded result or an expired claim, so a recipient gets each message
-// at most once.
+// claim-guarded result or an expired claim, so a second pass never sends a
+// claimed record. A failed send is retried, so a recipient can get a message
+// twice when the provider accepted it but its response was lost.
 package outbox
 
 import (
@@ -41,9 +42,16 @@ const (
 	ReasonClaimExpired Reason = "claim_expired"
 	ReasonUnknownKind  Reason = "unknown_kind"
 	ReasonUserGone     Reason = "user_gone"
+
+	ReasonAlreadyAccepted    Reason = "already_accepted"
+	ReasonNoAddress          Reason = "no_address"
+	ReasonVersionNotUpcoming Reason = "version_not_upcoming"
 )
 
-var Reasons = []Reason{ReasonTTL, ReasonMaxAttempts, ReasonPermanent, ReasonClaimExpired, ReasonUnknownKind, ReasonUserGone}
+var Reasons = []Reason{
+	ReasonTTL, ReasonMaxAttempts, ReasonPermanent, ReasonClaimExpired, ReasonUnknownKind, ReasonUserGone,
+	ReasonAlreadyAccepted, ReasonNoAddress, ReasonVersionNotUpcoming,
+}
 
 type Subject map[string]string
 
@@ -91,6 +99,14 @@ var (
 	ErrEmptyKind        = errors.New("outbox: empty mail kind")
 	ErrInvalidRecipient = errors.New("outbox: recipient must be exactly one of a user or an address")
 )
+
+func EmptyCounts() map[State]int {
+	m := make(map[State]int, len(States))
+	for _, s := range States {
+		m[s] = 0
+	}
+	return m
+}
 
 func New(k Key, kind mail.Kind, s Subject, to Recipient, now time.Time) (Record, error) {
 	switch {
