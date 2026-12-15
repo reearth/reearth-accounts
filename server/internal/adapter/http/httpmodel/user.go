@@ -61,6 +61,12 @@ type UserResponse struct {
 	Workspaces    []UserWorkspaceResponse `json:"workspaces,omitempty"`
 }
 
+// UserBySubResponse pairs a requested login sub with the user that holds it.
+type UserBySubResponse struct {
+	Sub  string        `json:"sub"`
+	User *UserResponse `json:"user"`
+}
+
 // UserWorkspaceResponse is a single workspace membership surfaced on UserResponse.Workspaces.
 // Name and Alias are populated by ApplyPermittables when a workspace map is provided.
 type UserWorkspaceResponse struct {

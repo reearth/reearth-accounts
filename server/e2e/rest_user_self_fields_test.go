@@ -83,6 +83,10 @@ func TestREST_SelfOnlyUserFieldsHiddenFromOtherUsers(t *testing.T) {
 			return findByID(t, exp.GET("/api/users").WithQuery("ids", ids).WithQuery("page", 1).
 				Expect().Status(http.StatusOK).JSON().Object().Value("items").Array(), other)
 		}},
+		"by sub": {get: func() *httpexpect.Object {
+			return exp.GET("/api/users/by-sub").WithQuery("subs", "google-oauth2|other").
+				Expect().Status(http.StatusOK).JSON().Array().Value(0).Object().Value("user").Object()
+		}},
 		"search": {get: func() *httpexpect.Object {
 			return findByID(t, exp.GET("/api/users/search").WithQuery("keyword", "Other REST").
 				Expect().Status(http.StatusOK).JSON().Array(), other)

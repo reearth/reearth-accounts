@@ -520,6 +520,13 @@ definitions:
       website:
         type: string
     type: object
+  httpmodel.UserBySubResponse:
+    properties:
+      sub:
+        type: string
+      user:
+        $ref: '#/definitions/httpmodel.UserResponse'
+    type: object
   httpmodel.UserMetadataResponse:
     properties:
       description:
@@ -1181,6 +1188,34 @@ paths:
       security:
       - BearerAuth: []
       summary: Find a user by name or email
+      tags:
+      - User
+  /api/users/by-sub:
+    get:
+      description: Returns one entry per requested sub that a user holds, deleted
+        users included. Unknown subs are left out.
+      parameters:
+      - description: comma-separated login subs (at most 100)
+        in: query
+        name: subs
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/httpmodel.UserBySubResponse'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Find users by login subs
       tags:
       - User
   /api/users/by-sub/{sub}:
