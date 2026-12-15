@@ -214,7 +214,7 @@ The user must exist and must not be deactivated, or the call gets `401`. Every o
 
 A client token without `X-Reearth-Act-As` is anonymous. It reaches `GET /api/auth/config` and the public GraphQL queries listed in [What a client token can reach](#what-a-client-token-can-reach). It can call no mutation.
 
-For a public page, read `publicWorkspace(id:)` or `publicWorkspace(alias:)` and `publicUsers(ids:)`. They return a workspace's profile, its member counts, and the user ID, name, alias and photo of each member or user, never a role or an email. `publicUsers` takes at most 100 IDs, leaves out unknown IDs, and counts as a user lookup (see [Rate limits](#rate-limits)).
+For a public page, read `publicWorkspace(id:)` or `publicWorkspace(alias:)` and `publicUsers(ids:)`. They return a workspace's profile, its member counts, and the user ID, name, alias and photo of each member or user, never a role or an email. `publicUsers` takes at most 100 IDs, leaves out unknown IDs, and counts as a user lookup (see [Rate limits](#rate-limits)). `findByID`, `findByIDs` and `findByAlias` need a user token or a client token that acts for an integration. `findUsersByIDsWithPagination` needs a user token.
 
 An anonymous GraphQL operation must select the public fields directly at the top level. If a fragment or `__typename` is at the top level, accounts refuses the operation, even when it selects only public fields. A client token without the header gets `403`. A request with no token gets `401`.
 
@@ -344,13 +344,12 @@ This table does not limit a user token. For a user token, the user's roles decid
 | GraphQL query `actingIntegration` |  | yes |  |
 | GraphQL query `authConfig` | yes | yes |  |
 | GraphQL query `checkPermission` |  |  | yes |
-| GraphQL query `findByAlias` | yes | yes |  |
-| GraphQL query `findByID` | yes | yes |  |
-| GraphQL query `findByIDs` | yes | yes |  |
+| GraphQL query `findByAlias` |  | yes |  |
+| GraphQL query `findByID` |  | yes |  |
+| GraphQL query `findByIDs` |  | yes |  |
 | GraphQL query `findByName` |  | yes |  |
 | GraphQL query `findByUser` |  | yes | yes |
 | GraphQL query `findByUserWithPagination` |  | yes | yes |
-| GraphQL query `findUsersByIDsWithPagination` | yes |  |  |
 | GraphQL query `me` |  |  | yes |
 | GraphQL query `node` |  | yes |  |
 | GraphQL query `nodes` |  | yes |  |

@@ -2039,7 +2039,7 @@ input DeleteMeInput {
 
 extend type Query {
   findUserByAlias(alias: String!): User
-  findUsersByIDsWithPagination(ids: [ID!]!, alias: String, pagination: Pagination!): UsersWithPagination! @public
+  findUsersByIDsWithPagination(ids: [ID!]!, alias: String, pagination: Pagination!): UsersWithPagination!
   findUsersByIDs(ids: [ID!]!): [User!]!
   me: Me @client(as: [USER])
   mfaStatus: MFAStatus!
@@ -2270,10 +2270,10 @@ type DeleteWorkspacePayload {
 
 # TODO: rename it to findWorkspace** as a prefix to avoid conflict with other entities
 extend type Query {
-    findByID(id: ID!): Workspace! @public @client(as: [INTEGRATION])
-    findByIDs(ids: [ID!]!): [Workspace!]! @public @client(as: [INTEGRATION])
+    findByID(id: ID!): Workspace! @client(as: [INTEGRATION])
+    findByIDs(ids: [ID!]!): [Workspace!]! @client(as: [INTEGRATION])
     findByName(name: String!): Workspace @client(as: [INTEGRATION])
-    findByAlias(alias: String!): Workspace @public @client(as: [INTEGRATION])
+    findByAlias(alias: String!): Workspace @client(as: [INTEGRATION])
     findByUser(userId: ID!): [Workspace] @client(as: [INTEGRATION, USER])
     findByUserWithPagination(userId: ID!, pagination: Pagination!): WorkspacesWithPagination! @client(as: [INTEGRATION, USER])
     "Looks a workspace up by exactly one of id or alias. Returns null when none matches."
