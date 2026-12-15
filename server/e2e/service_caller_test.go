@@ -111,6 +111,7 @@ func startServiceCallerServerWith(t *testing.T, seed Seeder) (*httpexpect.Expect
 		{"issuer": idp.issuer(), "client_id": "svc-flow", "name": "flow-app", "act_as": []string{"integration", "user"}},
 		{"issuer": idp.issuer(), "client_id": "svc-users", "name": "users-app", "act_as": []string{"user"}},
 		{"issuer": idp.issuer(), "client_id": "svc-anon", "name": "anon-app", "act_as": []string{}},
+		{"issuer": idp.issuer(), "client_id": "svc-hook", "name": "login-hook", "act_as": []string{}, "sync_sso": true},
 	})
 	require.NoError(t, err)
 	require.NoError(t, cfg.ServiceCallers.Decode(string(callers)))
@@ -558,4 +559,23 @@ func TestServiceCaller_RequestLogNamesTheClient(t *testing.T) {
 			assert.NotContains(t, out, unknown)
 		})
 	}
+}
+
+func TestServiceCaller_SyncSSONeedsTheGrant(t *testing.T) {
+	e, idp := startServiceCallerServerWith(t, func(ctx context.Context, r *repo.Container) error {
+		if err := seedRoles(ctx, r); err != nil {
+			return err
+		}
+		return seedServiceCallers(ctx, r)
+	})
+	body := map[string]any{"name": "sso@e2e.com", "email": "sso@e2e.com", "sub": "samlp|org|sso"}
+
+	e.POST("/api/users/sync-sso").WithHeader("Authorization", "Bearer "+idp.clientToken(t, "svc-hook")).
+		WithJSON(body).Expect().Status(http.StatusOK).JSON().Object().HasValue("email", "sso@e2e.com")
+	for _, cid := range []string{"svc-flow", "svc-anon"} {
+		e.POST("/api/users/sync-sso").WithHeader("Authorization", "Bearer "+idp.clientToken(t, cid)).
+			WithJSON(body).Expect().Status(http.StatusForbidden)
+	}
+	e.POST("/api/users/sync-sso").WithHeaders(actingFor(idp.clientToken(t, "svc-hook"), "user:"+svcOwnerUID.String())).
+		WithJSON(body).Expect().Status(http.StatusUnauthorized)
 }

@@ -367,6 +367,9 @@ func TestServiceCallersDecode(t *testing.T) {
 		"name with a newline":   {entry(`"name":"svc\nx","act_as":[]`), "must match"},
 		"name starting with -":  {entry(`"name":"-svc","act_as":[]`), "must match"},
 		"name over 63 chars":    {entry(`"name":"` + strings.Repeat("a", 64) + `","act_as":[]`), "must match"},
+		"null sync_sso":         {entry(`"name":"a","act_as":[],"sync_sso":null`), "true or false"},
+		"string sync_sso":       {entry(`"name":"a","act_as":[],"sync_sso":"true"`), "true or false"},
+		"sync_sso with act_as":  {entry(`"name":"a","act_as":["integration"],"sync_sso":true`), "act_as []"},
 		"duplicate (iss, cid)":  {`[{"issuer":"https://idp/","client_id":"c1","name":"a","act_as":[]},{"issuer":"https://idp/","client_id":"c1","name":"b","act_as":["user"]}]`, "registered twice"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -532,4 +535,14 @@ func TestMockAuthRefusesTheActAsHeader(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rr.Code)
 	rr, _ = callBody(h, "", publicQuery)
 	assert.Equal(t, http.StatusOK, rr.Code)
+}
+
+func TestServiceCallersSyncSSO(t *testing.T) {
+	var s ServiceCallers
+	require.NoError(t, s.Decode(`[{"issuer":"https://idp/","client_id":"hook","name":"login-hook","act_as":[],"sync_sso":true},
+		{"issuer":"https://idp/","client_id":"anon","name":"anon","act_as":[]}]`))
+	assert.True(t, s.CanSyncSSO("https://idp/", "hook"))
+	assert.False(t, s.CanSyncSSO("https://other/", "hook"), "the grant belongs to one issuer")
+	assert.False(t, s.CanSyncSSO("https://idp/", "anon"))
+	assert.False(t, s.CanSyncSSO("https://idp/", "unregistered"))
 }

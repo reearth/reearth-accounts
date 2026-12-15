@@ -312,7 +312,7 @@ If you swap the order, the caller's calls become anonymous and get `403` until t
 
 **Token issuers.** Accounts refuses to start when an issuer, or a `JWKSURI` in `REEARTH_AUTH`, is not an `https` URL on a DNS name. A local stack that uses an `http` issuer, or `REEARTH_MOCK_AUTH` with a placeholder `http://localhost` issuer, needs `REEARTH_ACCOUNTS_LOCAL_ISSUER=true`. With `REEARTH_MOCK_AUTH` on, accounts refuses every call that carries `X-Reearth-Act-As`.
 
-The static keys `REEARTH_ACCOUNTS_REST_API_KEY` and `REEARTH_ACCOUNTS_SYNC_SSO_API_KEY` still work for their routes. ADR-0002 removes them one release after it ships. A client token cannot reach those routes, so plan the move with a user token or an opened route.
+The static keys `REEARTH_ACCOUNTS_REST_API_KEY` and `REEARTH_ACCOUNTS_SYNC_SSO_API_KEY` still work for their routes. ADR-0002 removes them one release after it ships. To move off the sync-sso key, register the caller with `"act_as": []` and `"sync_sso": true` (see [Registering a service caller](service-callers.md#registering-a-service-caller)) and send its client token without `X-Reearth-Act-As`. A client token cannot reach `find-or-create` or the anonymous form of `permissions/check`, so move those calls to a user token.
 
 ## Reference
 
@@ -339,6 +339,7 @@ This table does not limit a user token. For a user token, the user's roles decid
 | REST `PATCH /api/workspaces/:id/integrations/:integration_id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/members/:user_id` |  | yes |  |
 | REST `POST /api/permissions/check` |  |  | yes |
+| REST `POST /api/users/sync-sso` | yes |  |  |
 | REST `POST /api/workspaces/:id/deactivate` |  | yes |  |
 | REST `POST /api/workspaces/:id/restore` |  | yes |  |
 | GraphQL query `actingIntegration` |  | yes |  |

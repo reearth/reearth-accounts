@@ -57,7 +57,7 @@ A service caller is an OAuth client that calls accounts with a client credential
 
 ### The registry entry
 
-`REEARTH_ACCOUNTS_SERVICE_CALLERS` must be a JSON array. An unset or blank variable registers no caller; `null`, an object, a string, or a number stops startup. Each entry is an object with exactly these keys, each written once, in lower case:
+`REEARTH_ACCOUNTS_SERVICE_CALLERS` must be a JSON array. An unset or blank variable registers no caller; `null`, an object, a string, or a number stops startup. Each entry is an object with these keys, each written once, in lower case. `sync_sso` is optional; the others are required:
 
 ```json
 [
@@ -74,8 +74,9 @@ A service caller is an OAuth client that calls accounts with a client credential
 - `client_id` is the client ID that the token carries in `azp` or `client_id`. One client ID may appear once per issuer.
 - `name` is the name that accounts logs for the client. It must match `^[a-z0-9][a-z0-9-]{0,62}$`.
 - `act_as` lists the kinds of subject the client may act for: `"integration"`, `"user"`, or both. The key is required. An empty list, `[]`, registers a client that can only make anonymous calls.
+- `sync_sso`, when `true`, lets the client call `POST /api/users/sync-sso`, which creates or updates a user after an SSO sign-in. Only the identity provider's post-login hook needs it. The client must have `"act_as": []`, and it must not send `X-Reearth-Act-As` on that call. No other client may call sync-sso.
 
-Keys are case-sensitive: `"ACT_AS"` or `"Name"` is an unknown key. The server refuses to start when an entry has a missing, unknown, or repeated key, a duplicate `act_as` value, an invalid `name`, or a repeated `(issuer, client_id)` pair.
+Keys are case-sensitive: `"ACT_AS"` or `"Name"` is an unknown key. The server refuses to start when an entry has a missing, unknown, or repeated key, a duplicate `act_as` value, an invalid `name`, `sync_sso` with a non-empty `act_as`, or a repeated `(issuer, client_id)` pair.
 
 **Breaking change.** The earlier shape, `{"issuer","client_id","integration_id"}`, is no longer accepted. An entry with `integration_id` stops startup with an error that names `act_as`. To migrate, replace `integration_id` with `"name"` and `"act_as": ["integration"]`, and make the client send `X-Reearth-Act-As: integration:<integration ID>` on every call.
 
@@ -159,7 +160,7 @@ Everywhere on the read list, a client call sees the user's own record as the use
 
 Every other route and field answers 403: every write, MFA, account deletion, login removal, signup, verification, password reset, `GET /api/auth/config` and `authConfig`, the user directory, `node` and `nodes`, workspace lookups by ID, SCIM, and every workspace write and member change. A Cerbos check made during a client call does not forward the client's token as the user's.
 
-Most of the surface has a second check behind the gate, which refuses a client acting for a user outside the read list also when the gate is bypassed. These have it: the account operations (writes to `/users/me`, MFA, account deletion, login removal), the workspace, member, integration, SCIM, and user administration interactors, the user directory resolvers, the permission check, and the static-key routes `POST /api/users/sync-sso` and `POST /api/users/find-or-create`. The static-key routes refuse every client call. The permission check refuses every client call except one acting for a user. The others accept a user's own token and, where an integration may act, a client acting for an integration. The two operations in "The acting integration's workspaces" accept only a client acting for an integration. Signup, verification, and password reset rely on the gate alone: they take no operator and are open to anonymous callers anyway.
+Most of the surface has a second check behind the gate, which refuses a client acting for a user outside the read list also when the gate is bypassed. These have it: the account operations (writes to `/users/me`, MFA, account deletion, login removal), the workspace, member, integration, SCIM, and user administration interactors, the user directory resolvers, the permission check, `POST /api/users/find-or-create`, and `POST /api/users/sync-sso`. `find-or-create` refuses every client call. `sync-sso` refuses every client call except an anonymous one from a client registered with `"sync_sso": true`. The permission check refuses every client call except one acting for a user. The others accept a user's own token and, where an integration may act, a client acting for an integration. The two operations in "The acting integration's workspaces" accept only a client acting for an integration. Signup, verification, and password reset rely on the gate alone: they take no operator and are open to anonymous callers anyway.
 
 To remove the grant, delete `"user"` from the client's `act_as` in the registry. Its `user:` calls then get 401.
 

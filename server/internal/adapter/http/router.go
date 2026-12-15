@@ -31,6 +31,8 @@ type RouterConfig struct {
 	APIKey string
 	// SyncSSOAPIKey is the dedicated M2M key for the sync-sso route.
 	SyncSSOAPIKey string
+	// SyncSSOAllowed reports whether a client may call sync-sso.
+	SyncSSOAllowed func(*adapter.ClientCall) bool
 	// Photos signs photo URLs.
 	Photos adapter.PhotoSigner
 	// UserLookupLimit caps user lookups per viewer. Nil allows everything.
@@ -85,7 +87,6 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	userOnly := RequiredUser(cfg.AuthResolver)
 	optional := OptionalAuth(cfg.AuthResolver)
 	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
-	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
 
 	api := e.Group("/api", base...)
@@ -121,7 +122,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/:id/restore", uh.Restore, userOnly)       // undo deactivate (maintainer-only)
 	api.POST("/users/signup", uh.Signup, optional)
 	api.POST("/users/signup-oidc", uh.SignupOIDC, optional)
-	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOApikeyOrAuth)
+	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOGate(cfg.SyncSSOAPIKey, cfg.SyncSSOAllowed))
 	api.POST("/users/verifications", uh.CreateVerification, optional)
 	api.POST("/users/verify", uh.VerifyUser)
 	api.POST("/users/password-reset/start", uh.StartPasswordReset)
@@ -217,4 +218,25 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 func pathHasPrefix(c echo.Context, prefix string) bool {
 	p := c.Request().URL.Path
 	return len(p) >= len(prefix) && p[:len(prefix)] == prefix
+}
+
+// syncSSOGate admits a client call that allow accepts, and otherwise a user or
+// the sync-sso key.
+func syncSSOGate(key string, allow func(*adapter.ClientCall) bool) echo.MiddlewareFunc {
+	keyOrAuth := APIKeyOrAuth(key, adapter.NoClients)
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		userOrKey := keyOrAuth(next)
+		return func(c echo.Context) error {
+			if cc := adapter.ClientCallOf(c.Request().Context()); cc != nil {
+				if allow != nil && allow(cc) {
+					return next(c)
+				}
+				// The client gate logged this call as admitted, because the route
+				// table cannot see the grant.
+				adapter.LogClientVerdict(c.Request().Context(), false)
+				return httpinternal.ErrClientRouteClosed
+			}
+			return userOrKey(c)
+		}
+	}
 }
