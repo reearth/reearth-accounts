@@ -64,7 +64,7 @@ func Init(p InitParams) (*user.User, *Workspace, error) {
 		ID(*p.WorkspaceID).
 		Name(p.Name).
 		Alias(alias).
-		Members(map[user.ID]Member{u.ID(): {Role: role.RoleOwner, Disabled: false, InvitedBy: u.ID()}}).
+		Members(map[user.ID]Member{u.ID(): {Role: role.RoleOwner, Disabled: false, InvitedBy: u.ID(), JoinedAt: time.Now()}}).
 		Personal(true).
 		Metadata(NewMetadata()).
 		Build()

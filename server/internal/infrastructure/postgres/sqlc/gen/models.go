@@ -143,6 +143,7 @@ type WorkspaceMember struct {
 	InvitedBy   string
 	Disabled    bool
 	ExternalID  string
+	JoinedAt    *time.Time
 }
 
 type WorkspaceScimConfig struct {

@@ -74,6 +74,7 @@ func (r *Workspace) hydrate(ctx context.Context, rows []gen.Workspace) (workspac
 			Disabled:    m.Disabled,
 			ExternalID:  m.ExternalID,
 			InvitedBy:   m.InvitedBy,
+			JoinedAt:    m.JoinedAt,
 			Role:        m.Role,
 			UserID:      m.UserID,
 			WorkspaceID: m.WorkspaceID,
@@ -292,7 +293,7 @@ func (r *Workspace) save(ctx context.Context, ws *workspace.Workspace) error {
 		for _, m := range members {
 			if err := q.WorkspaceMemberInsert(ctx, gen.WorkspaceMemberInsertParams{
 				WorkspaceID: m.WorkspaceID, UserID: m.UserID, Role: m.Role,
-				InvitedBy: m.InvitedBy, Disabled: m.Disabled, ExternalID: m.ExternalID,
+				InvitedBy: m.InvitedBy, Disabled: m.Disabled, ExternalID: m.ExternalID, JoinedAt: m.JoinedAt,
 			}); err != nil {
 				return rerror.ErrInternalByWithContext(ctx, err)
 			}
