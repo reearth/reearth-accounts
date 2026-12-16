@@ -789,6 +789,7 @@ func (h *UserHandler) FindOrCreate(c echo.Context) error {
 // @Failure 400 {object} internal.ErrorResponse
 // @Failure 403 {object} internal.ErrorResponse
 // @Failure 404 {object} internal.ErrorResponse
+// @Failure 409 {object} internal.ErrorResponse
 // @Router /api/users/by-sub/{sub} [patch]
 func (h *UserHandler) UpdateUserBySub(c echo.Context) error {
 	sub := c.Param("sub")
@@ -799,7 +800,7 @@ func (h *UserHandler) UpdateUserBySub(c echo.Context) error {
 	if err := httpinternal.BindValidate(c, req); err != nil {
 		return err
 	}
-	if err := httpinternal.Usecases(c).User.UpdateUserBySub(c.Request().Context(), sub, req.Name, httpinternal.Operator(c)); err != nil {
+	if err := httpinternal.Usecases(c).User.UpdateUserBySub(c.Request().Context(), sub, req.Name, req.Email, httpinternal.Operator(c)); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)

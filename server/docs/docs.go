@@ -663,6 +663,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/internal.ErrorResponse"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -3242,6 +3248,9 @@ const docTemplate = `{
         "httpmodel.UpdateUserBySubRequest": {
             "type": "object",
             "properties": {
+                "email": {
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 }

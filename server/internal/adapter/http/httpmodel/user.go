@@ -418,7 +418,8 @@ type FindOrCreateRequest struct {
 // UpdateUserBySubRequest is the request body for PATCH /api/users/by-sub/:sub.
 // Accepts optional fields; omitted fields are left unchanged.
 type UpdateUserBySubRequest struct {
-	Name *string `json:"name,omitempty"`
+	Email *string `json:"email,omitempty"`
+	Name  *string `json:"name,omitempty"`
 }
 
 // SetPlatformRolesBySubRequest is the request body for PUT /api/users/by-sub/:sub/platform-roles.

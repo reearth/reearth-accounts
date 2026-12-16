@@ -181,7 +181,7 @@ func writeCalls() map[string]operatorCall {
 			return err
 		}},
 		"User.UpdateUserBySub": {invalid, admitsUser, func(ctx context.Context, f clientForUserFixture, op *workspace.Operator) error {
-			return f.users.UpdateUserBySub(ctx, "auth0|peer", lo.ToPtr("renamed"), op)
+			return f.users.UpdateUserBySub(ctx, "auth0|peer", lo.ToPtr("renamed"), nil, op)
 		}},
 		"User.SetPlatformRolesBySub": {invalid, admitsUser, func(ctx context.Context, f clientForUserFixture, op *workspace.Operator) error {
 			return f.users.SetPlatformRolesBySub(ctx, "auth0|peer", nil, op)
