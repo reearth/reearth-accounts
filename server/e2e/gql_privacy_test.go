@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	httpexpect "github.com/gavv/httpexpect/v2"
 	"github.com/reearth/reearth-accounts/server/internal/adapter/gql"
@@ -59,7 +60,7 @@ func seedPrivacy(ctx context.Context, r *repo.Container) error {
 		}
 	}
 	member := func(u user.ID) map[idx.ID[id.User]]workspace.Member {
-		return map[idx.ID[id.User]]workspace.Member{u: {Role: role.RoleOwner, InvitedBy: u}}
+		return map[idx.ID[id.User]]workspace.Member{u: {Role: role.RoleOwner, InvitedBy: u, JoinedAt: time.Now()}}
 	}
 	for _, w := range []*workspace.Workspace{
 		workspace.New().ID(privTargetWS).Name("target personal").Alias("privacy-target-ws").Personal(true).Members(member(privTarget)).MustBuild(),

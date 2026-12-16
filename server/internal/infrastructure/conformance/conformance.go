@@ -435,12 +435,20 @@ func testWorkspaceCRUD(t *testing.T, nc Factory) {
 	defer done()
 	ctx := context.Background()
 	uid := id.NewUserID()
-	ws := newWorkspace(t, "team", uid)
+	joiner := id.NewUserID()
+	joined := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	ws, err := workspace.New().NewID().Name("team").Members(map[id.UserID]workspace.Member{
+		uid:    {Role: role.RoleOwner, InvitedBy: uid},
+		joiner: {Role: role.RoleReader, InvitedBy: uid, JoinedAt: joined},
+	}).Build()
+	require.NoError(t, err)
 	require.NoError(t, c.Workspace.Create(ctx, ws))
 	got, err := c.Workspace.FindByID(ctx, ws.ID())
 	require.NoError(t, err)
 	assert.Equal(t, "team", got.Name())
 	assert.Contains(t, got.Members().Users(), uid)
+	assert.True(t, got.Members().User(uid).JoinedAt.IsZero())
+	assert.True(t, joined.Equal(got.Members().User(joiner).JoinedAt))
 
 	_, err = c.Workspace.FindByID(ctx, id.NewWorkspaceID())
 	assert.ErrorIs(t, err, rerror.ErrNotFound)

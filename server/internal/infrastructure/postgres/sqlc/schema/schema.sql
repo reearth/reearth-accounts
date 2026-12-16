@@ -44,6 +44,7 @@ CREATE TABLE workspace_members (
     invited_by   text NOT NULL DEFAULT '',
     disabled     boolean NOT NULL DEFAULT false,
     external_id  text NOT NULL DEFAULT '',
+    joined_at    timestamptz,
     PRIMARY KEY (workspace_id, user_id)
 );
 

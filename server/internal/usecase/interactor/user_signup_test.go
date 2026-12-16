@@ -363,7 +363,7 @@ func TestUser_Signup(t *testing.T) {
 				assert.Equal(t, tt.wantWorkspace.ID(), ws.ID())
 				assert.Equal(t, tt.wantWorkspace.Name(), ws.Name())
 				assert.Equal(t, tt.wantWorkspace.Alias(), ws.Alias())
-				assert.Equal(t, tt.wantWorkspace.Members(), ws.Members())
+				assertMembers(t, tt.wantWorkspace.Members(), ws.Members())
 				assert.NotZero(t, ws.UpdatedAt(), "updatedAt should be set")
 			} else {
 				assert.Nil(t, ws)

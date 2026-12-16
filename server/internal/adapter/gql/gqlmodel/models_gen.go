@@ -404,10 +404,11 @@ type WorkspaceMetadata struct {
 }
 
 type WorkspaceUserMember struct {
-	UserID ID      `json:"userId"`
-	Role   Role    `json:"role"`
-	Host   *string `json:"host,omitempty"`
-	User   *User   `json:"user,omitempty"`
+	UserID   ID         `json:"userId"`
+	Role     Role       `json:"role"`
+	Host     *string    `json:"host,omitempty"`
+	JoinedAt *time.Time `json:"joinedAt,omitempty"`
+	User     *User      `json:"user,omitempty"`
 }
 
 func (WorkspaceUserMember) IsWorkspaceMember() {}

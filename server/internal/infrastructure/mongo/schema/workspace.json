@@ -60,6 +60,13 @@
               "bsonType": "string",
               "description": "User ID of the inviter"
             },
+            "joinedat": {
+              "bsonType": [
+                "date",
+                "null"
+              ],
+              "description": "When the user joined the workspace. Absent for members added before it was recorded"
+            },
             "role": {
               "bsonType": "string",
               "description": "Member role (owner, maintainer, writer, reader). Default: \"\""
@@ -87,6 +94,13 @@
             "invitedby": {
               "bsonType": "string",
               "description": "User ID of the inviter"
+            },
+            "joinedat": {
+              "bsonType": [
+                "date",
+                "null"
+              ],
+              "description": "When the user joined the workspace. Absent for members added before it was recorded"
             },
             "role": {
               "bsonType": "string",

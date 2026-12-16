@@ -362,7 +362,7 @@ func (q *Queries) WorkspaceIntegrationsDeleteByWorkspace(ctx context.Context, wo
 }
 
 const workspaceMemberInsert = `-- name: WorkspaceMemberInsert :exec
-INSERT INTO workspace_members (workspace_id, user_id, role, invited_by, disabled, external_id) VALUES ($1,$2,$3,$4,$5,$6)
+INSERT INTO workspace_members (workspace_id, user_id, role, invited_by, disabled, external_id, joined_at) VALUES ($1,$2,$3,$4,$5,$6,$7)
 `
 
 type WorkspaceMemberInsertParams struct {
@@ -372,6 +372,7 @@ type WorkspaceMemberInsertParams struct {
 	InvitedBy   string
 	Disabled    bool
 	ExternalID  string
+	JoinedAt    *time.Time
 }
 
 func (q *Queries) WorkspaceMemberInsert(ctx context.Context, arg WorkspaceMemberInsertParams) error {
@@ -382,12 +383,13 @@ func (q *Queries) WorkspaceMemberInsert(ctx context.Context, arg WorkspaceMember
 		arg.InvitedBy,
 		arg.Disabled,
 		arg.ExternalID,
+		arg.JoinedAt,
 	)
 	return err
 }
 
 const workspaceMembersByWorkspaceIDs = `-- name: WorkspaceMembersByWorkspaceIDs :many
-SELECT workspace_id, user_id, role, invited_by, disabled, external_id FROM workspace_members WHERE workspace_id = ANY($1::text[])
+SELECT workspace_id, user_id, role, invited_by, disabled, external_id, joined_at FROM workspace_members WHERE workspace_id = ANY($1::text[])
 `
 
 func (q *Queries) WorkspaceMembersByWorkspaceIDs(ctx context.Context, dollar_1 []string) ([]WorkspaceMember, error) {
@@ -406,6 +408,7 @@ func (q *Queries) WorkspaceMembersByWorkspaceIDs(ctx context.Context, dollar_1 [
 			&i.InvitedBy,
 			&i.Disabled,
 			&i.ExternalID,
+			&i.JoinedAt,
 		); err != nil {
 			return nil, err
 		}

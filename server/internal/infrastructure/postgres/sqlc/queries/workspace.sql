@@ -42,7 +42,7 @@ DELETE FROM workspaces WHERE id = $1;
 DELETE FROM workspace_members WHERE workspace_id = $1;
 
 -- name: WorkspaceMemberInsert :exec
-INSERT INTO workspace_members (workspace_id, user_id, role, invited_by, disabled, external_id) VALUES ($1,$2,$3,$4,$5,$6);
+INSERT INTO workspace_members (workspace_id, user_id, role, invited_by, disabled, external_id, joined_at) VALUES ($1,$2,$3,$4,$5,$6,$7);
 
 -- name: WorkspaceMembersByWorkspaceIDs :many
 SELECT * FROM workspace_members WHERE workspace_id = ANY($1::text[]);

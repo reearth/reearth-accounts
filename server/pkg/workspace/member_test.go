@@ -2,8 +2,12 @@ package workspace
 
 import (
 	"testing"
+	"time"
 
+	"github.com/reearth/reearth-accounts/server/pkg/role"
+	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewMetadata(t *testing.T) {
@@ -72,4 +76,15 @@ func TestMetadata_SetPhotoURL(t *testing.T) {
 	metadata := &Metadata{}
 	metadata.SetPhotoURL("new photo url")
 	assert.Equal(t, "new photo url", metadata.PhotoURL())
+}
+
+func TestMembers_Join_SetsJoinedAt(t *testing.T) {
+	owner := user.NewID()
+	u := user.New().NewID().Name("joiner").Email("joiner@example.com").Workspace(NewID()).MustBuild()
+	m := NewMembersWith(map[UserID]Member{owner: {Role: role.RoleOwner, InvitedBy: owner}}, nil, false)
+
+	before := time.Now()
+	require.NoError(t, m.Join(u, role.RoleReader, owner))
+	assert.False(t, m.User(u.ID()).JoinedAt.Before(before))
+	assert.True(t, m.User(owner).JoinedAt.IsZero())
 }

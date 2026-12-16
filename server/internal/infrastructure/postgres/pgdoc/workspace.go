@@ -31,6 +31,7 @@ type WorkspaceMemberRow struct {
 	Disabled    bool
 	ExternalID  string
 	InvitedBy   string
+	JoinedAt    *time.Time
 	Role        string
 	UserID      string
 	WorkspaceID string
@@ -76,6 +77,7 @@ func NewWorkspaceRows(ws *workspace.Workspace) (*WorkspaceRow, []WorkspaceMember
 			Disabled:    m.Disabled,
 			ExternalID:  m.ExternalID,
 			InvitedBy:   m.InvitedBy.String(),
+			JoinedAt:    lo.EmptyableToPtr(m.JoinedAt),
 			Role:        string(m.Role),
 			UserID:      uID.String(),
 			WorkspaceID: wid,
@@ -186,6 +188,7 @@ func WorkspaceModel(r *WorkspaceRow, members []WorkspaceMemberRow, integrations 
 			Disabled:   m.Disabled,
 			ExternalID: m.ExternalID,
 			InvitedBy:  inviter,
+			JoinedAt:   lo.FromPtr(m.JoinedAt),
 			Role:       role.RoleType(m.Role),
 		}
 	}

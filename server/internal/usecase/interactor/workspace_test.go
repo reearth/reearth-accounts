@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
 	"github.com/reearth/reearth-accounts/server/internal/rbac"
@@ -2868,12 +2869,19 @@ func TestWorkspace_MemberManagement_CerbosFallback(t *testing.T) {
 	})
 }
 
-// assertMembers compares the member data only. Comparing *workspace.Members
-// directly also compares its RWMutex, whose reader count is non-zero while a
-// parallel subtest sharing the fixture holds a read lock.
+// assertMembers compares the member data only, without join times. Comparing
+// *workspace.Members directly also compares its RWMutex, whose reader count is
+// non-zero while a parallel subtest sharing the fixture holds a read lock.
 func assertMembers(t *testing.T, want, got *workspace.Members) {
 	t.Helper()
-	assert.Equal(t, want.Users(), got.Users())
+	withoutJoinedAt := func(m map[workspace.UserID]workspace.Member) map[workspace.UserID]workspace.Member {
+		for k, v := range m {
+			v.JoinedAt = time.Time{}
+			m[k] = v
+		}
+		return m
+	}
+	assert.Equal(t, withoutJoinedAt(want.Users()), withoutJoinedAt(got.Users()))
 	assert.Equal(t, want.Integrations(), got.Integrations())
 	assert.Equal(t, want.Fixed(), got.Fixed())
 }

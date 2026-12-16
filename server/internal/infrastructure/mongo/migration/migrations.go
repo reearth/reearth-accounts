@@ -46,4 +46,5 @@ var migrations = migration.Migrations[DBClient]{
 	260803120000: AddWorkspaceMembersWildcardIndex,
 	260819120000: ApplyUserAndWorkspaceSchemas,
 	260928120001: AddScimConfig,
+	261216120000: AddMemberJoinedAt,
 }

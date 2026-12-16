@@ -10,10 +10,11 @@ import (
 )
 
 type WorkspaceMemberDocument struct {
-	Disabled   bool   `json:"disabled" jsonschema:"description=Whether the member is disabled"`
-	ExternalID string `json:"externalid" bson:"externalid,omitempty" jsonschema:"description=IdP-assigned external ID for this membership. Default: \"\""`
-	InvitedBy  string `json:"invitedby" jsonschema:"description=User ID of the inviter"`
-	Role       string `json:"role" jsonschema:"description=Member role (owner, maintainer, writer, reader). Default: \"\""`
+	Disabled   bool       `json:"disabled" jsonschema:"description=Whether the member is disabled"`
+	ExternalID string     `json:"externalid" bson:"externalid,omitempty" jsonschema:"description=IdP-assigned external ID for this membership. Default: \"\""`
+	InvitedBy  string     `json:"invitedby" jsonschema:"description=User ID of the inviter"`
+	JoinedAt   *time.Time `json:"joinedat" bson:"joinedat,omitempty" jsonschema:"description=When the user joined the workspace. Absent for members added before it was recorded"`
+	Role       string     `json:"role" jsonschema:"description=Member role (owner, maintainer, writer, reader). Default: \"\""`
 }
 
 type WorkspaceScimConfigDocument struct {
@@ -55,6 +56,7 @@ func NewWorkspace(ws *workspace.Workspace) (*WorkspaceDocument, string) {
 			Disabled:   m.Disabled,
 			ExternalID: m.ExternalID,
 			InvitedBy:  m.InvitedBy.String(),
+			JoinedAt:   lo.EmptyableToPtr(m.JoinedAt),
 			Role:       string(m.Role),
 		}
 	}
@@ -143,6 +145,7 @@ func (d *WorkspaceDocument) Model() (*workspace.Workspace, error) {
 				Disabled:   member.Disabled,
 				ExternalID: member.ExternalID,
 				InvitedBy:  inviterID,
+				JoinedAt:   lo.FromPtr(member.JoinedAt),
 				Role:       role.RoleType(member.Role),
 			}
 		}

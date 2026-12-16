@@ -3392,6 +3392,10 @@ const docTemplate = `{
                 "integration_id": {
                     "type": "string"
                 },
+                "joined_at": {
+                    "description": "JoinedAt is absent for members added before it was recorded, and hidden\nlike GraphQL's @visibility(level: WORKSPACE).",
+                    "type": "string"
+                },
                 "role": {
                     "type": "string"
                 },
