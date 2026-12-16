@@ -15,8 +15,8 @@ type WorkspaceMemberResponse struct {
 	UserID        string `json:"user_id,omitempty"`
 	IntegrationID string `json:"integration_id,omitempty"`
 	Role          string `json:"role"`
-	// JoinedAt is absent for members added before it was recorded, and hidden
-	// like GraphQL's @visibility(level: WORKSPACE).
+	// JoinedAt is absent for members added before it was recorded. Only the member,
+	// this workspace's members and maintainer routes see it; GraphQL shows it wider.
 	JoinedAt *time.Time `json:"joined_at,omitempty"`
 	// User is set only with ?expand=members.user. A soft-deleted user appears
 	// like a live one, as in GraphQL.
