@@ -896,17 +896,17 @@ func (q *UserQuery) FetchByNameOrAlias(ctx context.Context, nameOrAlias string) 
 	return nil, rerror.ErrNotFound
 }
 
-// UpdateUserBySub updates a user's mutable fields (currently name) looked up by Firebase sub.
+// UpdateUserBySub updates a user's name and email looked up by Firebase sub.
 // The caller must hold the maintainer role (see checkMaintainerPermission).
 // The personal workspace is renamed in sync when its name still matches the old user name.
-func (i *User) UpdateUserBySub(ctx context.Context, sub string, name *string, operator *workspace.Operator) error {
+func (i *User) UpdateUserBySub(ctx context.Context, sub string, name, email *string, operator *workspace.Operator) error {
 	if !operator.IsUserSelf() {
 		return interfaces.ErrInvalidOperator
 	}
 	if err := i.checkMaintainerPermission(ctx, operator, rbac.ActionManage); err != nil {
 		return err
 	}
-	if name == nil {
+	if name == nil && email == nil {
 		return nil
 	}
 
@@ -915,11 +915,37 @@ func (i *User) UpdateUserBySub(ctx context.Context, sub string, name *string, op
 		return err
 	}
 
+	if email != nil {
+		e := strings.TrimSpace(*email)
+		if e == "" {
+			return interfaces.ErrInvalidUserEmail
+		}
+		other, err := i.repos.User.FindByEmail(ctx, e)
+		if err != nil && !errors.Is(err, rerror.ErrNotFound) {
+			return err
+		}
+		if other != nil && other.ID() != u.ID() {
+			return interfaces.ErrUserAlreadyExists
+		}
+		if err := u.UpdateEmail(e); err != nil {
+			return interfaces.ErrInvalidUserEmail
+		}
+	}
+
 	oldName := u.Name()
-	u.UpdateName(*name)
+	if name != nil {
+		u.UpdateName(*name)
+	}
 
 	if err := i.repos.User.Save(ctx, u); err != nil {
+		if errors.Is(err, user.ErrDuplicatedUser) {
+			return interfaces.ErrUserAlreadyExists
+		}
 		return err
+	}
+
+	if name == nil {
+		return nil
 	}
 
 	// Keep the personal workspace name in sync when it still matched the old user name.
