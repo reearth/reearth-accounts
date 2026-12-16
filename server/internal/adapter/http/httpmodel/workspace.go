@@ -15,6 +15,9 @@ type WorkspaceMemberResponse struct {
 	UserID        string `json:"user_id,omitempty"`
 	IntegrationID string `json:"integration_id,omitempty"`
 	Role          string `json:"role"`
+	// JoinedAt is absent for members added before it was recorded, and hidden
+	// like GraphQL's @visibility(level: WORKSPACE).
+	JoinedAt *time.Time `json:"joined_at,omitempty"`
 	// User is set only with ?expand=members.user. A soft-deleted user appears
 	// like a live one, as in GraphQL.
 	User *MemberUserResponse `json:"user,omitempty"`
@@ -91,7 +94,7 @@ func newWorkspaceResponse(w *workspace.Workspace, users map[user.ID]*user.User, 
 		if !ok {
 			continue
 		}
-		mr := WorkspaceMemberResponse{UserID: uid.String(), Role: RoleString(m.Role)}
+		mr := WorkspaceMemberResponse{UserID: uid.String(), Role: RoleString(m.Role), JoinedAt: billing.joinedAt(w, uid, m.JoinedAt)}
 		if memberUsers.Embed {
 			mr.User = newMemberUserResponse(u, memberUsers.Viewer)
 		}
@@ -129,10 +132,21 @@ func newWorkspaceResponse(w *workspace.Workspace, users map[user.ID]*user.User, 
 // billingEmail shows a workspace's billing email only to its members, as
 // GraphQL does, unless the route already limits who gets the record.
 func (v EmailViewer) billingEmail(w *workspace.Workspace) string {
-	if v.all || (v.billingEmailAsMember && v.self != nil && w.Members().HasUser(*v.self)) {
+	if v.all || v.isMemberOf(w) {
 		return w.Metadata().BillingEmail()
 	}
 	return ""
+}
+
+func (v EmailViewer) isMemberOf(w *workspace.Workspace) bool {
+	return v.billingEmailAsMember && v.self != nil && w.Members().HasUser(*v.self)
+}
+
+func (v EmailViewer) joinedAt(w *workspace.Workspace, uid user.ID, t time.Time) *time.Time {
+	if t.IsZero() || (!v.sees(uid) && !v.isMemberOf(w)) {
+		return nil
+	}
+	return &t
 }
 
 // --- Request DTOs ---

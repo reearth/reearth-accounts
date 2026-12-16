@@ -8,6 +8,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
+	"github.com/samber/lo"
 	"github.com/sourcegraph/conc/pool"
 )
 
@@ -32,8 +33,9 @@ func ToWorkspace(
 			}
 		}
 		members = append(members, &WorkspaceUserMember{
-			UserID: IDFrom(u),
-			Role:   ToRole(m.Role),
+			JoinedAt: lo.EmptyableToPtr(m.JoinedAt),
+			UserID:   IDFrom(u),
+			Role:     ToRole(m.Role),
 		})
 	}
 

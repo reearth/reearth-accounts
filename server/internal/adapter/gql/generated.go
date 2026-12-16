@@ -311,10 +311,11 @@ type ComplexityRoot struct {
 	}
 
 	WorkspaceUserMember struct {
-		Host   func(childComplexity int) int
-		Role   func(childComplexity int) int
-		User   func(childComplexity int) int
-		UserID func(childComplexity int) int
+		Host     func(childComplexity int) int
+		JoinedAt func(childComplexity int) int
+		Role     func(childComplexity int) int
+		User     func(childComplexity int) int
+		UserID   func(childComplexity int) int
 	}
 
 	WorkspacesWithPagination struct {
@@ -1579,6 +1580,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.WorkspaceUserMember.Host(childComplexity), true
+	case "WorkspaceUserMember.joinedAt":
+		if e.complexity.WorkspaceUserMember.JoinedAt == nil {
+			break
+		}
+
+		return e.complexity.WorkspaceUserMember.JoinedAt(childComplexity), true
 	case "WorkspaceUserMember.role":
 		if e.complexity.WorkspaceUserMember.Role == nil {
 			break
@@ -2095,6 +2102,7 @@ type WorkspaceUserMember {
     userId: ID! @visibility(level: PUBLIC)
     role: Role! @visibility(level: PUBLIC)
     host: String @visibility(level: PUBLIC)
+    joinedAt: DateTime @visibility(level: WORKSPACE)
     user: User @visibility(level: PUBLIC)
 }
 
@@ -9579,6 +9587,53 @@ func (ec *executionContext) fieldContext_WorkspaceUserMember_host(_ context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _WorkspaceUserMember_joinedAt(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.WorkspaceUserMember) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_WorkspaceUserMember_joinedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.JoinedAt, nil
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				level, err := ec.unmarshalNVisibilityLevel2githubᚗcomᚋreearthᚋreearthᚑaccountsᚋserverᚋinternalᚋadapterᚋgqlᚋgqlmodelᚐVisibilityLevel(ctx, "WORKSPACE")
+				if err != nil {
+					var zeroVal *time.Time
+					return zeroVal, err
+				}
+				if ec.directives.Visibility == nil {
+					var zeroVal *time.Time
+					return zeroVal, errors.New("directive visibility is not implemented")
+				}
+				return ec.directives.Visibility(ctx, obj, directive0, level)
+			}
+
+			next = directive1
+			return next
+		},
+		ec.marshalODateTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_WorkspaceUserMember_joinedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "WorkspaceUserMember",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type DateTime does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _WorkspaceUserMember_user(ctx context.Context, field graphql.CollectedField, obj *gqlmodel.WorkspaceUserMember) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -14733,6 +14788,8 @@ func (ec *executionContext) _WorkspaceUserMember(ctx context.Context, sel ast.Se
 			}
 		case "host":
 			out.Values[i] = ec._WorkspaceUserMember_host(ctx, field, obj)
+		case "joinedAt":
+			out.Values[i] = ec._WorkspaceUserMember_joinedAt(ctx, field, obj)
 		case "user":
 			field := field
 

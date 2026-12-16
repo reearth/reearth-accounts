@@ -13,6 +13,7 @@ type WorkspaceUserMember {
     userId: ID! @visibility(level: PUBLIC)
     role: Role! @visibility(level: PUBLIC)
     host: String @visibility(level: PUBLIC)
+    joinedAt: DateTime @visibility(level: WORKSPACE)
     user: User @visibility(level: PUBLIC)
 }
 
