@@ -26,8 +26,11 @@ type Member struct {
 	Disabled   bool
 	ExternalID string
 	Host       string
-	InvitedBy  UserID
-	Role       role.RoleType
+	// InvitationID is the invitation whose acceptance added this member, or
+	// nil for a member added directly.
+	InvitationID InvitationID
+	InvitedBy    UserID
+	Role         role.RoleType
 }
 
 type Members struct {
@@ -265,6 +268,19 @@ func (m *Members) Join(u *user.User, roleType role.RoleType, i UserID) error {
 		Host:      u.Host(),
 	}
 	return nil
+}
+
+func (m *Members) addIfAbsent(u UserID, mem Member) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, ok := m.users[u]; ok {
+		return
+	}
+	if m.users == nil {
+		m.users = map[UserID]Member{}
+	}
+	m.users[u] = mem
 }
 
 func (m *Members) AddIntegration(iid IntegrationID, roleType role.RoleType, i UserID) error {
