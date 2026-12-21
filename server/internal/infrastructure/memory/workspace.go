@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
@@ -275,6 +276,27 @@ func (r *Workspace) Save(_ context.Context, t *workspace.Workspace) error {
 
 	r.data.Store(t.ID(), t)
 	return nil
+}
+
+// addByInvitationMu serializes AddMemberByInvitation, so two acceptances
+// cannot both read a workspace before either changes it.
+var addByInvitationMu sync.Mutex
+
+func (r *Workspace) AddMemberByInvitation(_ context.Context, wid workspace.ID, u workspace.UserID, m workspace.Member, inv workspace.InvitationID) (bool, error) {
+	if r.err != nil {
+		return false, r.err
+	}
+	if !r.f.CanWrite(wid) {
+		return false, repo.ErrOperationDenied
+	}
+
+	addByInvitationMu.Lock()
+	defer addByInvitationMu.Unlock()
+	w, ok := r.data.Load(wid)
+	if !ok {
+		return false, rerror.ErrNotFound
+	}
+	return w.AddMemberByInvitation(u, m, inv)
 }
 
 func (r *Workspace) SaveAll(_ context.Context, workspaces workspace.List) error {

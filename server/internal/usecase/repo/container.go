@@ -3,6 +3,7 @@ package repo
 import (
 	"github.com/reearth/reearth-accounts/server/pkg/adminuser"
 	"github.com/reearth/reearth-accounts/server/pkg/config"
+	"github.com/reearth/reearth-accounts/server/pkg/invitation"
 	"github.com/reearth/reearth-accounts/server/pkg/legal"
 	"github.com/reearth/reearth-accounts/server/pkg/outbox"
 	"github.com/reearth/reearth-accounts/server/pkg/permittable"
@@ -15,17 +16,20 @@ import (
 )
 
 type Container struct {
-	AdminUser        adminuser.Repo
-	User             user.Repo
-	Workspace        workspace.Repo
-	Role             role.Repo
-	Outbox           outbox.Repo
-	Permittable      permittable.Repo
-	PolicyAcceptance legal.AcceptanceRepo
-	PolicyVersion    legal.VersionRepo
-	Transaction      usecasex.Transaction
-	Users            []user.Repo
-	Config           config.Repo
+	AdminUser adminuser.Repo
+	User      user.Repo
+	Workspace workspace.Repo
+	// WorkspaceInvitation is nil on a backend that does not store invitations
+	// yet.
+	WorkspaceInvitation invitation.Repo
+	Role                role.Repo
+	Outbox              outbox.Repo
+	Permittable         permittable.Repo
+	PolicyAcceptance    legal.AcceptanceRepo
+	PolicyVersion       legal.VersionRepo
+	Transaction         usecasex.Transaction
+	Users               []user.Repo
+	Config              config.Repo
 }
 
 var (

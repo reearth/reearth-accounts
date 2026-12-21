@@ -325,6 +325,11 @@ func (r *Workspace) save(ctx context.Context, ws *workspace.Workspace) error {
 	})
 }
 
+// AddMemberByInvitation is not stored by this backend yet.
+func (r *Workspace) AddMemberByInvitation(context.Context, workspace.ID, workspace.UserID, workspace.Member, workspace.InvitationID) (bool, error) {
+	return false, workspace.ErrNotImplemented
+}
+
 func (r *Workspace) SaveAll(ctx context.Context, list workspace.List) error {
 	if len(list) == 0 {
 		return nil
