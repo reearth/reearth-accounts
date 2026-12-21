@@ -311,6 +311,12 @@ func identityProviderAuthMiddleware(cfg *ServerConfig) func(http.Handler) http.H
 				applog.Debug(ctx, "[authMiddleware] User loaded by sub", applog.UserID(usr.ID()))
 			}
 
+			if usr != nil && usr.IsDeleted() {
+				applog.Warn(ctx, "[authMiddleware] Rejecting deactivated user", applog.UserID(usr.ID()))
+				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+				return
+			}
+
 			if usr != nil {
 				ctx = adapter.AttachUser(ctx, usr)
 

@@ -238,6 +238,10 @@ func restAuthResolver(cfg *ServerConfig) adapterhttp.AuthResolver {
 			}
 			return nil, nil, err
 		}
+		if u.IsDeleted() {
+			applog.Warn(ctx, "[restAuth] Rejecting deactivated user", applog.UserID(u.ID()))
+			return nil, nil, echo.NewHTTPError(http.StatusForbidden, "user is deactivated")
+		}
 		op, err := generateUserOperator(ctx, cfg, u)
 		if err != nil {
 			return nil, nil, err
