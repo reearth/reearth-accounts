@@ -193,6 +193,35 @@ func TestAuthMiddleware(t *testing.T) {
 		assert.NotNil(t, op.User)
 	})
 
+	t.Run("should return 403 when the user is deactivated", func(t *testing.T) {
+		u := user.New().
+			NewID().
+			Name("deactivated-user").
+			Email("deactivated@example.com").
+			Auths([]user.Auth{{Provider: "auth0", Sub: "auth0|deactivated-sub"}}).
+			Workspace(workspace.NewID()).
+			MustBuild()
+		u.Deactivate()
+
+		repos := memory.New()
+		repos.User = memory.NewUserWith(u)
+		ctx := context.WithValue(context.Background(), adapter.AuthInfoKey, appx.AuthInfo{Sub: "auth0|deactivated-sub"})
+		cfg := &ServerConfig{Config: &Config{Mock_Auth: false}, Repos: repos}
+
+		reached := false
+		nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached = true
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
+		rr := httptest.NewRecorder()
+
+		authMiddleware(cfg)(nextHandler).ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusForbidden, rr.Code)
+		assert.False(t, reached)
+	})
+
 	t.Run("should inject debug auth info from headers", func(t *testing.T) {
 		uid := user.NewID()
 		u := user.New().
