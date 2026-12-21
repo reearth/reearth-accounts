@@ -28,6 +28,13 @@ var indexes = map[string][]mongo.IndexModel{
 		Keys:    bson.D{{Key: "user", Value: 1}, {Key: "type", Value: 1}, {Key: "version", Value: 1}},
 		Options: options.Index().SetName("policy_acceptances_user_type_version").SetUnique(true),
 	}},
+	workspaceInvitationsCollection: {
+		{
+			Keys:    bson.D{{Key: "workspace", Value: 1}, {Key: "inviteeKey", Value: 1}},
+			Options: options.Index().SetName(invitationPendingIndex).SetUnique(true).SetPartialFilterExpression(bson.M{"state": "pending"}),
+		},
+		{Keys: bson.D{{Key: "state", Value: 1}, {Key: "respondedAt", Value: 1}}, Options: options.Index().SetName("workspace_invitations_state_responded")},
+	},
 	policyVersionsCollection: {{
 		Keys:    bson.D{{Key: "type", Value: 1}, {Key: "version", Value: 1}},
 		Options: options.Index().SetName("policy_versions_type_version").SetUnique(true),

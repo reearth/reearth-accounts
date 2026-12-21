@@ -21,6 +21,24 @@ infrastructure/mongo/
     └── apply_collection_schemas.go  # Schema application logic
 ```
 
+## Collections without a JSON schema
+
+`mail_outbox`, `policy_acceptances`, `policy_versions` and `workspace_invitations`
+have no `$jsonSchema` validator. Each is written only by its own repository in
+this package, with one conditional write per record. Their indexes are declared
+in `indexes.go` and created at startup by `EnsureIndexes`, not by a migration.
+
+`workspace_invitations` relies on two of them:
+
+- `workspace_invitations_pending_invitee`: unique on `workspace` + `inviteeKey`
+  where `state` is `pending`, so a workspace has at most one pending invitation
+  per invitee. `inviteeKey` is `user:<id>` or `email:<lower-cased address>`.
+- `workspace_invitations_state_responded`: finds accepted invitations whose
+  member step has not run.
+
+Each invitation document carries a `version` that every write matches and
+increments, so two racing answers cannot both apply.
+
 ## Adding a New Collection Schema
 
 1. **Create the schema file** `schema/<collection_name>.json`:

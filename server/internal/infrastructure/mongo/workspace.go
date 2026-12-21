@@ -2,8 +2,12 @@ package mongo
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/mongodoc"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
@@ -226,9 +230,73 @@ func (r *Workspace) Save(ctx context.Context, ws *workspace.Workspace) error {
 	return err
 }
 
-// AddMemberByInvitation is not stored by this backend yet.
-func (r *Workspace) AddMemberByInvitation(context.Context, workspace.ID, workspace.UserID, workspace.Member, workspace.InvitationID) (bool, error) {
-	return false, workspace.ErrNotImplemented
+// AddMemberByInvitation writes only the member key, members_hash and the
+// consumed list, never the whole document, so it does not undo a concurrent
+// edit of other members. Adding a member is conditional on the members_hash
+// it read, because the new hash is computed from every member and would be
+// wrong if another edit changed them in between.
+func (r *Workspace) AddMemberByInvitation(ctx context.Context, wid workspace.ID, u workspace.UserID, m workspace.Member, inv workspace.InvitationID) (bool, error) {
+	if inv.IsNil() {
+		return false, workspace.ErrInvalidID
+	}
+	if !r.f.CanWrite(wid) {
+		return false, repo.ErrOperationDenied
+	}
+	coll := r.client.Client()
+	memberKey := "members." + u.String()
+	for range casAttempts {
+		var d mongodoc.WorkspaceDocument
+		err := coll.FindOne(ctx, bson.M{"id": wid.String()}).Decode(&d)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return false, rerror.ErrNotFound
+		}
+		if err != nil {
+			return false, rerror.ErrInternalByWithContext(ctx, err)
+		}
+		if d.Personal {
+			return false, workspace.ErrCannotModifyPersonalWorkspace
+		}
+		if slices.Contains(d.ConsumedInvitations, inv.String()) {
+			return false, nil
+		}
+
+		filter := bson.M{"id": wid.String(), "consumedinvitations": bson.M{"$ne": inv.String()}}
+		set := bson.M{"updatedat": time.Now()}
+		if _, member := d.Members[u.String()]; member {
+			filter[memberKey] = bson.M{"$exists": true}
+		} else {
+			if d.MembersHash == "" {
+				filter["members_hash"] = bson.M{"$in": bson.A{nil, ""}}
+			} else {
+				filter["members_hash"] = d.MembersHash
+			}
+			m.InvitationID = inv
+			doc := mongodoc.NewWorkspaceMember(m)
+			members := maps.Clone(d.Members)
+			if members == nil {
+				members = map[string]mongodoc.WorkspaceMemberDocument{}
+			}
+			members[u.String()] = doc
+			hash, err := mongodoc.ComputeWorkspaceMembersHash(members, d.Integrations)
+			if err != nil {
+				return false, rerror.ErrInternalByWithContext(ctx, err)
+			}
+			set[memberKey] = doc
+			set["members_hash"] = hash
+		}
+
+		res, err := coll.UpdateOne(ctx, filter, bson.M{"$set": set, "$push": bson.M{"consumedinvitations": inv.String()}})
+		if mongo.IsDuplicateKeyError(err) {
+			return false, applog.ErrorWithCallerLogging(ctx, "failed to add workspace member", workspace.ErrDuplicateWorkspaceAlias)
+		}
+		if err != nil {
+			return false, rerror.ErrInternalByWithContext(ctx, err)
+		}
+		if res.MatchedCount == 1 {
+			return true, nil
+		}
+	}
+	return false, rerror.ErrInternalByWithContext(ctx, errContended)
 }
 
 func (r *Workspace) SaveAll(ctx context.Context, workspaces workspace.List) error {

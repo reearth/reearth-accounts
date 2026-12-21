@@ -66,6 +66,7 @@ erDiagram
         objectId _id PK
         string id UK
         string alias
+        string[] consumedinvitations "optional"
         date createdat "optional"
         string createdby "optional"
         date deletedat "optional"
