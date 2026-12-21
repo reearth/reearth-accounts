@@ -267,6 +267,31 @@ func TestREST_RealJWT_ValidTokenResolvesUser(t *testing.T) {
 		JSON().Object().HasValue("email", "jwt-user@example.com")
 }
 
+func TestREST_RealJWT_DeactivatedUserIsRefused(t *testing.T) {
+	const sub = "test|deactivated-user"
+
+	key, cleanup := installRealJWT(t)
+	defer cleanup()
+
+	seed := func(ctx context.Context, r *repo.Container) error {
+		if err := seedJWTUser(sub)(ctx, r); err != nil {
+			return err
+		}
+		u, err := r.User.FindBySub(ctx, sub)
+		if err != nil {
+			return err
+		}
+		u.Deactivate()
+		return r.User.Save(ctx, u)
+	}
+	exp, _ := StartServer(t, realAuthConfig(), false, seed)
+
+	exp.GET("/api/users/me").
+		WithHeader("Authorization", "Bearer "+signTestToken(t, key, sub)).
+		Expect().Status(http.StatusForbidden).
+		JSON().Object().HasValue("message", "user is deactivated")
+}
+
 // flipLastChar mutates the last character of a base64-url segment so the
 // signature no longer matches, producing a token the JWKS-backed verifier
 // rejects without changing its structural validity.
