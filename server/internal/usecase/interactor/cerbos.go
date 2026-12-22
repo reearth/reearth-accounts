@@ -116,17 +116,17 @@ func (i *Cerbos) CheckPermission(ctx context.Context, userId user.ID, param inte
 }
 
 func (i *Cerbos) checkWorkspacePermission(ctx context.Context, permittable *permittable.Permittable, workspaceAlias string) (id.RoleIDList, error) {
-	ws, err := i.workspaceRepo.FindByAlias(ctx, workspaceAlias)
-	if err != nil && !errors.Is(err, rerror.ErrNotFound) {
-		return nil, err
-	}
-	if ws == nil {
+	wsID, err := i.workspaceRepo.FindIDByAlias(ctx, workspaceAlias)
+	if errors.Is(err, rerror.ErrNotFound) {
 		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	var workspaceRoleIds id.RoleIDList
 	for _, workspaceRole := range permittable.WorkspaceRoles() {
-		if workspaceRole.ID() != ws.ID() {
+		if workspaceRole.ID() != wsID {
 			continue
 		}
 

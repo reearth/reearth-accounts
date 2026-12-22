@@ -18,6 +18,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
+	"github.com/reearth/reearthx/rerror"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 )
@@ -271,8 +272,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(rs, nil)
@@ -301,8 +302,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(nil, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(workspace.ID{}, rerror.ErrNotFound)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(role.List{}, nil)
@@ -339,8 +340,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(pNoWorkspace, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(role.List{}, nil)
@@ -403,8 +404,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(nil, errors.New("db error"))
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(workspace.ID{}, errors.New("db error"))
 
 		res, err := c.CheckPermission(ctx, uid, param)
 		assert.Error(t, err)
@@ -416,8 +417,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(rs, nil)
@@ -459,8 +460,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(pDifferentWs, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(role.List{}, nil)
@@ -504,8 +505,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(pMultiRoles, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Do(func(_ context.Context, roleIDs id.RoleIDList) {
@@ -541,8 +542,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(nil, errors.New("db error"))
@@ -557,8 +558,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(rs, nil)
@@ -576,8 +577,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(rs, nil)
@@ -595,8 +596,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Return(rs, nil)
@@ -625,8 +626,8 @@ func TestCheckPermission_WorkspaceResource(t *testing.T) {
 			FindByUserID(gomock.Any(), uid).
 			Return(p, nil)
 		mockWorkspaceRepo.EXPECT().
-			FindByAlias(gomock.Any(), wsAlias).
-			Return(ws, nil)
+			FindIDByAlias(gomock.Any(), wsAlias).
+			Return(ws.ID(), nil)
 		mockRoleRepo.EXPECT().
 			FindByIDs(gomock.Any(), gomock.Any()).
 			Do(func(_ context.Context, roleIDs id.RoleIDList) {

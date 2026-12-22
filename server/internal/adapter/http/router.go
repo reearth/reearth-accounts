@@ -17,6 +17,9 @@ import (
 type RouterConfig struct {
 	// AuthResolver reuses app/auth.go's FindBySub + operator builder pipeline.
 	AuthResolver AuthResolver
+	// UserResolver is AuthResolver without the operator, for routes that only read
+	// the user. Nil falls back to AuthResolver.
+	UserResolver AuthResolver
 	// ClientResolver classifies client calls for ClientGate. Required.
 	ClientResolver ClientResolver
 	// CacheControl sets response cache headers (e.g. Cache-Control: private) on all REST responses.
@@ -84,6 +87,11 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	required := RequiredAuth(cfg.AuthResolver)
 	userOnly := RequiredUser(cfg.AuthResolver)
 	optional := OptionalAuth(cfg.AuthResolver)
+	userResolver := cfg.UserResolver
+	if userResolver == nil {
+		userResolver = cfg.AuthResolver
+	}
+	optionalUser := OptionalAuth(userResolver)
 	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
 	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
@@ -179,7 +187,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 
 	// --- Permission ---
 	ph := handlers.NewPermissionHandler()
-	api.POST("/permissions/check", ph.Check, optional, APIKeyOrAuth(cfg.APIKey, adapter.UserClients))
+	api.POST("/permissions/check", ph.Check, optionalUser, APIKeyOrAuth(cfg.APIKey, adapter.UserClients))
 
 	// No user or service auth: the HMAC signature is the only check.
 	api.POST("/policies/webhook", polh.Webhook)

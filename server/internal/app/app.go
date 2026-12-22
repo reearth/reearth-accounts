@@ -170,6 +170,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 	}
 	adapterhttp.RegisterRESTRouter(e, adapterhttp.RouterConfig{
 		AuthResolver:       restAuthResolver(cfg),
+		UserResolver:       restUserResolver(cfg),
 		ClientResolver:     restClientResolver(cfg),
 		CacheControl:       cacheControl,
 		UsecaseMiddleware:  usecaseMiddleware,
@@ -217,6 +218,16 @@ func restClientResolver(cfg *ServerConfig) adapterhttp.ClientResolver {
 // RequiredAuth can answer 401 and OptionalAuth can proceed anonymously. A client
 // call was already classified and admitted by the client gate.
 func restAuthResolver(cfg *ServerConfig) adapterhttp.AuthResolver {
+	return restResolver(cfg, true)
+}
+
+// restUserResolver is restAuthResolver without the operator: building it loads
+// every workspace the user belongs to, which routes that only read the user skip.
+func restUserResolver(cfg *ServerConfig) adapterhttp.AuthResolver {
+	return restResolver(cfg, false)
+}
+
+func restResolver(cfg *ServerConfig, withOperator bool) adapterhttp.AuthResolver {
 	return func(c echo.Context, ai *appx.AuthInfo) (*user.User, *workspace.Operator, error) {
 		ctx := c.Request().Context()
 		if cc := adapter.ClientCallOf(ctx); cc != nil {
@@ -237,6 +248,9 @@ func restAuthResolver(cfg *ServerConfig) adapterhttp.AuthResolver {
 				return nil, nil, nil
 			}
 			return nil, nil, err
+		}
+		if !withOperator {
+			return u, nil, nil
 		}
 		op, err := generateUserOperator(ctx, cfg, u)
 		if err != nil {

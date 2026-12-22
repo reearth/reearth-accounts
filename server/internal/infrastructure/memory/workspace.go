@@ -233,6 +233,14 @@ func (r *Workspace) FindByAlias(_ context.Context, alias string) (*workspace.Wor
 	}), rerror.ErrNotFound)
 }
 
+func (r *Workspace) FindIDByAlias(ctx context.Context, alias string) (workspace.ID, error) {
+	w, err := r.FindByAlias(ctx, alias)
+	if err != nil {
+		return workspace.ID{}, err
+	}
+	return w.ID(), nil
+}
+
 func (r *Workspace) FindByAliases(_ context.Context, aliases []string) (workspace.List, error) {
 	if r.err != nil {
 		return nil, r.err
