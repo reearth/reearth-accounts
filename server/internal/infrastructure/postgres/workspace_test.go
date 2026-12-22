@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
+	"github.com/reearth/reearthx/rerror"
 	"github.com/reearth/reearthx/usecasex"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
@@ -70,4 +71,21 @@ func TestWorkspace_FindAll(t *testing.T) {
 		assert.Len(t, list, 1)
 		assert.EqualValues(t, 2, pageInfo.TotalCount)
 	})
+}
+
+func TestWorkspace_FindIDByAlias(t *testing.T) {
+	pool, cleanup := pgPool(t)
+	defer cleanup()
+	ctx := context.Background()
+	r := NewWorkspace(NewClient(pool))
+
+	ws := workspace.New().NewID().Name("alpha-corp").Alias("alpha-corp").MustBuild()
+	require.NoError(t, r.Create(ctx, ws))
+
+	got, err := r.FindIDByAlias(ctx, "ALPHA-CORP")
+	require.NoError(t, err)
+	assert.Equal(t, ws.ID(), got)
+
+	_, err = r.FindIDByAlias(ctx, "missing")
+	assert.ErrorIs(t, err, rerror.ErrNotFound)
 }

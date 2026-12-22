@@ -252,6 +252,21 @@ func (mr *MockRepoMockRecorder) FindByUserWithPagination(ctx, id, pagination any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByUserWithPagination", reflect.TypeOf((*MockRepo)(nil).FindByUserWithPagination), ctx, id, pagination)
 }
 
+// FindIDByAlias mocks base method.
+func (m *MockRepo) FindIDByAlias(ctx context.Context, alias string) (ID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindIDByAlias", ctx, alias)
+	ret0, _ := ret[0].(ID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindIDByAlias indicates an expected call of FindIDByAlias.
+func (mr *MockRepoMockRecorder) FindIDByAlias(ctx, alias any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindIDByAlias", reflect.TypeOf((*MockRepo)(nil).FindIDByAlias), ctx, alias)
+}
+
 // Remove mocks base method.
 func (m *MockRepo) Remove(arg0 context.Context, arg1 ID) error {
 	m.ctrl.T.Helper()
