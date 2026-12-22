@@ -1750,8 +1750,9 @@ paths:
         in: query
         name: user_id
         type: string
-      - description: comma-separated integration IDs (at most 100); returns the active
-          workspaces where any of them is a member, including disabled memberships
+      - description: 'comma-separated integration IDs (at most 100 distinct); returns
+          the active workspaces where any of them is a member, including disabled
+          memberships. Not paginated: page and page_size are refused.'
         in: query
         name: integration_ids
         type: string

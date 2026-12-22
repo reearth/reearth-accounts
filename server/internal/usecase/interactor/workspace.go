@@ -92,6 +92,8 @@ func (i *Workspace) FetchByAlias(ctx context.Context, alias string, operator *wo
 }
 
 func (i *Workspace) FindByIntegrations(ctx context.Context, ids workspace.IntegrationIDList, operator *workspace.Operator) (workspace.List, error) {
+	// Repeated IDs ask for nothing more, so they don't count toward the cap.
+	ids = lo.Uniq(ids)
 	if len(ids) > maxFindByIntegrationIDs {
 		return nil, interfaces.ErrTooManyIntegrationIDs
 	}

@@ -1615,7 +1615,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "comma-separated integration IDs (at most 100); returns the active workspaces where any of them is a member, including disabled memberships",
+                        "description": "comma-separated integration IDs (at most 100 distinct); returns the active workspaces where any of them is a member, including disabled memberships. Not paginated: page and page_size are refused.",
                         "name": "integration_ids",
                         "in": "query"
                     },

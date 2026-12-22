@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,18 @@ func seedFindByIntegrations(ctx context.Context, r *repo.Container) error {
 // named app.FIXED_MOCK_USERNAME, which is fbiViewer. So the REST tests run
 // with Mock_Auth.
 
+// fbiSorted orders integration members by integrationId, as the API returns them.
+func fbiSorted(members ...map[string]any) []any {
+	slices.SortFunc(members, func(a, b map[string]any) int {
+		return strings.Compare(a["integrationId"].(string), b["integrationId"].(string))
+	})
+	out := make([]any, len(members))
+	for i, m := range members {
+		out[i] = m
+	}
+	return out
+}
+
 func fbiGQL(e *httpexpect.Expect, viewer *id.UserID, query string, vars map[string]any) *httpexpect.Object {
 	req := e.POST("/api/graphql").WithJSON(GraphQLRequest{Query: query, Variables: vars})
 	if viewer != nil {
@@ -117,7 +130,8 @@ func TestFindByIntegrations_GraphQL(t *testing.T) {
 			if ws.Value("id").String().Raw() != fbiWsMine.String() {
 				continue
 			}
-			assert.ElementsMatch(t, []any{
+			// Sorted by integration ID.
+			assert.Equal(t, fbiSorted(
 				map[string]any{
 					"integrationId": fbiInt1.String(), "role": "writer", "active": true,
 					"invitedById": fbiViewer.String(),
@@ -128,7 +142,7 @@ func TestFindByIntegrations_GraphQL(t *testing.T) {
 					"invitedById": fbiViewer.String(),
 					"invitedBy":   map[string]any{"id": fbiViewer.String(), "name": app.FIXED_MOCK_USERNAME},
 				},
-			}, ws.Value("integrationMembers").Array().Raw())
+			), ws.Value("integrationMembers").Array().Raw())
 			// members keeps returning user members only (ADR-0001 decision 6.2),
 			// so pkg/gqlclient keeps parsing it.
 			assert.Equal(t, []any{
@@ -153,6 +167,16 @@ func TestFindByIntegrations_GraphQL(t *testing.T) {
 			Value(0).Object().Value("message").String().Contains("too many integration ids")
 	})
 
+	t.Run("repeated ids count once toward the limit", func(t *testing.T) {
+		ids := make([]string, 101)
+		for i := range ids {
+			ids[i] = fbiInt1.String()
+		}
+		arr := fbiGQL(e, &fbiViewer, fbiQuery, map[string]any{"ids": ids}).
+			Value("data").Object().Value("findByIntegrations").Array()
+		assert.ElementsMatch(t, []string{fbiWsMine.String(), fbiWsShared.String()}, idsOf(arr))
+	})
+
 	t.Run("an invalid id is an error", func(t *testing.T) {
 		fbiGQL(e, &fbiViewer, fbiQuery, map[string]any{"ids": []string{"not-an-id"}}).Value("errors").Array().NotEmpty()
 	})
@@ -170,6 +194,14 @@ func TestFindByIntegrations_GraphQL(t *testing.T) {
 		fbiGQL(e, &fbiViewer, q, map[string]any{"id": fbiWsShared.String()}).
 			Value("data").Object().Value("findByID").Object().
 			Value("integrationMembers").Array().IsEqual([]any{map[string]any{"integrationId": fbiInt1.String()}})
+	})
+
+	t.Run("a signed-in caller sees no integration members of a workspace it cannot read", func(t *testing.T) {
+		const q = `query($id: ID!) { me { id } findByID(id: $id) { id integrationMembers { integrationId } } }`
+		ws := fbiGQL(e, &fbiViewer, q, map[string]any{"id": fbiWsForeign.String()}).
+			Value("data").Object().Value("findByID").Object()
+		ws.Value("id").IsEqual(fbiWsForeign.String())
+		ws.Value("integrationMembers").Array().IsEmpty()
 	})
 }
 
@@ -190,6 +222,37 @@ func TestFindByIntegrations_REST(t *testing.T) {
 				{"integration_id": fbiInt1.String(), "role": "writer", "active": true, "invited_by_id": fbiViewer.String()},
 				{"integration_id": fbiInt2.String(), "role": "reader", "active": false, "invited_by_id": fbiViewer.String()},
 			}, membersOf(ws.Value("members").Array().Raw()))
+		}
+	})
+
+	t.Run("integration members are sorted by ID", func(t *testing.T) {
+		members := e.GET("/api/workspaces/" + fbiWsMine.String()).Expect().Status(http.StatusOK).
+			JSON().Object().Value("members").Array()
+		var got []any
+		for _, m := range members.Iter() {
+			if iid, ok := m.Object().Raw()["integration_id"]; ok {
+				got = append(got, map[string]any{"integrationId": iid})
+			}
+		}
+		assert.Equal(t, fbiSorted(
+			map[string]any{"integrationId": fbiInt1.String()},
+			map[string]any{"integrationId": fbiInt2.String()},
+		), got)
+	})
+
+	t.Run("a caller sees no integration members of a workspace it cannot read", func(t *testing.T) {
+		ws := e.GET("/api/workspaces/" + fbiWsForeign.String()).Expect().Status(http.StatusOK).JSON().Object()
+		ws.Value("id").IsEqual(fbiWsForeign.String())
+		for _, m := range ws.Value("members").Array().Iter() {
+			m.Object().NotContainsKey("integration_id")
+		}
+	})
+
+	t.Run("paging is refused", func(t *testing.T) {
+		for _, param := range []string{"page", "page_size"} {
+			e.GET("/api/workspaces").WithQuery("integration_ids", fbiInt1.String()).WithQuery(param, 1).
+				Expect().Status(http.StatusBadRequest).
+				JSON().Object().Value("description").String().IsEqual("page and page_size are not supported with integration_ids")
 		}
 	})
 

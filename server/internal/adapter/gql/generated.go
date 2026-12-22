@@ -2109,6 +2109,12 @@ extend type Mutation {
     name: String!
     alias: String!
     members: [WorkspaceMember!]!
+    """
+    The integrations that are members, including disabled ones (active: false),
+    sorted by integration ID. members lists user members only (ADR-0001
+    decision 6.2). Empty unless the caller can read the workspace or is a
+    registered client with no subject.
+    """
     integrationMembers: [WorkspaceIntegrationMember!]!
     metadata: WorkspaceMetadata!
     personal: Boolean!
@@ -2300,6 +2306,10 @@ extend type Query {
     findByName(name: String!): Workspace @client(as: [INTEGRATION])
     findByAlias(alias: String!): Workspace @public @client(as: [INTEGRATION])
     findByUser(userId: ID!): [Workspace] @client(as: [INTEGRATION, USER])
+    """
+    The active workspaces where any of the integrations is a member, limited to
+    those the caller can read. At most 100 distinct IDs.
+    """
     findByIntegrations(integrationIds: [ID!]!): [Workspace!]! @client(as: [INTEGRATION, USER])
     findByUserWithPagination(userId: ID!, pagination: Pagination!): WorkspacesWithPagination! @client(as: [INTEGRATION, USER])
     "Looks a workspace up by exactly one of id or alias. Returns null when none matches."

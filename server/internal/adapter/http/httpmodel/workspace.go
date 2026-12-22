@@ -2,6 +2,9 @@ package httpmodel
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/reearth/reearth-accounts/server/internal/adapter"
@@ -69,7 +72,10 @@ func NewWorkspaceResponses(ctx context.Context, photos adapter.PhotoSigner, ws w
 	out := make([]*WorkspaceResponse, 0, len(ws))
 	var urls []*string
 	for _, w := range ws {
-		r := newWorkspaceResponse(w, users, memberUsers, billing)
+		var r *WorkspaceResponse
+		if w != nil {
+			r = newWorkspaceResponse(w, users, memberUsers, billing, billing.all || adapter.CanSeeIntegrationMembers(ctx, w.ID()))
+		}
 		if r != nil {
 			urls = append(urls, &r.Metadata.PhotoURL)
 			for i := range r.Members {
@@ -84,12 +90,18 @@ func NewWorkspaceResponses(ctx context.Context, photos adapter.PhotoSigner, ws w
 	return out
 }
 
-func newWorkspaceResponse(w *workspace.Workspace, users map[user.ID]*user.User, memberUsers MemberUsers, billing EmailViewer) *WorkspaceResponse {
+// newWorkspaceResponse lists integration members only when withIntegrations
+// is set: see adapter.CanSeeIntegrationMembers. A route that already limits who
+// gets the record (UnrestrictedViewer) shows them all.
+func newWorkspaceResponse(w *workspace.Workspace, users map[user.ID]*user.User, memberUsers MemberUsers, billing EmailViewer, withIntegrations bool) *WorkspaceResponse {
 	if w == nil {
 		return nil
 	}
 	memberRoles := w.Members().Users()
 	integrations := w.Members().Integrations()
+	if !withIntegrations {
+		integrations = nil
+	}
 	members := make([]WorkspaceMemberResponse, 0, len(memberRoles)+len(integrations))
 	for uid, m := range memberRoles {
 		u, ok := users[uid]
@@ -102,7 +114,11 @@ func newWorkspaceResponse(w *workspace.Workspace, users map[user.ID]*user.User, 
 		}
 		members = append(members, mr)
 	}
-	for i, m := range integrations {
+	// integrations is a map: sort so responses are stable.
+	for _, i := range slices.SortedFunc(maps.Keys(integrations), func(a, b workspace.IntegrationID) int {
+		return strings.Compare(a.String(), b.String())
+	}) {
+		m := integrations[i]
 		members = append(members, WorkspaceMemberResponse{
 			IntegrationID: i.String(),
 			Role:          RoleString(m.Role),

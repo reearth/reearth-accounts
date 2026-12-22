@@ -90,7 +90,7 @@ func (h *WorkspaceHandler) Get(c echo.Context) error {
 // @Param name query string false "workspace name"
 // @Param alias query string false "workspace alias"
 // @Param user_id query string false "user ID (optionally paginated)"
-// @Param integration_ids query string false "comma-separated integration IDs (at most 100); returns the active workspaces where any of them is a member, including disabled memberships"
+// @Param integration_ids query string false "comma-separated integration IDs (at most 100 distinct); returns the active workspaces where any of them is a member, including disabled memberships. Not paginated: page and page_size are refused."
 // @Param page query int false "page (default 1)"
 // @Param page_size query int false "page size (default 50, max 100)"
 // @Param expand query string false "comma-separated expansions; allowed: members.user"
@@ -143,6 +143,10 @@ func (h *WorkspaceHandler) List(c echo.Context) error {
 		}
 		return h.writeWorkspace(c, w, memberUsersFor(c))
 	case integrationIDs != "":
+		// The result is not paginated; refuse paging rather than ignore it.
+		if c.QueryParam("page") != "" || c.QueryParam("page_size") != "" {
+			return badRequest("page and page_size are not supported with integration_ids")
+		}
 		iids, err := parseIntegrationIDs(strings.Split(integrationIDs, ","))
 		if err != nil {
 			return err

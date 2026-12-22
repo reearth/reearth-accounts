@@ -3,6 +3,8 @@ package gqlmodel
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/reearth/reearth-accounts/server/internal/adapter"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
@@ -37,14 +39,8 @@ func ToWorkspace(
 		})
 	}
 
-	// Integration members are shown to signed-in users and registered clients
-	// only, never to anonymous callers of the @public finders. A registered
-	// client with no X-Reearth-Act-As header sees them too: a product service
-	// with no subject (such as CMS webhook dispatch for an anonymous or machine
-	// request) needs a workspace's integrations, and only trusted, registered
-	// services hold a client token.
 	integrationMembers := []*WorkspaceIntegrationMember{}
-	if adapter.User(ctx) != nil || adapter.Operator(ctx).IsService() || adapter.ClientCallOf(ctx) != nil {
+	if adapter.CanSeeIntegrationMembers(ctx, t.ID()) {
 		for iid, m := range integrationsMap {
 			integrationMembers = append(integrationMembers, &WorkspaceIntegrationMember{
 				IntegrationID: IDFrom(iid),
@@ -53,6 +49,10 @@ func ToWorkspace(
 				InvitedByID:   IDFrom(m.InvitedBy),
 			})
 		}
+		// integrationsMap is a map: sort so responses are stable.
+		slices.SortFunc(integrationMembers, func(a, b *WorkspaceIntegrationMember) int {
+			return strings.Compare(string(a.IntegrationID), string(b.IntegrationID))
+		})
 	}
 
 	metadata := WorkspaceMetadata{

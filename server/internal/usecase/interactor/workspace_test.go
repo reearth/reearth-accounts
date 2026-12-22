@@ -843,6 +843,25 @@ func TestWorkspace_FindByIntegrations_TooManyIDs(t *testing.T) {
 	assert.ErrorIs(t, err, interfaces.ErrTooManyIntegrationIDs)
 }
 
+func TestWorkspace_FindByIntegrations_RepeatedIDsCountOnce(t *testing.T) {
+	ctx := context.Background()
+	uid, iid := id.NewUserID(), id.NewIntegrationID()
+	w := workspace.New().NewID().
+		Members(map[user.ID]workspace.Member{uid: {Role: role.RoleOwner, InvitedBy: uid}}).
+		Integrations(map[workspace.IntegrationID]workspace.Member{iid: {Role: role.RoleReader, InvitedBy: uid}}).
+		MustBuild()
+	r := memory.New()
+	require.NoError(t, r.Workspace.Save(ctx, w))
+
+	ids := make(workspace.IntegrationIDList, maxFindByIntegrationIDs+1)
+	for i := range ids {
+		ids[i] = iid
+	}
+	got, err := NewWorkspace(r, nil, nil).FindByIntegrations(ctx, ids, &workspace.Operator{User: &uid, OwningWorkspaces: workspace.IDList{w.ID()}})
+	require.NoError(t, err)
+	assert.Equal(t, []workspace.ID{w.ID()}, got.IDs())
+}
+
 func TestWorkspace_FindByUser(t *testing.T) {
 	userID := id.NewUserID()
 	id1 := id.NewWorkspaceID()
