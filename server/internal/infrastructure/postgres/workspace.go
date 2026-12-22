@@ -197,6 +197,24 @@ func (r *Workspace) FindByAlias(ctx context.Context, alias string) (*workspace.W
 	return r.one(ctx, w, err)
 }
 
+func (r *Workspace) FindIDByAlias(ctx context.Context, alias string) (id.WorkspaceID, error) {
+	if alias == "" {
+		return id.WorkspaceID{}, rerror.ErrNotFound
+	}
+	s, err := r.c.queries(ctx).WorkspaceIDByAlias(ctx, alias)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return id.WorkspaceID{}, rerror.ErrNotFound
+	}
+	if err != nil {
+		return id.WorkspaceID{}, rerror.ErrInternalByWithContext(ctx, err)
+	}
+	wid, err := id.WorkspaceIDFrom(s)
+	if err != nil {
+		return id.WorkspaceID{}, rerror.ErrInternalByWithContext(ctx, err)
+	}
+	return wid, nil
+}
+
 // FindByAliases lowercases inputs because the SQL query compares lower(alias)
 // to match the case-insensitive alias unique index.
 func (r *Workspace) FindByAliases(ctx context.Context, aliases []string) (workspace.List, error) {

@@ -77,6 +77,7 @@ type Querier interface {
 	WorkspaceFindByIDForUpdate(ctx context.Context, id string) (Workspace, error)
 	WorkspaceFindByIDs(ctx context.Context, dollar_1 []string) ([]Workspace, error)
 	WorkspaceFindByName(ctx context.Context, name string) (Workspace, error)
+	WorkspaceIDByAlias(ctx context.Context, lower string) (string, error)
 	// Cross-tenant listing (no readable-workspace filter): pass '' for no keyword
 	// filter, and one of 'all'/'active'/'deleted' for the status filter.
 	// Set exclude_personal=true to omit per-user personal workspaces (used by /api/workspaces/all).

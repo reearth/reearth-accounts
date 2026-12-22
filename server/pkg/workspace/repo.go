@@ -48,6 +48,9 @@ type Repo interface {
 	FindByName(context.Context, string) (*Workspace, error)
 	FindByAlias(ctx context.Context, alias string) (*Workspace, error)
 	FindByAliases(ctx context.Context, aliases []string) (List, error)
+	// FindIDByAlias is FindByAlias for callers that only need the ID; it skips
+	// loading members, integrations and SCIM settings.
+	FindIDByAlias(ctx context.Context, alias string) (ID, error)
 	FindByIDs(context.Context, IDList) (List, error)
 	FindByUser(context.Context, user.ID) (List, error)
 	FindByUserWithPagination(ctx context.Context, id user.ID, pagination *usecasex.Pagination) (List, *usecasex.PageInfo, error)
