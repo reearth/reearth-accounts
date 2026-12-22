@@ -11,6 +11,7 @@ graphql query checkPermission                                        user
 graphql query findByAlias                                            anonymous,integration
 graphql query findByID                                               anonymous,integration
 graphql query findByIDs                                              anonymous,integration
+graphql query findByIntegrations                                     integration
 graphql query findByName                                             integration
 graphql query findByUser                                             integration,user
 graphql query findByUserWithPagination                               integration,user

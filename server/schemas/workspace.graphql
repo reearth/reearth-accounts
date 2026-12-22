@@ -204,7 +204,7 @@ extend type Query {
     The active workspaces where any of the integrations is a member, limited to
     those the caller can read. At most 100 distinct IDs.
     """
-    findByIntegrations(integrationIds: [ID!]!): [Workspace!]! @client(as: [INTEGRATION, USER])
+    findByIntegrations(integrationIds: [ID!]!): [Workspace!]! @client(as: [INTEGRATION])
     findByUserWithPagination(userId: ID!, pagination: Pagination!): WorkspacesWithPagination! @client(as: [INTEGRATION, USER])
     "Looks a workspace up by exactly one of id or alias. Returns null when none matches."
     publicWorkspace(id: ID, alias: String): PublicWorkspace @public @client(as: [INTEGRATION])
