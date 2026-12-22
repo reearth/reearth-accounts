@@ -910,60 +910,60 @@ func (i *User) UpdateUserBySub(ctx context.Context, sub string, name, email *str
 		return nil
 	}
 
-	u, err := i.repos.User.FindBySub(ctx, sub)
-	if err != nil {
-		return err
-	}
-
-	if email != nil {
-		e := strings.TrimSpace(*email)
-		if e == "" {
-			return interfaces.ErrInvalidUserEmail
+	// One transaction, so the user and its personal workspace change together.
+	return Run0(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+		u, err := i.repos.User.FindBySub(ctx, sub)
+		if err != nil {
+			return err
 		}
-		other, err := i.repos.User.FindByEmail(ctx, e)
+
+		if email != nil {
+			e, err := user.NormalizeEmail(*email)
+			if err != nil {
+				return interfaces.ErrInvalidUserEmail
+			}
+			other, err := i.repos.User.FindByEmail(ctx, e)
+			if err != nil && !errors.Is(err, rerror.ErrNotFound) {
+				return err
+			}
+			if other != nil && other.ID() != u.ID() {
+				return interfaces.ErrUserAlreadyExists
+			}
+			if err := u.UpdateEmail(e); err != nil {
+				return interfaces.ErrInvalidUserEmail
+			}
+		}
+
+		oldName := u.Name()
+		if name != nil {
+			u.UpdateName(*name)
+		}
+
+		if err := i.repos.User.Save(ctx, u); err != nil {
+			if errors.Is(err, user.ErrDuplicatedUser) {
+				return interfaces.ErrUserAlreadyExists
+			}
+			return err
+		}
+
+		if name == nil {
+			return nil
+		}
+
+		// Keep the personal workspace name in sync when it still matched the old user name.
+		ws, err := i.repos.Workspace.FindByID(ctx, u.Workspace())
 		if err != nil && !errors.Is(err, rerror.ErrNotFound) {
 			return err
 		}
-		if other != nil && other.ID() != u.ID() {
-			return interfaces.ErrUserAlreadyExists
-		}
-		if err := u.UpdateEmail(e); err != nil {
-			return interfaces.ErrInvalidUserEmail
-		}
-	}
-
-	oldName := u.Name()
-	if name != nil {
-		u.UpdateName(*name)
-	}
-
-	if err := i.repos.User.Save(ctx, u); err != nil {
-		if errors.Is(err, user.ErrDuplicatedUser) {
-			return interfaces.ErrUserAlreadyExists
-		}
-		return err
-	}
-
-	if name == nil {
-		return nil
-	}
-
-	// Keep the personal workspace name in sync when it still matched the old user name.
-	ws, err := i.repos.Workspace.FindByID(ctx, u.Workspace())
-	if err != nil && !errors.Is(err, rerror.ErrNotFound) {
-		return err
-	}
-	if ws != nil && ws.IsPersonal() {
-		tn := ws.Name()
-		if tn == "" || tn == oldName {
-			ws.Rename(*name)
-			if err := i.repos.Workspace.Save(ctx, ws); err != nil {
-				applog.Warn(ctx, "UpdateUserBySub: workspace rename failed (non-fatal)", applog.Err(err))
+		if ws != nil && ws.IsPersonal() {
+			tn := ws.Name()
+			if tn == "" || tn == oldName {
+				ws.Rename(*name)
+				return i.repos.Workspace.Save(ctx, ws)
 			}
 		}
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // SetPlatformRolesBySub replaces a user's global platform roles, looked up by Firebase sub.
