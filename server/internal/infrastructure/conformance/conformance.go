@@ -76,6 +76,7 @@ func Run(t *testing.T, nc Factory) {
 	runPolicyAcceptance(t, nc)
 	runOutbox(t, nc)
 	runMaintenance(t, nc)
+	runInvitation(t, nc)
 }
 
 func newUser(t *testing.T, name, email string) *user.User {

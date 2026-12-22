@@ -42,6 +42,21 @@ func (m *MockRepo) EXPECT() *MockRepoMockRecorder {
 	return m.recorder
 }
 
+// AddMemberByInvitation mocks base method.
+func (m_2 *MockRepo) AddMemberByInvitation(ctx context.Context, id ID, u UserID, m Member, inv InvitationID) (bool, error) {
+	m_2.ctrl.T.Helper()
+	ret := m_2.ctrl.Call(m_2, "AddMemberByInvitation", ctx, id, u, m, inv)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AddMemberByInvitation indicates an expected call of AddMemberByInvitation.
+func (mr *MockRepoMockRecorder) AddMemberByInvitation(ctx, id, u, m, inv any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddMemberByInvitation", reflect.TypeOf((*MockRepo)(nil).AddMemberByInvitation), ctx, id, u, m, inv)
+}
+
 // Create mocks base method.
 func (m *MockRepo) Create(arg0 context.Context, arg1 *Workspace) error {
 	m.ctrl.T.Helper()

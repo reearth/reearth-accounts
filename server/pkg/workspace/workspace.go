@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/reearth/reearthx/util"
@@ -16,10 +17,14 @@ type Workspace struct {
 	members    *Members
 	policy     *PolicyID
 	scimConfig *ScimConfig
-	createdAt  *time.Time
-	createdBy  *UserID
-	updatedAt  time.Time
-	deletedAt  *time.Time
+	// consumedInvitations holds every invitation that has added a member,
+	// including members who later left. It is never shortened, so a retried
+	// acceptance of a consumed invitation adds nobody.
+	consumedInvitations InvitationIDList
+	createdAt           *time.Time
+	createdBy           *UserID
+	updatedAt           time.Time
+	deletedAt           *time.Time
 }
 
 func (w *Workspace) ID() ID {
@@ -99,6 +104,32 @@ func (w *Workspace) SetScimConfig(cfg *ScimConfig) {
 	w.updatedAt = time.Now()
 }
 
+func (w *Workspace) ConsumedInvitations() InvitationIDList {
+	return slices.Clone(w.consumedInvitations)
+}
+
+// AddMemberByInvitation is the member step of accepting an invitation. It
+// does nothing and returns false when inv is already consumed. Otherwise it
+// consumes inv and adds u with m, unless u is already a member, whom it leaves
+// as they are. A backend that cannot save the whole workspace atomically makes
+// this one conditional update on the consumed list instead of calling Save.
+func (w *Workspace) AddMemberByInvitation(u UserID, m Member, inv InvitationID) (bool, error) {
+	if inv.IsNil() {
+		return false, ErrInvalidID
+	}
+	if w.members.Fixed() {
+		return false, ErrCannotModifyPersonalWorkspace
+	}
+	if slices.Contains(w.consumedInvitations, inv) {
+		return false, nil
+	}
+	m.InvitationID = inv
+	w.members.addIfAbsent(u, m)
+	w.consumedInvitations = append(w.consumedInvitations, inv)
+	w.updatedAt = time.Now()
+	return true, nil
+}
+
 func (w *Workspace) CreatedAt() *time.Time {
 	return w.createdAt
 }
@@ -116,7 +147,6 @@ func (w *Workspace) Delete() {
 func (w *Workspace) DeletedAt() *time.Time {
 	return w.deletedAt
 }
-
 
 func (w *Workspace) DeleteIntegrations(iids IntegrationIDList) error {
 	err := w.members.DeleteIntegrations(iids)
