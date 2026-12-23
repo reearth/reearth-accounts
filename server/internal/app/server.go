@@ -114,7 +114,7 @@ func Start(debug bool) {
 
 		var otelMonitor *event.CommandMonitor
 		if conf.OtelEnabled {
-			otelMonitor = otelmongo.NewMonitor()
+			otelMonitor = otelMongoMonitor()
 		}
 
 		client, err := mongo.Connect(
@@ -260,6 +260,10 @@ func (w *WebServer) Serve(l net.Listener) error {
 
 func (w *WebServer) Shutdown(ctx context.Context) error {
 	return w.appServer.Shutdown(ctx)
+}
+
+func otelMongoMonitor() *event.CommandMonitor {
+	return otelmongo.NewMonitor()
 }
 
 func chainMongoMonitors(monitors ...*event.CommandMonitor) *event.CommandMonitor {

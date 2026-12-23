@@ -15,6 +15,27 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
+// assertSpanOmits checks the name, status, attributes and events of a span.
+func assertSpanOmits(t *testing.T, s tracetest.SpanStub, forbidden ...string) {
+	t.Helper()
+	check := func(part, text string) {
+		for _, v := range forbidden {
+			assert.NotContains(t, text, v, "span %q %s", s.Name, part)
+		}
+	}
+	check("name", s.Name)
+	check("status", s.Status.Description)
+	for _, kv := range s.Attributes {
+		check("attribute "+string(kv.Key), kv.Value.String())
+	}
+	for _, ev := range s.Events {
+		check("event name", ev.Name)
+		for _, kv := range ev.Attributes {
+			check("event "+ev.Name+" "+string(kv.Key), kv.Value.String())
+		}
+	}
+}
+
 func TestTracing_SpansCarryOperationButNoPersonalData(t *testing.T) {
 	exp := tracetest.NewInMemoryExporter()
 	prev := otel.GetTracerProvider()
@@ -46,11 +67,7 @@ func TestTracing_SpansCarryOperationButNoPersonalData(t *testing.T) {
 		if s.Name == "GraphQL query Probe" {
 			op = &spans[i]
 		}
-		for _, kv := range s.Attributes {
-			for _, v := range forbidden {
-				assert.NotContains(t, kv.Value.String(), v, "span %q attribute %s", s.Name, kv.Key)
-			}
-		}
+		assertSpanOmits(t, s, forbidden...)
 	}
 	require.NotNil(t, op, "no GraphQL operation span")
 	attrs := map[attribute.Key]attribute.Value{}
