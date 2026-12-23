@@ -34,8 +34,8 @@ type RouterConfig struct {
 	APIKey string
 	// SyncSSOAPIKey is the dedicated M2M key for the sync-sso route.
 	SyncSSOAPIKey string
-	// SyncSSOAllowed reports whether a client may call sync-sso.
-	SyncSSOAllowed func(*adapter.ClientCall) bool
+	// SyncSSOAllowed reports whether a client may call sync-sso. Nil refuses every client.
+	SyncSSOAllowed ClientGrant
 	// Photos signs photo URLs.
 	Photos adapter.PhotoSigner
 	// UserLookupLimit caps user lookups per viewer. Nil allows everything.
@@ -83,7 +83,9 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	// After the usecase middleware, which filters the repos when the context
 	// already carries an operator. The gate attaches the client's operator, so
 	// with the gate first an integration's GET /api/workspaces?ids= answers 404.
-	base = append(base, ClientGate(cfg.ClientResolver, clientRoutes))
+	base = append(base, ClientGate(cfg.ClientResolver, clientRoutes, map[string]ClientGrant{
+		"POST /api/users/sync-sso": cfg.SyncSSOAllowed,
+	}))
 	if cfg.CacheControl != nil {
 		base = append(base, cfg.CacheControl)
 	}
@@ -133,7 +135,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/:id/restore", uh.Restore, userOnly)       // undo deactivate (maintainer-only)
 	api.POST("/users/signup", uh.Signup, optional)
 	api.POST("/users/signup-oidc", uh.SignupOIDC, optional)
-	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOGate(cfg.SyncSSOAPIKey, cfg.SyncSSOAllowed))
+	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOGate(cfg.SyncSSOAPIKey))
 	api.POST("/users/verifications", uh.CreateVerification, optional, mailRequest)
 	api.POST("/users/verify", uh.VerifyUser)
 	api.POST("/users/password-reset/start", uh.StartPasswordReset, mailRequest)
@@ -231,21 +233,15 @@ func pathHasPrefix(c echo.Context, prefix string) bool {
 	return len(p) >= len(prefix) && p[:len(prefix)] == prefix
 }
 
-// syncSSOGate admits a client call that allow accepts, and otherwise a user or
-// the sync-sso key.
-func syncSSOGate(key string, allow func(*adapter.ClientCall) bool) echo.MiddlewareFunc {
+// syncSSOGate admits a user, the sync-sso key, or a client call, whose grant
+// ClientGate has already checked.
+func syncSSOGate(key string) echo.MiddlewareFunc {
 	keyOrAuth := APIKeyOrAuth(key, adapter.NoClients)
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		userOrKey := keyOrAuth(next)
 		return func(c echo.Context) error {
-			if cc := adapter.ClientCallOf(c.Request().Context()); cc != nil {
-				if allow != nil && allow(cc) {
-					return next(c)
-				}
-				// The client gate logged this call as admitted, because the route
-				// table cannot see the grant.
-				adapter.LogClientVerdict(c.Request().Context(), false)
-				return httpinternal.ErrClientRouteClosed
+			if adapter.ClientCallOf(c.Request().Context()) != nil {
+				return next(c)
 			}
 			return userOrKey(c)
 		}

@@ -455,13 +455,26 @@ func TestServiceCaller_EmptyRegistryRefusesClientTokens(t *testing.T) {
 	publicGraphQL(e, userTok).Status(http.StatusOK)
 }
 
+// seedServiceCallersAndRoles also seeds the roles that provisioning a user needs.
+func seedServiceCallersAndRoles(ctx context.Context, r *repo.Container) error {
+	if err := seedRoles(ctx, r); err != nil {
+		return err
+	}
+	return seedServiceCallers(ctx, r)
+}
+
 func TestServiceCaller_RequestLogNamesTheClient(t *testing.T) {
-	e, idp := startServiceCallerServer(t)
+	e, idp := startServiceCallerServerWith(t, seedServiceCallersAndRoles)
 	logs := captureLogs(t)
 	flow := idp.clientToken(t, "svc-flow")
 	unknown := idp.clientToken(t, "svc-unknown")
 	asInt := "integration:" + svcIntegration.String()
 	findByName := GraphQLRequest{Query: `query($n: String!) { findByName(name: $n) { id } }`, Variables: map[string]any{"n": "ws-" + svcWsOwned.String()}}
+
+	syncSSO := func(token string) *httpexpect.Response {
+		return e.POST("/api/users/sync-sso").WithHeaders(actingFor(token)).
+			WithJSON(map[string]any{"name": "sso@e2e.com", "email": "sso@e2e.com", "sub": "samlp|org|sso"}).Expect()
+	}
 
 	named := []string{`"caller_client_id": "svc-flow"`, `"caller_name": "flow-app"`}
 	for _, tc := range []struct {
@@ -518,6 +531,17 @@ func TestServiceCaller_RequestLogNamesTheClient(t *testing.T) {
 			reason: "not_open_to_client",
 		},
 		{
+			name:   "sync-sso call without the grant",
+			do:     func() { syncSSO(idp.clientToken(t, "svc-anon")).Status(http.StatusForbidden) },
+			line:   []string{`"caller_client_id": "svc-anon"`, `"caller_name": "anon-app"`, `"acting_for": "none"`},
+			reason: "not_open_to_client",
+		},
+		{
+			name: "sync-sso call with the grant",
+			do:   func() { syncSSO(idp.clientToken(t, "svc-hook")).Status(http.StatusOK) },
+			line: []string{`"caller_client_id": "svc-hook"`, `"caller_name": "login-hook"`, `"acting_for": "none"`},
+		},
+		{
 			name:   "refused call on REST",
 			do:     func() { optionalREST(e, actingFor(unknown, asInt)).Status(http.StatusUnauthorized) },
 			line:   []string{`"caller_client_id": "svc-unknown"`},
@@ -562,12 +586,7 @@ func TestServiceCaller_RequestLogNamesTheClient(t *testing.T) {
 }
 
 func TestServiceCaller_SyncSSONeedsTheGrant(t *testing.T) {
-	e, idp := startServiceCallerServerWith(t, func(ctx context.Context, r *repo.Container) error {
-		if err := seedRoles(ctx, r); err != nil {
-			return err
-		}
-		return seedServiceCallers(ctx, r)
-	})
+	e, idp := startServiceCallerServerWith(t, seedServiceCallersAndRoles)
 	body := map[string]any{"name": "sso@e2e.com", "email": "sso@e2e.com", "sub": "samlp|org|sso"}
 
 	e.POST("/api/users/sync-sso").WithHeader("Authorization", "Bearer "+idp.clientToken(t, "svc-hook")).
