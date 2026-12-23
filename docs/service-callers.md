@@ -214,7 +214,7 @@ The client gate writes one entry for every valid client call it checks: `auth: c
 
 For a call that acts for a user, the request log line also carries `viewer_id` with the user's ID, and the GraphQL operation span records the user's ID as the end user next to the client attributes.
 
-A call refused with 401 writes one `auth: rejected client call` entry with a `reason` code and `caller_client_id` when the token names a client. A refusal made while reading the token or the header also carries the token's `issuer`. No call is logged both as accepted and as refused.
+A call refused with 401 writes one `auth: rejected client call` entry with a `reason` code and `caller_client_id` when the token names a client. A refusal made while reading the token or the header also carries the token's `issuer`. When the token passes every check and names a registered client, the entry also carries `caller_name`, and `acting_for` when the header is a valid subject. A malformed header is never logged, so its entry has no `acting_for`. No call is logged both as accepted and as refused.
 
 The request log line of any request made with a client token carries `caller_client_id`, also when the call is refused or the route reads no credentials. No entry contains the token, the raw header value, or an email address.
 

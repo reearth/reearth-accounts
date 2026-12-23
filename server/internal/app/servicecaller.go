@@ -206,6 +206,10 @@ const (
 type clientRejected struct {
 	reason   rejectReason
 	clientID string
+	// clientName is set only for a registered client.
+	clientName string
+	// subject is set only when the act-as header parsed.
+	subject workspace.Subject
 }
 
 func (e *clientRejected) Error() string { return "client call rejected: " + string(e.reason) }
@@ -260,24 +264,26 @@ func (s ServiceCallers) authenticate(ai *appx.AuthInfo, actAs []string) (*client
 		}
 		return nil, nil
 	}
-	reject := func(r rejectReason) error { return &clientRejected{reason: r, clientID: clientID} }
 
 	c, ok := s[serviceCallerKey{issuer: ai.Iss, clientID: clientID}]
 	if !ok {
-		return nil, reject(reasonUnregistered)
+		return nil, &clientRejected{reason: reasonUnregistered, clientID: clientID}
 	}
 	var sub workspace.Subject
+	rejectKnown := func(r rejectReason) error {
+		return &clientRejected{reason: r, clientID: c.ID, clientName: c.Name, subject: sub}
+	}
 	switch len(actAs) {
 	case 0:
 	case 1:
 		if sub, err = parseActAs(actAs[0]); err != nil {
-			return nil, reject(reasonMalformedActAs)
+			return nil, rejectKnown(reasonMalformedActAs)
 		}
 	default:
-		return nil, reject(reasonMalformedActAs)
+		return nil, rejectKnown(reasonMalformedActAs)
 	}
 	if !c.ActAs.Allows(sub.Kind()) {
-		return nil, reject(reasonKindNotAllowed)
+		return nil, rejectKnown(reasonKindNotAllowed)
 	}
 	return &clientAuth{client: c, subject: sub}, nil
 }
@@ -381,7 +387,7 @@ func generateIntegrationOperator(ctx context.Context, cfg *ServerConfig, iid id.
 func actAsUserOperator(ctx context.Context, cfg *ServerConfig, uid id.UserID, c *workspace.Client) (*user.User, *workspace.Operator, error) {
 	u, err := cfg.Repos.User.FindByID(ctx, uid)
 	if errors.Is(err, rerror.ErrNotFound) || (err == nil && (u == nil || u.IsDeleted())) {
-		return nil, nil, &clientRejected{reason: reasonUnknownUser, clientID: c.ID}
+		return nil, nil, &clientRejected{reason: reasonUnknownUser, clientID: c.ID, clientName: c.Name, subject: workspace.UserSubject(uid)}
 	}
 	if err != nil {
 		return nil, nil, err
@@ -445,6 +451,12 @@ func logRejection(ctx context.Context, ai *appx.AuthInfo, err error) {
 	}
 	if r.clientID != "" {
 		fields = append(fields, applog.CallerClientID(r.clientID))
+	}
+	if r.clientName != "" {
+		fields = append(fields, applog.CallerName(r.clientName))
+	}
+	if r.subject.Kind() != workspace.SubjectNone {
+		fields = append(fields, applog.ActingFor(r.subject.String()))
 	}
 	applog.Warn(ctx, "auth: rejected client call", fields...)
 }
