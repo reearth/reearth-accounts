@@ -7,15 +7,16 @@ import (
 
 func New() *repo.Container {
 	return &repo.Container{
-		AdminUser:        NewAdminUser(),
-		User:             NewUser(),
-		Workspace:        NewWorkspace(),
-		Role:             NewRole(),
-		Outbox:           NewOutbox(),
-		Permittable:      NewPermittable(),
-		PolicyAcceptance: NewPolicyAcceptance(),
-		PolicyVersion:    NewPolicyVersion(),
-		Transaction:      &usecasex.NopTransaction{},
-		Config:           NewConfig(),
+		AdminUser:           NewAdminUser(),
+		User:                NewUser(),
+		Workspace:           NewWorkspace(),
+		WorkspaceInvitation: NewInvitation(),
+		Role:                NewRole(),
+		Outbox:              NewOutbox(),
+		Permittable:         NewPermittable(),
+		PolicyAcceptance:    NewPolicyAcceptance(),
+		PolicyVersion:       NewPolicyVersion(),
+		Transaction:         &usecasex.NopTransaction{},
+		Config:              NewConfig(),
 	}
 }

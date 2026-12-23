@@ -21,6 +21,9 @@ SELECT * FROM workspaces WHERE name = $1;
 -- name: WorkspaceFindByAlias :one
 SELECT * FROM workspaces WHERE lower(alias) = lower($1) AND alias <> '';
 
+-- name: WorkspaceIDByAlias :one
+SELECT id FROM workspaces WHERE lower(alias) = lower($1) AND alias <> '';
+
 -- name: WorkspaceFindByAliases :many
 -- Case-insensitive, matching the case-insensitive unique alias index.
 SELECT * FROM workspaces WHERE lower(alias) = ANY($1::text[]) ORDER BY id;

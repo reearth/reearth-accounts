@@ -64,6 +64,9 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 		if err := i.ensureUserIDFree(ctx, param.UserID); err != nil {
 			return nil, err
 		}
+		if err := i.ensureWorkspaceIDFree(ctx, param.WorkspaceID); err != nil {
+			return nil, err
+		}
 
 		u, ws, err := workspace.Init(workspace.InitParams{
 			Email:       param.Email,
@@ -169,6 +172,9 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 			return nil, user.ErrDuplicatedUser
 		}
 		if err := i.ensureUserIDFree(ctx, param.User.UserID); err != nil {
+			return nil, err
+		}
+		if err := i.ensureWorkspaceIDFree(ctx, param.User.WorkspaceID); err != nil {
 			return nil, err
 		}
 
@@ -551,6 +557,20 @@ func (i *User) ensureUserIDFree(ctx context.Context, uid *user.ID) error {
 	return interfaces.ErrUserAlreadyExists
 }
 
+func (i *User) ensureWorkspaceIDFree(ctx context.Context, wid *workspace.ID) error {
+	if wid == nil {
+		return nil
+	}
+	_, err := i.repos.Workspace.FindByID(ctx, *wid)
+	if errors.Is(err, rerror.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return interfaces.ErrWorkspaceAlreadyExists
+}
+
 func (i *User) verifySignupSecret(secret *string) error {
 	if i.signupSecret != "" && (secret == nil || *secret != i.signupSecret) {
 		return interfaces.ErrSignupInvalidSecret
@@ -579,14 +599,21 @@ func (i *User) findOrCreateRole(ctx context.Context, roleName string, mockAuth b
 }
 
 func (i *User) CreateVerification(ctx context.Context, email string) error {
+	defer i.holdAnonMailResponse(ctx, time.Now(), mail.KindVerificationResend)
 	var idpAuth gateway.Authenticator
 	var target gateway.VerificationTarget
+	var found *user.ID
 
 	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
+		if errors.Is(err, rerror.ErrNotFound) {
+			applog.Info(ctx, "verification for unknown email")
+			return nil
+		}
 		if err != nil {
 			return err
 		}
+		found = u.ID().Ref()
 
 		if u.Verification().IsVerified() {
 			applog.Warn(ctx, "user is already verified")
@@ -617,12 +644,16 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 
 		return nil
 	}); err != nil {
-		return err
+		if found == nil {
+			return err
+		}
+		applog.Error(ctx, "verification not created", applog.UserID(*found), applog.MailKind(mail.KindVerificationResend))
+		return nil
 	}
 
 	if idpAuth != nil {
 		if err := idpAuth.ResendVerificationEmail(ctx, target); err != nil {
-			return err
+			applog.Error(ctx, "verification resend failed", applog.UserID(target.UserID), applog.MailKind(mail.KindVerificationResend))
 		}
 	}
 

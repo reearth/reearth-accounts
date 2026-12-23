@@ -960,7 +960,6 @@ func TestUser_CreateVerification(t *testing.T) {
 			},
 			email:                             "erroruser@bbb.com",
 			authenticatorError:                rerror.NewE(i18n.T("failed to resend verification email")),
-			wantError:                         rerror.NewE(i18n.T("failed to resend verification email")),
 			wantAuthenticatorCalled:           true,
 			wantAuthenticatorCalledWithUserID: "auth0|error",
 		},
@@ -995,9 +994,8 @@ func TestUser_CreateVerification(t *testing.T) {
 			wantAuthenticatorCalled: false,
 		},
 		{
-			name:                    "not found",
+			name:                    "unknown email",
 			email:                   "ccc@bbb.com",
-			wantError:               rerror.ErrNotFound,
 			wantAuthenticatorCalled: false,
 		},
 	}
@@ -1023,12 +1021,9 @@ func TestUser_CreateVerification(t *testing.T) {
 			}
 			uc := NewUser(r, g, nil, "", "")
 
-			err := uc.CreateVerification(ctx, tt.email)
+			assert.NoError(t, uc.CreateVerification(ctx, tt.email))
 
-			if tt.wantError != nil {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
+			if tt.createUserBefore != nil {
 				user, err := r.User.FindByEmail(ctx, tt.email)
 				assert.NoError(t, err)
 				assert.NotNil(t, user.Verification())
@@ -1071,8 +1066,7 @@ func TestUser_CreateVerification_IdPErrorDoesNotRollBackVerification(t *testing.
 	}
 	uc := NewUser(r, g, nil, "", "")
 
-	err := uc.CreateVerification(ctx, "idperr@bbb.com")
-	assert.Error(t, err)
+	assert.NoError(t, uc.CreateVerification(ctx, "idperr@bbb.com"), "an IdP failure must not reveal that the account exists")
 
 	saved, fetchErr := r.User.FindByEmail(ctx, "idperr@bbb.com")
 	assert.NoError(t, fetchErr)
@@ -1585,4 +1579,49 @@ func countWorkspaces(ctx context.Context, t *testing.T, r *repo.Container) int {
 	ws, _, err := r.Workspace.FindAll(ctx, nil, nil, workspace.StatusAll, nil, false)
 	require.NoError(t, err)
 	return len(ws)
+}
+
+// TestUser_Signup_RejectsExistingWorkspaceID guards against workspace takeover:
+// signup must not accept a client-supplied workspace_id that already belongs to
+// an existing workspace (which an upsert would otherwise overwrite).
+func TestUser_Signup_RejectsExistingWorkspaceID(t *testing.T) {
+	user.DefaultPasswordEncoder = &user.NoopPasswordEncoder{}
+	ctx := context.Background()
+	r := accountmemory.New()
+
+	selfRole := role.New().NewID().Name(interfaces.RoleSelf).MustBuild()
+	ownerRole := role.New().NewID().Name(role.RoleOwner.String()).MustBuild()
+	assert.NoError(t, r.Role.Save(ctx, *selfRole))
+	assert.NoError(t, r.Role.Save(ctx, *ownerRole))
+
+	// A workspace that already belongs to someone else (the victim).
+	victimOwner := id.NewUserID()
+	existingWSID := id.NewWorkspaceID()
+	existingWS := workspace.New().
+		ID(existingWSID).
+		Name("victim").
+		Alias("victim").
+		Members(map[user.ID]workspace.Member{victimOwner: {Role: role.RoleOwner, InvitedBy: victimOwner}}).
+		Personal(true).
+		MustBuild()
+	assert.NoError(t, r.Workspace.Save(ctx, existingWS))
+
+	g := &gateway.Container{Mail: &mailprovider.Mock{}}
+	uc := NewUser(r, g, nil, "", "")
+
+	// An attacker signs up supplying the victim's workspace id.
+	u, err := uc.Signup(ctx, interfaces.SignupParam{
+		Email:       "attacker@example.com",
+		Name:        "attacker",
+		Password:    "PAss00!!",
+		WorkspaceID: &existingWSID,
+	})
+
+	assert.Nil(t, u)
+	assert.Equal(t, interfaces.ErrWorkspaceAlreadyExists, err)
+
+	// The victim's workspace must be untouched.
+	got, ferr := r.Workspace.FindByID(ctx, existingWSID)
+	assert.NoError(t, ferr)
+	assert.Equal(t, existingWS.Members(), got.Members())
 }

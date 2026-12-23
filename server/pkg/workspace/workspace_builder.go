@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/reearth/reearthx/util"
@@ -119,6 +120,11 @@ func (b *Builder) Policy(p *PolicyID) *Builder {
 
 func (b *Builder) ScimConfig(cfg *ScimConfig) *Builder {
 	b.w.scimConfig = cfg.Clone()
+	return b
+}
+
+func (b *Builder) ConsumedInvitations(ids InvitationIDList) *Builder {
+	b.w.consumedInvitations = slices.Clone(ids)
 	return b
 }
 

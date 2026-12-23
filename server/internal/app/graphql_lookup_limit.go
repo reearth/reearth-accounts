@@ -14,8 +14,14 @@ import (
 
 const errRateLimited = "RATE_LIMITED"
 
-// userLookupFields are the root fields that return users chosen by the caller.
+// userLookupFields are the root fields that return users, or a workspace's
+// members, chosen by the caller.
 var userLookupFields = map[string]struct{}{
+	"findByID":                     {},
+	"findByIDs":                    {},
+	"findByName":                   {},
+	"findByAlias":                  {},
+	"publicWorkspace":              {},
 	"node":                         {},
 	"nodes":                        {},
 	"user":                         {},
@@ -46,7 +52,7 @@ func (u userLookupLimit) MutateOperationContext(ctx context.Context, oc *graphql
 	if !ok {
 		return nil
 	}
-	n := countLookupFields(oc.Operation.SelectionSet)
+	n := countRootFields(oc.Operation.SelectionSet, userLookupFields)
 	if u.limiter.Allow(ctx, viewer, "graphql", n) {
 		return nil
 	}
@@ -56,18 +62,18 @@ func (u userLookupLimit) MutateOperationContext(ctx context.Context, oc *graphql
 	return err
 }
 
-func countLookupFields(set ast.SelectionSet) int {
+func countRootFields(set ast.SelectionSet, names map[string]struct{}) int {
 	n := 0
 	for _, sel := range set {
 		switch s := sel.(type) {
 		case *ast.Field:
-			if _, ok := userLookupFields[s.Name]; ok {
+			if _, ok := names[s.Name]; ok {
 				n++
 			}
 		case *ast.InlineFragment:
-			n += countLookupFields(s.SelectionSet)
+			n += countRootFields(s.SelectionSet, names)
 		case *ast.FragmentSpread:
-			n += countLookupFields(s.Definition.SelectionSet)
+			n += countRootFields(s.Definition.SelectionSet, names)
 		}
 	}
 	return n

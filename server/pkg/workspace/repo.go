@@ -48,6 +48,9 @@ type Repo interface {
 	FindByName(context.Context, string) (*Workspace, error)
 	FindByAlias(ctx context.Context, alias string) (*Workspace, error)
 	FindByAliases(ctx context.Context, aliases []string) (List, error)
+	// FindIDByAlias is FindByAlias for callers that only need the ID; it skips
+	// loading members, integrations and SCIM settings.
+	FindIDByAlias(ctx context.Context, alias string) (ID, error)
 	FindByIDs(context.Context, IDList) (List, error)
 	FindByUser(context.Context, user.ID) (List, error)
 	FindByUserWithPagination(ctx context.Context, id user.ID, pagination *usecasex.Pagination) (List, *usecasex.PageInfo, error)
@@ -55,6 +58,12 @@ type Repo interface {
 	FindByIntegrations(context.Context, IntegrationIDList) (List, error)
 	Create(context.Context, *Workspace) error
 	Save(context.Context, *Workspace) error
+	// AddMemberByInvitation applies Workspace.AddMemberByInvitation to the
+	// stored workspace as one conditional update: it adds or leaves only that
+	// member and appends inv to the consumed invitations, so two invitees
+	// accepting at once both become members. It returns false when inv is
+	// already consumed.
+	AddMemberByInvitation(ctx context.Context, id ID, u UserID, m Member, inv InvitationID) (bool, error)
 	SaveAll(context.Context, List) error
 	Remove(context.Context, ID) error
 	RemoveAll(context.Context, IDList) error

@@ -19,7 +19,7 @@ func CustomHTTPErrorHandler(err error, c echo.Context) {
 	status, code, msg := internal.Classify(err)
 
 	if status >= http.StatusInternalServerError {
-		applog.Error(ctx, "[admin] unhandled error", applog.Err(err))
+		applog.Error(ctx, "[admin] unhandled error", applog.Err(err), applog.RequestID(c.Response().Header().Get(echo.HeaderXRequestID)))
 	}
 
 	if jsonErr := c.JSON(status, internal.ErrorResponse{Code: code, Message: msg}); jsonErr != nil {
