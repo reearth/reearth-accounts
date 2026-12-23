@@ -604,62 +604,72 @@ func (i *User) findOrCreateRole(ctx context.Context, roleName string, mockAuth b
 
 func (i *User) CreateVerification(ctx context.Context, email string) error {
 	defer i.holdAnonMailResponse(ctx, time.Now(), mail.KindVerificationResend)
-	var idpAuth gateway.Authenticator
-	var target gateway.VerificationTarget
-	var found *user.ID
 
-	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
-		u, err := i.repos.User.FindByEmail(ctx, email)
-		if errors.Is(err, rerror.ErrNotFound) {
-			applog.Info(ctx, "verification for unknown email")
-			return nil
+	u, err := i.repos.User.FindByEmail(ctx, email)
+	if errors.Is(err, rerror.ErrNotFound) {
+		applog.Info(ctx, "verification for unknown email")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if u.Verification().IsVerified() {
+		applog.Warn(ctx, "user is already verified")
+		return nil
+	}
+	if !u.Verification().IsExpired() {
+		applog.Warn(ctx, "user verification is not expired")
+		return nil
+	}
+
+	idp, sub := i.verificationSender(u)
+	if idp == nil {
+		return nil
+	}
+	if err := idp.ResendVerificationEmail(ctx, gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: sub, UserID: u.ID()}); err != nil {
+		applog.Error(ctx, "verification resend failed", applog.UserID(u.ID()), applog.MailKind(mail.KindVerificationResend))
+		return nil
+	}
+	if err := i.startVerificationWindow(ctx, u.ID()); err != nil {
+		applog.Error(ctx, "verification window not saved", applog.UserID(u.ID()), applog.MailKind(mail.KindVerificationResend))
+	}
+	return nil
+}
+
+// verificationSender picks the login that gets the verification mail. A login
+// whose provider has an authenticator of its own comes before one that Auth0
+// brokers, such as samlp| or google-oauth2|.
+func (i *User) verificationSender(u *user.User) (gateway.Authenticator, string) {
+	for _, a := range u.Auths() {
+		if idp := i.gateways.AuthenticatorFor(a.Provider); idp != nil {
+			return idp, a.Sub
 		}
+	}
+	for _, a := range u.Auths() {
+		if a.Provider == "" || a.IsReearth() {
+			continue
+		}
+		if idp := i.gateways.AuthenticatorFor(user.ProviderAuth0); idp != nil {
+			return idp, a.Sub
+		}
+	}
+	return nil, ""
+}
+
+// startVerificationWindow stops another resend for 24 hours. The mail is
+// already out, so a caller that hangs up does not cancel it.
+func (i *User) startVerificationWindow(ctx context.Context, uid user.ID) error {
+	ctx, cancel := detached(ctx)
+	defer cancel()
+	return Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+		u, err := i.repos.User.FindByID(ctx, uid)
 		if err != nil {
 			return err
 		}
-		found = u.ID().Ref()
-
 		if u.Verification().IsVerified() {
-			applog.Warn(ctx, "user is already verified")
 			return nil
 		}
-
-		if !u.Verification().IsExpired() {
-			applog.Warn(ctx, "user verification is not expired")
-			return nil
-		}
-
-		vr := user.NewVerification()
-		u.SetVerification(vr)
-
-		if err = i.repos.User.Save(ctx, u); err != nil {
-			return err
-		}
-
-		for _, a := range u.Auths() {
-			auth := i.gateways.AuthenticatorFor(a.Provider)
-			if auth == nil {
-				continue
-			}
-			idpAuth = auth
-			target = gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: a.Sub, UserID: u.ID()}
-			break
-		}
-
-		return nil
-	}); err != nil {
-		if found == nil {
-			return err
-		}
-		applog.Error(ctx, "verification not created", applog.UserID(*found), applog.MailKind(mail.KindVerificationResend))
-		return nil
-	}
-
-	if idpAuth != nil {
-		if err := idpAuth.ResendVerificationEmail(ctx, target); err != nil {
-			applog.Error(ctx, "verification resend failed", applog.UserID(target.UserID), applog.MailKind(mail.KindVerificationResend))
-		}
-	}
-
-	return nil
+		u.SetVerification(user.NewVerification())
+		return i.repos.User.Save(ctx, u)
+	})
 }

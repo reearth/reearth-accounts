@@ -67,7 +67,7 @@ func TestUser_AnonMailRequestsHideFailuresAfterTheAccountIsFound(t *testing.T) {
 			require.NoError(t, tt.call(uc, context.Background(), tt.email))
 
 			assert.Empty(t, m.Envelopes())
-			assert.False(t, idp.resendVerificationEmailCalled)
+			assert.Equal(t, tt.email == unverifiedEmail, idp.resendVerificationEmailCalled, "the window is saved after the send")
 			assert.Contains(t, logs.String(), "ERROR")
 			assert.Contains(t, logs.String(), tt.userID.String())
 			assert.NotContains(t, logs.String(), tt.email)

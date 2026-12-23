@@ -1041,37 +1041,66 @@ func TestUser_CreateVerification(t *testing.T) {
 	}
 }
 
-func TestUser_CreateVerification_IdPErrorDoesNotRollBackVerification(t *testing.T) {
-	user.DefaultPasswordEncoder = &user.NoopPasswordEncoder{}
-	mocktime := time.Time{}
-	mockcode := "CODECODE"
+func TestUser_CreateVerification_ReachesEveryAuth0Login(t *testing.T) {
+	for name, tt := range map[string]struct {
+		auths   []user.Auth
+		wantSub string
+	}{
+		"SAML":                          {auths: []user.Auth{user.AuthFrom("samlp|org|u")}, wantSub: "samlp|org|u"},
+		"Google":                        {auths: []user.Auth{user.AuthFrom("google-oauth2|1")}, wantSub: "google-oauth2|1"},
+		"password of accounts and SAML": {auths: []user.Auth{user.AuthFrom("reearth|u"), user.AuthFrom("samlp|org|u")}, wantSub: "samlp|org|u"},
+		"Auth0 password after Google":   {auths: []user.Auth{user.AuthFrom("google-oauth2|1"), user.AuthFrom("auth0|1")}, wantSub: "auth0|1"},
+		"password of accounts only":     {auths: []user.Auth{user.AuthFrom("reearth|u")}},
+		"CIP without its authenticator": {auths: []user.Auth{user.AuthFrom("cip-uid")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			r := accountmemory.New()
+			require.NoError(t, r.User.Save(ctx, user.New().NewID().Workspace(id.NewWorkspaceID()).Name("u").Email("u@example.com").
+				Auths(tt.auths).MustBuild()))
+			auth := &mockAuthenticator{}
+			uc := NewUser(r, &gateway.Container{
+				Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth},
+			}, nil, "", "")
 
+			require.NoError(t, uc.CreateVerification(ctx, "u@example.com"))
+			assert.Equal(t, tt.wantSub, auth.resendVerificationEmailUserID)
+
+			saved, err := r.User.FindByEmail(ctx, "u@example.com")
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantSub == "", saved.Verification().IsExpired(), "only a sent mail starts the window")
+			assert.False(t, saved.Verification().IsVerified())
+
+			auth.resendVerificationEmailCalled = false
+			require.NoError(t, uc.CreateVerification(ctx, "u@example.com"))
+			assert.False(t, auth.resendVerificationEmailCalled, "no second mail within the window")
+		})
+	}
+}
+
+func TestUser_CreateVerification_FailedSendDoesNotBlockTheNext(t *testing.T) {
 	ctx := context.Background()
 	r := accountmemory.New()
+	require.NoError(t, r.User.Save(ctx, user.New().NewID().Workspace(id.NewWorkspaceID()).Name("u").Email("idperr@bbb.com").
+		Auths([]user.Auth{user.AuthFrom("auth0|idperr")}).
+		Verification(user.VerificationFrom("CODECODE", time.Time{}, false)).MustBuild()))
 
-	u := user.New().
-		ID(id.NewUserID()).
-		Workspace(id.NewWorkspaceID()).
-		Email("idperr@bbb.com").
-		Name("IDPERR").
-		Auths([]user.Auth{{Provider: "auth0", Sub: "auth0|idperr"}}).
-		Verification(user.VerificationFrom(mockcode, mocktime, false)).
-		MustBuild()
-	assert.NoError(t, r.User.Save(ctx, u))
-
-	idpErr := rerror.NewE(i18n.T("idp unavailable"))
-	auth := &mockAuthenticator{resendVerificationEmailError: idpErr}
-	g := &gateway.Container{
+	auth := &mockAuthenticator{resendVerificationEmailError: rerror.NewE(i18n.T("idp unavailable"))}
+	uc := NewUser(r, &gateway.Container{
 		Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth},
-	}
-	uc := NewUser(r, g, nil, "", "")
+	}, nil, "", "")
 
 	assert.NoError(t, uc.CreateVerification(ctx, "idperr@bbb.com"), "an IdP failure must not reveal that the account exists")
+	saved, err := r.User.FindByEmail(ctx, "idperr@bbb.com")
+	require.NoError(t, err)
+	assert.True(t, saved.Verification().IsExpired())
 
-	saved, fetchErr := r.User.FindByEmail(ctx, "idperr@bbb.com")
-	assert.NoError(t, fetchErr)
-	assert.NotNil(t, saved.Verification())
-	assert.NotEqual(t, mockcode, saved.Verification().Code(), "verification code must be refreshed in DB")
+	auth.resendVerificationEmailCalled, auth.resendVerificationEmailError = false, nil
+	assert.NoError(t, uc.CreateVerification(ctx, "idperr@bbb.com"))
+	assert.True(t, auth.resendVerificationEmailCalled)
+	saved, err = r.User.FindByEmail(ctx, "idperr@bbb.com")
+	require.NoError(t, err)
+	assert.False(t, saved.Verification().IsExpired())
 }
 
 func TestUser_SyncSSOUser(t *testing.T) {
