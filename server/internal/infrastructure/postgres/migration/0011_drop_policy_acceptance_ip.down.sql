@@ -1,0 +1,1 @@
+ALTER TABLE policy_acceptances ADD COLUMN IF NOT EXISTS ip text NOT NULL DEFAULT '';

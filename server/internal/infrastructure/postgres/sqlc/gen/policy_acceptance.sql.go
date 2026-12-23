@@ -14,24 +14,15 @@ const policyAcceptanceFindByUser = `-- name: PolicyAcceptanceFindByUser :many
 SELECT user_id, type, version, accepted_at, origin, user_agent FROM policy_acceptances WHERE user_id = $1
 `
 
-type PolicyAcceptanceFindByUserRow struct {
-	UserID     string
-	Type       string
-	Version    string
-	AcceptedAt time.Time
-	Origin     string
-	UserAgent  string
-}
-
-func (q *Queries) PolicyAcceptanceFindByUser(ctx context.Context, userID string) ([]PolicyAcceptanceFindByUserRow, error) {
+func (q *Queries) PolicyAcceptanceFindByUser(ctx context.Context, userID string) ([]PolicyAcceptance, error) {
 	rows, err := q.db.Query(ctx, policyAcceptanceFindByUser, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []PolicyAcceptanceFindByUserRow
+	var items []PolicyAcceptance
 	for rows.Next() {
-		var i PolicyAcceptanceFindByUserRow
+		var i PolicyAcceptance
 		if err := rows.Scan(
 			&i.UserID,
 			&i.Type,

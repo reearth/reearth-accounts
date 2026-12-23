@@ -66,7 +66,6 @@ type PolicyAcceptance struct {
 	AcceptedAt time.Time
 	Origin     string
 	UserAgent  string
-	Ip         string
 }
 
 type PolicyType struct {

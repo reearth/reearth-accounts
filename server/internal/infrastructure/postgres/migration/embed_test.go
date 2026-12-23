@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/postgres/migration"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/postgres/pgdoc"
@@ -216,4 +217,61 @@ func TestMigrate_MailOutboxDownUp(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, migration.Migrate(ctx, pool))
 	assert.Equal(t, 1, tables())
+}
+
+func TestMigrate_DropPolicyAcceptanceIP(t *testing.T) {
+	pool, done := startPG(t)
+	defer done()
+	ctx := context.Background()
+	require.NoError(t, migration.Migrate(ctx, pool))
+
+	exec := func(sql string) {
+		t.Helper()
+		_, err := pool.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+	execFile := func(name string) {
+		t.Helper()
+		b, err := os.ReadFile(name)
+		require.NoError(t, err)
+		exec(string(b))
+	}
+	rows := func() []string {
+		t.Helper()
+		r, err := pool.Query(ctx, `SELECT to_jsonb(p)::text FROM policy_acceptances p ORDER BY user_id`)
+		require.NoError(t, err)
+		got, err := pgx.CollectRows(r, pgx.RowTo[string])
+		require.NoError(t, err)
+		return got
+	}
+	const (
+		up   = "0011_drop_policy_acceptance_ip.up.sql"
+		down = "0011_drop_policy_acceptance_ip.down.sql"
+	)
+
+	execFile(down)
+	exec(`INSERT INTO policy_acceptances (user_id, type, version, accepted_at, origin, user_agent, ip) VALUES
+		('u1', 'tos', '1.0.0', '2026-01-02T03:04:05Z', 'https://app.example.com', 'ua', '203.0.113.7'),
+		('u2', 'privacy', '2.0.0', '2026-02-03T04:05:06Z', '', '', '')`)
+	exec(`UPDATE schema_migrations SET version = 9, dirty = false`)
+
+	without := []string{
+		`{"type": "tos", "origin": "https://app.example.com", "user_id": "u1", "version": "1.0.0", "user_agent": "ua", "accepted_at": "2026-01-02T03:04:05+00:00"}`,
+		`{"type": "privacy", "origin": "", "user_id": "u2", "version": "2.0.0", "user_agent": "", "accepted_at": "2026-02-03T04:05:06+00:00"}`,
+	}
+	require.NoError(t, migration.Migrate(ctx, pool))
+	assert.Equal(t, without, rows())
+
+	require.NoError(t, migration.Migrate(ctx, pool))
+	execFile(up)
+	assert.Equal(t, without, rows())
+
+	execFile(down)
+	execFile(down)
+	var withIP int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM policy_acceptances WHERE ip <> ''`).Scan(&withIP))
+	assert.Zero(t, withIP, "the down migration restores the column, not the values")
+
+	execFile(up)
+	assert.Equal(t, without, rows())
 }

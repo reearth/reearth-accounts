@@ -94,7 +94,7 @@ func (r *PolicyAcceptance) RemoveByUser(ctx context.Context, u id.UserID) error 
 	return nil
 }
 
-func acceptanceModel(row gen.PolicyAcceptanceFindByUserRow) (legal.Acceptance, error) {
+func acceptanceModel(row gen.PolicyAcceptance) (legal.Acceptance, error) {
 	u, err := id.UserIDFrom(row.UserID)
 	if err != nil {
 		return legal.Acceptance{}, err

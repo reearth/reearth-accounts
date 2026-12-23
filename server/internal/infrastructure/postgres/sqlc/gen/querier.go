@@ -33,7 +33,7 @@ type Querier interface {
 	PermittableWorkspaceRoleInsert(ctx context.Context, arg PermittableWorkspaceRoleInsertParams) error
 	PermittableWorkspaceRolesByPermittableIDs(ctx context.Context, dollar_1 []string) ([]PermittableWorkspaceRole, error)
 	PermittableWorkspaceRolesDeleteByPermittable(ctx context.Context, permittableID string) error
-	PolicyAcceptanceFindByUser(ctx context.Context, userID string) ([]PolicyAcceptanceFindByUserRow, error)
+	PolicyAcceptanceFindByUser(ctx context.Context, userID string) ([]PolicyAcceptance, error)
 	PolicyAcceptanceFindUsersAfter(ctx context.Context, arg PolicyAcceptanceFindUsersAfterParams) ([]string, error)
 	PolicyAcceptanceInsert(ctx context.Context, arg PolicyAcceptanceInsertParams) error
 	PolicyAcceptanceRemove(ctx context.Context, arg PolicyAcceptanceRemoveParams) error
