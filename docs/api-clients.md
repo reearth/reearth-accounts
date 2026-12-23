@@ -311,7 +311,7 @@ Three fields on `Me` hold the user's policy state:
 
 A `PolicyVersion` has `type`, `version`, `title`, `url`, `effectiveDate`, and `required`. The `title` and `url` are in the user's language. The `url` can be `null`. A `PolicyAcceptance` has `type`, `version`, and `acceptedAt`.
 
-The mutation `acceptPolicies(input: [PolicyAcceptanceInput!]!)` records an acceptance. Each input item is `{type, version}`. The payload has `me`, so you can read the new policy state in the same call. Each version must be the current or the upcoming version of its type. If the user already holds that version or a higher one, accounts records nothing and the call succeeds.
+The mutation `acceptPolicies(input: [PolicyAcceptanceInput!]!)` records an acceptance. Each input item is `{type, version}`. The payload has `me`, so you can read the new policy state in the same call. Each version must be the current or the upcoming version of its type. If the user already holds that version or a higher one, accounts records nothing and the call succeeds. Otherwise the user's email address must be verified, as [Verified email address](#verified-email-address) describes.
 
 REST has the same two operations:
 
@@ -330,7 +330,24 @@ These rules apply:
 - **Send the acceptance from the user's browser.** Call `acceptPolicies` or the REST accept route from the page where the user accepts, with the user's token. The page's origin must be in `REEARTH_ACCOUNTS_ORIGINS`, or the browser blocks the call.
 - **Do not send the acceptance from a backend.** The record is the evidence that this user accepted. With each acceptance, accounts stores the `Origin` header and the `User-Agent` header of the request that reaches it. If a backend sends the request, the record describes the backend and not the user. Accounts does not detect this, because the backend uses the user's own token.
 - **Expect empty lists when the feature is off.** A deployment without the policy webhook secret has no policies. The three lists are then empty. `acceptPolicies` fails with `policies not configured`, and the REST accept route answers `404`.
-- **Decide what a pending policy means for your product.** Accounts never refuses a request because a policy is pending. When `pendingPolicies` is not empty, your product decides what to do, for example to show the policy and ask the user to accept it before the user continues.
+- **Send the user to Dashboard for a pending policy.** Accounts never refuses a request because a policy is pending. When `pendingPolicies` is not empty, send the user to Dashboard's consent screen (ADR-0004 decision 8).
+
+### Verified email address
+
+Accounts records an acceptance only for a user whose email address is verified. One of these must be true:
+
+- Accounts has marked the address verified, for example because the user opened the link in the verification mail.
+- The user signed in through a login provider that gives the same address, ignoring case, and does not send `email_verified: false`. Accounts reads the token first. When the token lacks `email` or `email_verified`, accounts asks the issuer's `userinfo` endpoint with the user's token. A password that accounts keeps itself does not count as a login provider.
+
+When accounts refuses, it records nothing and the policies stay pending. REST sends the text below as `message`. GraphQL sends it as the error message.
+
+| REST status | Message | What to do |
+|---|---|---|
+| `403` | `email_not_verified` | Ask the user to verify the address. Then refresh the token and try again. |
+| `403` | `email_mismatch` | The provider gives another address, or none. Verifying does not help. Ask the user to sign in with the matching login or to contact support. |
+| `401` | `sign_in_again` | The issuer refused the token. Ask the user to sign in again. |
+| `429` | `too many email checks; retry later` | Accounts limits how often one user's calls reach the issuer. Wait a minute. |
+| `500` | `internal server error` in REST, `internal` in GraphQL | The issuer failed or did not answer in 3 seconds. Try again. |
 
 ## Move an existing caller
 

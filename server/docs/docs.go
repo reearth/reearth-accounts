@@ -1089,7 +1089,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Each version must be the current or upcoming version of its type. Accepting a version the user already holds, or a lower one, records nothing. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset.",
+                "description": "Each version must be the current or upcoming version of its type. Accepting a version the user already holds, or a lower one, records nothing. A user whose email address is not verified cannot accept. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1125,13 +1125,25 @@ const docTemplate = `{
                         }
                     },
                     "401": {
-                        "description": "Unauthorized",
+                        "description": "no signed-in user, or sign_in_again when the identity provider refuses the token",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "email_not_verified or email_mismatch",
                         "schema": {
                             "$ref": "#/definitions/internal.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "policies not configured",
+                        "schema": {
+                            "$ref": "#/definitions/internal.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "too many email checks",
                         "schema": {
                             "$ref": "#/definitions/internal.ErrorResponse"
                         }

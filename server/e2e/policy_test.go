@@ -54,7 +54,8 @@ func seedPolicyUser(ctx context.Context, r *repo.Container) error {
 	md := user.NewMetadata()
 	md.LangFrom("ja")
 	u := user.New().ID(policyUser).Name("policy").Email("policy@example.com").Metadata(md).
-		Auths([]user.Auth{*user.ReearthSub(policyUser.String())}).Workspace(policyWS).MustBuild()
+		Auths([]user.Auth{*user.ReearthSub(policyUser.String())}).Workspace(policyWS).
+		Verification(user.VerificationFrom("", time.Time{}, true)).MustBuild()
 	if err := r.User.Save(ctx, u); err != nil {
 		return err
 	}

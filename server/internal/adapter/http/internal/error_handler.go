@@ -132,6 +132,14 @@ func mapError(err error) *ErrorResponse {
 			Err:         err,
 			Challenge:   `Bearer error="insufficient_user_authentication"`,
 		}
+	case errors.Is(err, interfaces.ErrEmailNotVerified), errors.Is(err, interfaces.ErrEmailMismatch):
+		return NewError(http.StatusForbidden, err.Error(), err)
+	case errors.Is(err, interfaces.ErrSignInAgain):
+		resp := NewError(http.StatusUnauthorized, err.Error(), err)
+		resp.Challenge = `Bearer error="invalid_token"`
+		return resp
+	case errors.Is(err, interfaces.ErrTooManyEmailChecks):
+		return NewError(http.StatusTooManyRequests, err.Error(), err)
 	case errors.Is(err, interfaces.ErrInvalidUserEmail),
 		errors.Is(err, interfaces.ErrInvalidEmailOrPassword),
 		errors.Is(err, interfaces.ErrUserInvalidPasswordConfirmation),

@@ -1,8 +1,9 @@
 // Package ratelimit limits how many users one viewer can look up (ADR-0003
-// decision 6), and how many verification or password-reset mails one address
-// can ask for. Buckets are in memory and per instance: with N replicas a
-// caller gets up to N times the configured budget. The load balancer limits
-// per IP across instances.
+// decision 6), how many verification or password-reset mails one address can
+// ask for, and how many email checks of one user reach the identity provider.
+// Buckets are in memory and per instance: with N replicas a caller gets up to
+// N times the configured budget. The load balancer limits per IP across
+// instances.
 package ratelimit
 
 import (
@@ -58,6 +59,12 @@ func New(cfg Config) *Limiter {
 // Like New, it returns nil when PerMinute is not positive.
 func NewMailRequests(cfg Config) *Limiter {
 	return newLimiter(cfg, "mail request rate limit exceeded")
+}
+
+// NewEmailChecks limits the email checks of one user that reach the identity
+// provider, so that one user's retries cannot use up the provider's rate limit.
+func NewEmailChecks() *Limiter {
+	return newLimiter(Config{Enforce: true, PerMinute: 6, Burst: 5}, "email check rate limit exceeded")
 }
 
 func newLimiter(cfg Config, exceeded string) *Limiter {

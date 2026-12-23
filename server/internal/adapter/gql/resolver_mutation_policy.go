@@ -11,7 +11,7 @@ func (r *mutationResolver) AcceptPolicies(ctx context.Context, input []*gqlmodel
 	if err := denyClient(ctx); err != nil {
 		return nil, err
 	}
-	u, err := usecases(ctx).Policy.Accept(ctx, gqlmodel.ToPolicyRefInputs(input), adapter.Client(ctx), getOperator(ctx))
+	u, err := usecases(ctx).Policy.Accept(ctx, gqlmodel.ToPolicyRefInputs(input), adapter.Client(ctx), adapter.Login(ctx), getOperator(ctx))
 	if err != nil {
 		return nil, err
 	}

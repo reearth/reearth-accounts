@@ -73,6 +73,21 @@ func GetAuthInfo(ctx context.Context) *appx.AuthInfo {
 	return nil
 }
 
+// Login is empty for a request without a token.
+func Login(ctx context.Context) interfaces.Login {
+	ai := GetAuthInfo(ctx)
+	if ai == nil {
+		return interfaces.Login{}
+	}
+	return interfaces.Login{
+		Email:         ai.Email,
+		EmailVerified: ai.EmailVerified,
+		Issuer:        ai.Iss,
+		Sub:           ai.Sub,
+		Token:         ai.Token,
+	}
+}
+
 func Usecases(ctx context.Context) *interfaces.Container {
 	return ctx.Value(contextUsecases).(*interfaces.Container)
 }

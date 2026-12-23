@@ -36,7 +36,21 @@ type UserInfo struct {
 	Nickname string `json:"nickname"`
 	Email    string `json:"email"`
 	Error    string `json:"error"`
+	// EmailVerified is nil when the issuer does not send it.
+	EmailVerified *looseBool `json:"email_verified"`
 }
+
+// looseBool reads true and "true" as true and any other value as false. Some
+// issuers send email_verified as text, which must not fail the whole answer.
+type looseBool bool
+
+func (b *looseBool) UnmarshalJSON(data []byte) error {
+	*b = looseBool(strings.EqualFold(strings.Trim(string(data), `"`), "true"))
+	return nil
+}
+
+// errUserInfoRefused means the issuer does not accept the access token.
+var errUserInfoRefused = rerror.NewE(i18n.T("could not get user info"))
 
 var oidcHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
@@ -453,6 +467,27 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 }
 
 func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err error) {
+	ui, err = requestUserInfo(ctx, url, accessToken)
+	if err != nil {
+		return
+	}
+	if ui.Error != "" {
+		err = fmt.Errorf("could not get user info: %s", ui.Error)
+		return
+	}
+	if ui.Sub == "" {
+		err = fmt.Errorf("could not get user info: invalid response")
+		return
+	}
+	if ui.Email == "" {
+		err = fmt.Errorf("could not get user info: email scope missing")
+		return
+	}
+
+	return
+}
+
+func requestUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -474,6 +509,10 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 		_ = res.Body.Close()
 	}()
 
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		err = errUserInfoRefused
+		return
+	}
 	if res.StatusCode != http.StatusOK {
 		err = rerror.NewE(i18n.T("could not get user info"))
 		return
@@ -481,19 +520,6 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 
 	if err2 := json.NewDecoder(res.Body).Decode(&ui); err2 != nil {
 		err = fmt.Errorf("could not get user info: %w", err2)
-		return
-	}
-
-	if ui.Error != "" {
-		err = fmt.Errorf("could not get user info: %s", ui.Error)
-		return
-	}
-	if ui.Sub == "" {
-		err = fmt.Errorf("could not get user info: invalid response")
-		return
-	}
-	if ui.Email == "" {
-		err = fmt.Errorf("could not get user info: email scope missing")
 		return
 	}
 
