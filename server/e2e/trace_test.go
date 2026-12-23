@@ -57,6 +57,7 @@ func TestTracing_SpansCarryOperationButNoPersonalData(t *testing.T) {
 		WithHeader("X-Internal-Service", "visualizer").WithBytes(b).
 		Expect().Status(http.StatusOK).Body().Contains(logProbeSelfValues[0])
 	e.GET("/api/users/by-name-or-email").WithQuery("q", logProbeOtherEmail).Expect().Status(http.StatusOK)
+	e.PATCH("/api/users/by-sub/{sub}", logProbeSelfValues[3]).WithJSON(map[string]any{}).Expect().Status(http.StatusForbidden)
 
 	spans := exp.GetSpans()
 	require.NotEmpty(t, spans)
