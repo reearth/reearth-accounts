@@ -18,7 +18,7 @@ This amendment replaces old decision 4 with decisions 4, 5, and 6. It adds decis
 
 The 2026-12-08 amendment adds permission decisions for that user to the decision 6 read list. A Flow job cancel made with a trigger token acts for the user who created the trigger. That user is not present, and Flow must ask accounts whether the user may cancel the job.
 
-The 2026-12-24 amendment makes the text match what accounts does. It changes no behavior. Each item it changes is marked with that date.
+The 2026-12-24 amendment makes the text match what accounts does. Apart from the `sync_sso` grant in decision 3, it changes no behavior. Each item it changes is marked with that date.
 
 ## Context
 
