@@ -74,7 +74,7 @@ A service caller is an OAuth client that calls accounts with a client credential
 - `client_id` is the client ID that the token carries in `azp` or `client_id`. One client ID may appear once per issuer.
 - `name` is the name that accounts logs for the client. It must match `^[a-z0-9][a-z0-9-]{0,62}$`.
 - `act_as` lists the kinds of subject the client may act for: `"integration"`, `"user"`, or both. The key is required. An empty list, `[]`, registers a client that can only make anonymous calls.
-- `sync_sso`, when `true`, lets the client call `POST /api/users/sync-sso`, which creates or updates a user after an SSO sign-in. Only the identity provider's post-login hook needs it. The client must have `"act_as": []`, and it must not send `X-Reearth-Act-As` on that call. No other client may call sync-sso.
+- `sync_sso`, when `true`, lets the client call `POST /api/users/sync-sso`, which creates a user after an SSO sign-in, or returns the existing user with that `sub`, email included. Only the identity provider's post-login hook needs it. The client must have `"act_as": []`, and it must not send `X-Reearth-Act-As` on that call. No other client may call sync-sso.
 
 Keys are case-sensitive: `"ACT_AS"` or `"Name"` is an unknown key. The server refuses to start when an entry has a missing, unknown, or repeated key, a duplicate `act_as` value, an invalid `name`, `sync_sso` with a non-empty `act_as`, or a repeated `(issuer, client_id)` pair.
 

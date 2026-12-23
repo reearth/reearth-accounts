@@ -147,6 +147,8 @@ For each calling service, in each environment that needs it, the service's terra
 
 An entry is `{"issuer", "client_id", "name", "act_as"}`. `act_as` lists what the client may act for: `"integration"`, `"user"`, both, or neither. Accounts matches client IDs exactly, with no wildcards, and returns `401` to an unregistered client. Accounts stores no token.
 
+An entry with `"act_as": []` may also have `"sync_sso": true` (added 2026-12-24). That client may call `POST /api/users/sync-sso` without `X-Reearth-Act-As`, so an identity provider's post-login hook can use a client token instead of the static key. It is the one exception to decision 7 item 1. The response is the user's record with the email, as it is for the key.
+
 To rotate a key, follow these steps:
 
 1. In terraform, register the new public key next to the old one.
