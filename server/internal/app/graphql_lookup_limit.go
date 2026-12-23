@@ -14,8 +14,14 @@ import (
 
 const errRateLimited = "RATE_LIMITED"
 
-// userLookupFields are the root fields that return users chosen by the caller.
+// userLookupFields are the root fields that return users, or a workspace's
+// members, chosen by the caller.
 var userLookupFields = map[string]struct{}{
+	"findByID":                     {},
+	"findByIDs":                    {},
+	"findByName":                   {},
+	"findByAlias":                  {},
+	"publicWorkspace":              {},
 	"node":                         {},
 	"nodes":                        {},
 	"user":                         {},

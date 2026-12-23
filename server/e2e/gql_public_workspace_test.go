@@ -225,6 +225,27 @@ func TestPublicUsers_CountsAsAUserLookup(t *testing.T) {
 		Status(http.StatusTooManyRequests)
 }
 
+func TestAnonymousWorkspaceReads_CountAsUserLookups(t *testing.T) {
+	cfg := &app.Config{UserLookupLimit: ratelimit.Config{Enforce: true, PerMinute: 1, Burst: 2}}
+	for name, field := range map[string]string{
+		"publicWorkspace": `publicWorkspace(alias: "public-view") { id }`,
+		"findByID":        `findByID(id: "` + pvWS.String() + `") { id }`,
+		"findByIDs":       `findByIDs(ids: ["` + pvWS.String() + `"]) { id }`,
+		"findByAlias":     `findByAlias(alias: "public-view") { id }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _ := StartServer(t, cfg, false, seedPublicView)
+			q := "{ " + field + " }"
+			anonGQL(e, q, nil).Status(http.StatusOK)
+			anonGQL(e, q, nil).Status(http.StatusOK)
+			anonGQL(e, q, nil).Status(http.StatusTooManyRequests)
+
+			e, _ = StartServer(t, cfg, false, seedPublicView)
+			anonGQL(e, "{ a: "+field+" b: "+field+" c: "+field+" }", nil).Status(http.StatusTooManyRequests)
+		})
+	}
+}
+
 // Every field of the public types reaches anonymous callers. A field added to
 // one of them fails this test until it is reviewed and listed here.
 func TestPublicTypes_FieldsAreReviewed(t *testing.T) {
