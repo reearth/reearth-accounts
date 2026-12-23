@@ -1,10 +1,12 @@
 # ADR-0004: Policy acceptance and account mail
 
-- **Status:** Proposed
+- **Status:** Accepted 2026-12-24
 - **Date:** 2026-11-14
 - **Deciders:** @pyshx
 
 ## Context
+
+This section describes accounts and Dashboard as they were on 2026-11-14, before this ADR was implemented.
 
 An operator of Re:Earth services needs users to accept its terms of service and privacy policy. It needs to know who accepted which version, and it needs to ask again when a policy changes in a way that requires consent. Several products share one user account, so an acceptance recorded in one product counts in all of them.
 
@@ -15,7 +17,7 @@ Accounts owns the user record, and every product calls it at sign-in, so account
 3. Not every change needs new consent. Operators version policies as `X.Y.Z`. A patch fixes wording and is only posted. A minor change adds items or definitions, and users get an email notice. Continued use counts as consent. A major change also needs explicit acceptance at login.
 4. Notice comes before the change. The operator publishes a new version ahead of its effective date, and its staff decide when to send the email notice. The lead time depends on the bump level and is the operator's policy.
 5. An acceptance record is evidence. It is tied to an exact version, no other caller can forge it, and it holds personal data, so ADR-0003 applies.
-6. Each product renders its own UI. Accounts provides data, not screens.
+6. Accounts provides data, not screens. The screens belong to the products.
 
 Dashboard already asks for consent, but it records the answer in the browser. Its consent modal links both texts, and declining signs the user out. Accepting writes the user ID and the accepted versions to `localStorage`. Dashboard compares that record with version constants compiled into its own code, and it keeps its own copy of the policy texts. Such a record is not evidence:
 
@@ -44,7 +46,7 @@ The storage and runtime shape the rest:
 - Nothing in accounts runs outside a request today. An instance may also get CPU only while it serves a request.
 - The admin API is a separate binary with no mailer.
 
-"Policy" also names workspace plan policies in accounts (`workspace.Policy`, `REEARTH_POLICY_DEFAULT`). This ADR means legal policies only.
+"Policy" also names workspace plan policies in accounts (`workspace.PolicyID`, `REEARTH_POLICY_DEFAULT`). This ADR means legal policies only.
 
 ## Decision
 
@@ -104,23 +106,32 @@ The storage and runtime shape the rest:
 
    A minor or patch change is never pending.
 
-5. **Each acceptance is one record, and that record is both the evidence and the consent state.** Accounts appends each acceptance to `policy_acceptances`, unique on user, type and version. A record holds the user ID, type, version, time of acceptance, calling client and client IP. The calling client is the request's `Origin` and `User-Agent` headers. The client IP is the connection's address. Accounts reads `X-Forwarded-For` only from the proxies listed in `REEARTH_ACCOUNTS_TRUSTED_PROXIES`, so a client cannot choose the IP that is recorded.
+5. **Each acceptance is one record, and that record is both the evidence and the consent state.** Accounts appends each acceptance to `policy_acceptances`, unique on user, type and version. A record holds the user ID, type, version, time of acceptance and calling client. The calling client is the request's `Origin` and `User-Agent` headers. A record does not hold the client's IP address.
+   - The user's browser calls `acceptPolicies` on accounts directly, with the user's own token. The record then holds the `Origin` and `User-Agent` of the user's own browser. A product server does not accept on the user's behalf, because the record would describe that server. Accounts cannot detect a server that forwards the user's token, so this is a rule for products.
    - A user's acceptance of a type is the highest version among their records that is not withdrawn. `Me.policyAcceptances` returns `{type, version, acceptedAt}` per type at `@visibility(level: SELF)` (ADR-0003 decision 4).
    - The user document does not change. A field there would be a second copy that can disagree with the records, and a whole-document save of the user could erase it.
-   - No API returns the calling client or the IP.
-   - Accounts deletes a user's records when it deletes the user. While the user exists, it keeps at least the newest record per type, because that record is the acceptance. How long older records and the IP are kept is an open question.
+   - No API returns the calling client.
+   - Accounts deletes a user's records when it deletes the user. While the user exists, it keeps at least the newest record per type in `policy_acceptances`, because that record is the acceptance. How long older records are kept is an open question.
 
-6. **A user accepts only the current or upcoming version, and only for themselves.**
+6. **A user accepts only the current or upcoming version, only for themselves, and only with a verified email address.**
    - GraphQL: `Me.pendingPolicies: [PolicyVersion!]!`, `Me.upcomingPolicies: [PolicyVersion!]!`, `Me.policyAcceptances`, and `acceptPolicies(input: [{type, version}]): AcceptPoliciesPayload` with a `me` field. A `PolicyVersion` carries its type, title, version, `effectiveDate` and `url`, so a product can show a notice before the change.
    - REST (ADR-0001): `GET /api/users/me/policies` returns acceptances, pending policies and upcoming policies. `POST /api/users/me/policies/accept` takes the same input as the mutation.
    - `acceptPolicies` rejects an unknown type, and any version that is neither current nor upcoming, so a stale page cannot record consent to old text.
+   - `acceptPolicies` records nothing for a user whose email address is not verified, because nobody has shown that they own it. REST answers `403` with the message `email_not_verified`, and GraphQL returns the same message as an error. The policies stay pending, and the user can accept after verification.
+   - An address counts as verified in one of three cases, checked in this order. Accounts has marked it verified. The user's token carries `email_verified: true`. The issuer's `userinfo` endpoint answers `email_verified: true` for that token. The last two count only when the issuer's email equals the one in accounts, ignoring case. They are needed because many users created through an identity provider are never marked verified in accounts. When the issuer reports a different address, the message is `email_mismatch`, because verifying that address would not help.
+   - Accounts checks only when an acceptance would be recorded, and does not store the result. If the issuer cannot be reached or fails, `acceptPolicies` fails with a server error and records nothing. If the issuer refuses the token, `acceptPolicies` answers `401` and the user must sign in again. An issuer without a `userinfo` endpoint is not a failure: the token decides, and a token without `email_verified: true` means not verified.
    - Accepting a version the user already holds, or a lower one, does nothing and writes no record.
    - Accepting the upcoming version also counts for the current one, because pending compares major numbers.
-   - A service caller (ADR-0002) cannot accept for a user.
+   - A service caller (ADR-0002) cannot accept for a user. A client acting for a user can read that user's policy state through the `me` query in GraphQL, but not through REST, where both policy routes return `403` to every client token.
 
-7. **Signup can record acceptance.** `signup` and `signupOIDC` take an optional list of `{type, version}` and record it as `acceptPolicies` does, so a new user is not pending right after signup. Accounts records it after it creates the user. If that write fails, the new user is pending at first sign-in, and no record exists without a user. While a type has an upcoming version, a signup page can show both texts and record the upcoming version.
+7. **Signup records no acceptance.** `signup` and `signupOIDC` take no policy list. A new user's policies are pending, and the user accepts at first sign-in through `acceptPolicies`, after their email address is verified (decision 6). There is one way to accept, and no acceptance has to wait for a verification that may never come.
 
-8. **Accounts does not block requests.** Accounts never refuses its own routes because a policy is pending, since the acceptance flow needs them. Products read `pendingPolicies` when they load the signed-in user and decide what to do.
+8. **Accounts does not block requests.** Accounts never refuses its own routes because a policy is pending, since the acceptance flow needs them. Products read `pendingPolicies` when they load the signed-in user and act on it.
+   - Dashboard hosts the one consent screen. Another product sends a user with a pending policy there, and Dashboard sends the user back after they accept. One screen gives one path for the evidence.
+   - For a user whose email address is not verified, the consent screen asks them to verify it first (decision 6).
+   - The product passes its own name to Dashboard, not a return URL. Dashboard maps the name to an address in its configuration and ignores a name it does not know. A link to the consent screen therefore cannot redirect a user to an address that someone else chose.
+   - When a product cannot reach accounts to read `pendingPolicies`, it lets the user in and logs the failure. It checks again the next time it loads the user.
+   - A product with no Dashboard address configured does not redirect, and nothing changes for its users.
 
    A major change moves through accounts like this:
 
@@ -131,6 +142,7 @@ The storage and runtime shape the rest:
        participant Adm as Admin API
        participant Acc as Accounts
        participant P as Product
+       participant D as Dashboard
        actor U as User
        Staff->>Repo: Merge tos 2.0.0 with a future effectiveDate
        Repo->>Acc: Signed webhook with versions.json
@@ -143,10 +155,12 @@ The storage and runtime shape the rest:
        U->>P: Sign in
        P->>Acc: Me.pendingPolicies
        Acc-->>P: tos 2.0.0
-       P->>U: Show the text and ask for acceptance
-       U->>P: Accept
-       P->>Acc: acceptPolicies([{tos, 2.0.0}])
+       P->>U: Redirect to Dashboard with the product's name
+       U->>D: Open the consent screen
+       D->>U: Link the text and ask for acceptance
+       U->>Acc: Accept: the browser calls acceptPolicies([{tos, 2.0.0}])
        Acc->>Acc: Append to policy_acceptances
+       D->>U: Redirect to the product's configured address
    ```
 
 9. **Staff start policy notices, and accounts sends each one once per user and version.** Accounts sends no notice on its own when a webhook delivers a new version. A staff member starts one through the admin API, after the new version has arrived with a future `effectiveDate`.
@@ -205,19 +219,25 @@ The storage and runtime shape the rest:
 
 ## Consequences
 
-- A deployment without the webhook secret sees no schema-visible change. The new fields return empty values.
+- A deployment without the webhook secret sees no change except the removed signup input below. The new fields return empty values.
+- `signup` and `signupOIDC` do not take `policies`, which v2.0.0 accepted (decision 7). A GraphQL call that sends it fails. REST ignores it.
 - The policy repository's `notify-policy-update` workflow gains a manual trigger (`workflow_dispatch`). Its payload and signature do not change.
 - The operator turns the feature on in this order: set the secret in accounts, then set the same secret and the webhook URL in the policy repository, then start the workflow by hand. The workflow fails its run on any response other than `2xx`, so setting the URL before accounts has the secret turns each run red. If the first payload has only a future version, accounts has no current version for that type until it takes effect.
+- The operator turns the feature on, and checks that accounts has the versions, before it deploys the Dashboard release that reads `pendingPolicies`. In the other order, Dashboard stops asking for consent before accounts starts. The other products follow Dashboard, because they send users to its consent screen.
 - Turning the feature on makes every existing user pending for each required type. An operator who wants existing users to count as accepted must backfill acceptances first.
 - A policy update is a merge to the policy repository. No accounts deploy is needed. Notice timing stays with the operator's staff, who publish the version early enough and then start the notice.
 - Accounts learns of a version only from a delivered webhook. A delivery that fails while nobody reruns it leaves accounts on the old versions, and the failed workflow run is the only signal.
-- Products must each handle a non-empty `pendingPolicies`. Until a product does, its users are not asked.
-- Dashboard's consent modal is the first client. It reads `Me.pendingPolicies` instead of `localStorage`, calls `acceptPolicies`, links each version's `url` instead of its bundled texts, and drops its version constants. Accounts does not import the `localStorage` records, because no server can confirm them. Unless the operator backfills acceptances, each Dashboard user accepts once more, through the same modal.
+- Products must each handle a non-empty `pendingPolicies`: Dashboard with its consent screen, every other product with a redirect to it. Until a product does, its users are not asked there.
+- Dashboard's consent modal becomes the consent screen and is the first client. It reads `Me.pendingPolicies` instead of `localStorage`, calls `acceptPolicies` from the browser, links each version's `url` instead of its bundled texts, and drops its version constants. Accounts does not import the `localStorage` records, because no server can confirm them. Unless the operator backfills acceptances, each Dashboard user accepts once more, through the same modal.
+- Dashboard's pages call accounts from the browser, so Dashboard needs the public address of accounts. A deployment that sets `REEARTH_ACCOUNTS_ORIGINS` must list Dashboard's origin there.
+- Dashboard needs the address of each product that sends users to it, keyed by the product's name. Each of those products needs Dashboard's address.
+- While accounts is unreachable, a user with a pending policy can use a product without accepting. The product's log is the only trace of it.
 - Dashboard's notice bar can stay as the on-site notice. It can read `Me.upcomingPolicies` instead of a notice that staff enter by hand. That is Dashboard's choice.
+- `acceptPolicies` can call the user's issuer. It depends on that issuer when neither accounts nor the token marks the address verified.
 - `pendingPolicies` costs one indexed read of the user's acceptance records per request that asks for it. `acceptPolicies` writes one record per newly accepted type. `policy_versions` grows by one record per published version.
 - The user document and its MongoDB schema do not change. Accounts creates the indexes of its new collections when it starts, on both databases, so no migration job has to run before the deploy. On PostgreSQL only the accounts server runs migrations, so it must start once before the admin API reads `policy_notices`.
 - A deployment with no pass interval and no scheduled call to the maintenance route sends no bulk mail and deletes no expired records.
-- The acceptance records and the outbox hold IP addresses and email addresses, which are personal data. Only the database can read them. No API exposes them.
+- The acceptance records hold user IDs and the `Origin` and `User-Agent` headers, and the outbox can hold email addresses. These are personal data. Only the database can read them. No API exposes them.
 - Decision 11 changes local development: verification and reset links appear on stdout only with `REEARTH_DEV=true`. Deployed instances stop writing those links to their logs.
 - Decision 10 makes verification and reset mail work in any deployment that sets a provider. A deployment that sets one starts sending these emails to real users, so it should check the templates and sender first.
 - reearthx changes, each in its own PR. The first two block parts of this ADR:
@@ -232,7 +252,7 @@ The storage and runtime shape the rest:
 
 ## Open question
 
-- How long acceptance records older than the newest per type are kept, and whether they keep the client IP. The operator's legal team decides. Until then decision 5 applies.
+- How long records in `policy_acceptances` older than the newest per type are kept. The operator's legal team decides. Until then decision 5 applies.
 - Whether a product must also refuse API requests while a policy is pending, not only redirect its UI. Each product decides with the operator. Decision 8 keeps accounts out of it.
 - Which audience each kind of notice uses, and whether users can opt out of minor-change notices. The operator decides per notice. Decision 9 offers `all` and `owners`.
 - How staff resend a notice to the recipients whose records ended `failed`, for example after a provider outage, without resending to those whose records ended `sent` or `unknown`. Until a later change adds this, a repeated request sends nothing, and the failed recipients learn of the version in the product.
