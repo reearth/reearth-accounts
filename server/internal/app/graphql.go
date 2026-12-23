@@ -43,7 +43,7 @@ func newPhotoStorage(conf *Config) gateway.Storage {
 	return str
 }
 
-func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.LoginTimeSource, lookups *ratelimit.Limiter, dev bool) echo.HandlerFunc {
+func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.LoginTimeSource, lookups, mailRequests *ratelimit.Limiter, dev bool) echo.HandlerFunc {
 	schema := gql.NewExecutableSchema(gql.Config{
 		Resolvers:  gql.NewResolver(photos, loginTime),
 		Directives: gql.NewDirectives(),
@@ -74,6 +74,7 @@ func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.Logi
 		srv.Use(depthLimit{max: conf.GraphQL.DepthLimit})
 	}
 	srv.Use(userLookupLimit{limiter: lookups})
+	srv.Use(anonMailLimit{limiter: mailRequests})
 
 	srv.Use(extension.AutomaticPersistedQuery{
 		Cache: lru.New[string](30),
@@ -114,6 +115,7 @@ func GraphqlAPI(conf *Config, photos adapter.PhotoSigner, loginTime adapter.Logi
 		ctx = adapter.AttachClient(ctx, adapterhttp.ClientOf(c))
 		ctx = withResponseStatus(ctx, c.Response())
 		ctx = withLookupViewer(ctx, ratelimit.ViewerKey(adapter.ClientCallOf(ctx), adapter.User(ctx), c.RealIP()))
+		ctx = withMailRequester(ctx, ratelimit.IPKey(c.RealIP()))
 		c.SetRequest(req.WithContext(ctx))
 
 		srv.ServeHTTP(c.Response(), c.Request())

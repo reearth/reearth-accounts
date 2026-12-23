@@ -426,9 +426,9 @@ func ownTokenErrorGQL() map[string]string {
 	want := map[string]string{
 		`mutation { signup(input: {name: "x", email: "x@e2e.com", password: "x"}) { user { id } } }`: "password at least 8 characters",
 		`mutation { signupOIDC(input: {}) { user { id } } }`:                                         `Get "": unsupported protocol scheme ""`,
-		`mutation { createVerification(input: {email: "svc-owner@e2e.com"}) }`:                       "not found",
+		`mutation { createVerification(input: {email: "svc-owner@e2e.com"}) }`:                       "",
 		`mutation { verifyUser(input: {code: "x"}) { user { id } } }`:                                "not found",
-		`mutation { startPasswordReset(input: {email: "svc-owner@e2e.com"}) }`:                       "not found",
+		`mutation { startPasswordReset(input: {email: "svc-owner@e2e.com"}) }`:                       "",
 		`mutation { passwordReset(input: {password: "x", token: "x"}) }`:                             "not found",
 		`mutation { updateMe(input: {name: "x"}) { me { id } } }`:                                    "",
 		`mutation { removeMyAuth(input: {auth: "auth0"}) { me { id } } }`:                            "",

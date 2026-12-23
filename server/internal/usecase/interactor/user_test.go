@@ -180,16 +180,12 @@ func TestUser_StartPasswordReset(t *testing.T) {
 	tid := id.NewWorkspaceID()
 	r := memory.New()
 
-	m := &mailprovider.Mock{}
-	g := &gateway.Container{Mail: m}
-	uc := NewUser(r, g, nil, "", "")
 	tests := []struct {
 		name             string
 		createUserBefore *user.User
 		email            string
 		wantMailSubject  string
 		wantMailTo       mail.Recipient
-		wantError        error
 	}{
 		{
 			name: "ok",
@@ -208,12 +204,10 @@ func TestUser_StartPasswordReset(t *testing.T) {
 			email:           "aaa@bbb.com",
 			wantMailSubject: "Password reset",
 			wantMailTo:      mail.ToUser(uid, "aaa@bbb.com", "NAME"),
-			wantError:       nil,
 		},
 		{
-			name:      "not found",
-			email:     "ccc@bbb.com",
-			wantError: rerror.ErrNotFound,
+			name:  "unknown email",
+			email: "ccc@bbb.com",
 		},
 		{
 			name: "no reearth auth",
@@ -229,8 +223,7 @@ func TestUser_StartPasswordReset(t *testing.T) {
 					},
 				}).
 				MustBuild(),
-			email:     "noauth@bbb.com",
-			wantError: interfaces.ErrUserInvalidPasswordReset,
+			email: "noauth@bbb.com",
 		},
 		{
 			name: "empty sub",
@@ -246,30 +239,35 @@ func TestUser_StartPasswordReset(t *testing.T) {
 					},
 				}).
 				MustBuild(),
-			email:     "emptysub@bbb.com",
-			wantError: interfaces.ErrUserInvalidPasswordReset,
+			email: "emptysub@bbb.com",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
+			m := &mailprovider.Mock{}
+			uc := NewUser(r, &gateway.Container{Mail: m}, nil, "", "")
 			if tt.createUserBefore != nil {
 				assert.NoError(t, r.User.Save(ctx, tt.createUserBefore))
 			}
-			err := uc.StartPasswordReset(ctx, tt.email)
 
-			if err != nil {
-				assert.Equal(t, tt.wantError, err)
-			} else {
-				user, err := r.User.FindByEmail(ctx, tt.email)
-				assert.NoError(t, err)
-				assert.NotNil(t, user.PasswordReset())
-			}
+			assert.NoError(t, uc.StartPasswordReset(ctx, tt.email))
 
 			mails := m.Envelopes()
-			if tt.wantMailSubject != "" {
-				assert.Equal(t, 1, len(mails))
+			if tt.wantMailSubject == "" {
+				assert.Empty(t, mails)
+				if tt.createUserBefore != nil {
+					saved, err := r.User.FindByEmail(ctx, tt.email)
+					assert.NoError(t, err)
+					assert.Nil(t, saved.PasswordReset(), "no reset token for an account that gets no mail")
+				}
+				return
+			}
+			saved, err := r.User.FindByEmail(ctx, tt.email)
+			assert.NoError(t, err)
+			assert.NotNil(t, saved.PasswordReset())
+			if assert.Len(t, mails, 1) {
 				assert.Equal(t, mail.KindPasswordReset, mails[0].Message.Kind())
 				assert.Equal(t, tt.wantMailSubject, mails[0].Message.Subject())
 				assert.Equal(t, tt.wantMailTo, mails[0].To)
@@ -1908,9 +1906,7 @@ func TestUser_StartPasswordReset_TokenPersistedBeforeMailSend(t *testing.T) {
 		MustBuild()
 	assert.NoError(t, r.User.Save(ctx, u))
 
-	err := uc.StartPasswordReset(ctx, "reset@bbb.com")
-
-	assert.ErrorIs(t, err, mailerErr)
+	assert.NoError(t, uc.StartPasswordReset(ctx, "reset@bbb.com"), "a mailer failure must not reveal that the account exists")
 
 	// Token must be committed to DB even though the mailer failed.
 	// This is the key invariant of the fix: the transaction commits before SendMail is called,
