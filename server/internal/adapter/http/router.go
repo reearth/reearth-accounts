@@ -135,7 +135,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/:id/restore", uh.Restore, userOnly)       // undo deactivate (maintainer-only)
 	api.POST("/users/signup", uh.Signup, optional)
 	api.POST("/users/signup-oidc", uh.SignupOIDC, optional)
-	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOGate(cfg.SyncSSOAPIKey))
+	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOGate(cfg.SyncSSOAPIKey, cfg.SyncSSOAllowed))
 	api.POST("/users/verifications", uh.CreateVerification, optional, mailRequest)
 	api.POST("/users/verify", uh.VerifyUser)
 	api.POST("/users/password-reset/start", uh.StartPasswordReset, mailRequest)
@@ -233,14 +233,18 @@ func pathHasPrefix(c echo.Context, prefix string) bool {
 	return len(p) >= len(prefix) && p[:len(prefix)] == prefix
 }
 
-// syncSSOGate admits a user, the sync-sso key, or a client call, whose grant
-// ClientGate has already checked.
-func syncSSOGate(key string) echo.MiddlewareFunc {
+// syncSSOGate admits a user, the sync-sso key, or a client call with the grant.
+// ClientGate checks the grant first and logs the verdict. The check here keeps
+// the route closed if ClientGate does not match it.
+func syncSSOGate(key string, grant ClientGrant) echo.MiddlewareFunc {
 	keyOrAuth := APIKeyOrAuth(key, adapter.NoClients)
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		userOrKey := keyOrAuth(next)
 		return func(c echo.Context) error {
-			if adapter.ClientCallOf(c.Request().Context()) != nil {
+			if cc := adapter.ClientCallOf(c.Request().Context()); cc != nil {
+				if grant == nil || !grant(cc) {
+					return httpinternal.ErrClientRouteClosed
+				}
 				return next(c)
 			}
 			return userOrKey(c)
