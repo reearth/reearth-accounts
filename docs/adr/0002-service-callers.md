@@ -224,7 +224,7 @@ sequenceDiagram
 2. A user token with `X-Reearth-Act-As` gets `401`.
 3. The operator is the subject's own operator, and it goes through the same interactors and Cerbos checks as the subject's own calls. A client gains no power beyond naming a subject that its registration allows. An integration is not a Cerbos principal, so for a write by a client that acts for an integration, the interactor checks the integration's membership role in the workspace instead of asking Cerbos (amended 2026-12-24). Removing itself from all its workspaces needs only membership (decision 5).
 4. These routes stay closed to every client token, even one that acts for a user: writes to `/users/me`, MFA, account deletion, removal of the user's own logins, and signup.
-5. A client may use REST and GraphQL for reads and writes. The subject's role limits what it can do. A client that acts for an integration cannot do these four things, whatever the integration's role: create a workspace, add a user or an integration to a workspace, transfer ownership of a workspace, or list all workspaces. They need a user's own token (amended 2026-12-24).
+5. A client may use REST and GraphQL for reads and writes. The subject's role limits what it can do. Some operations need a user's own token, so a client that acts for an integration cannot do them, whatever the integration's role: create a workspace, add a user or an integration to a workspace, transfer ownership of a workspace, list all workspaces, or manage SCIM (its tokens and its configuration) (amended 2026-12-24).
 
 ### 8. Accounts logs who made every client call
 
