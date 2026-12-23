@@ -52,13 +52,10 @@ func NewWorkspace(r *repo.Container, enforceMemberCount WorkspaceMemberCountEnfo
 	}
 }
 
-// Fetch returns workspaces by IDs without operator-based filtering.
-// This method returns repository results as-is and does not itself enforce
-// authentication, authorization, or field-level data minimization.
-// This is intentional: trusted internal callers may invoke Fetch with a nil or
-// unauthenticated operator context when resolving workspace metadata, so this
-// layer must not require operator-based filtering. Any unauthenticated usage
-// must ensure that only the intended workspace fields are exposed by a higher layer.
+// Fetch returns workspaces by IDs. A client call gets only the workspaces its
+// subject can read. Any other caller, a nil operator included, gets every
+// workspace found: Fetch relies on its callers to authenticate the request and
+// to limit the fields they expose.
 func (i *Workspace) Fetch(ctx context.Context, ids workspace.IDList, operator *workspace.Operator) (workspace.List, error) {
 	if len(ids) > maxFetchWorkspaceIDs {
 		return nil, interfaces.ErrTooManyWorkspaceIDs
