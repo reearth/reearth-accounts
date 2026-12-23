@@ -34,7 +34,6 @@ func NewContainer(
 		WithAllowedISS(config.AllowedISS...),
 		WithAnonMailResponseFloor(config.AnonMailResponseFloor),
 		WithMFARecoveryMaxAuthAge(config.MFARecoveryMaxAuthAge),
-		WithPolicy(policy),
 	)
 	return interfaces.Container{
 		Cerbos:      cerbos,

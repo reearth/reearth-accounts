@@ -85,15 +85,6 @@ func (p *Policy) ReceiveWebhook(ctx context.Context, r io.Reader, signature stri
 	return res, err
 }
 
-func (p *Policy) tryAcceptAtSignup(ctx context.Context, uid user.ID, plan acceptPlan, client legal.Client) {
-	if len(plan.refs) == 0 {
-		return
-	}
-	if _, err := p.record(ctx, uid, plan, client); err != nil {
-		applog.Warn(ctx, "could not record policy acceptance at signup", applog.UserID(uid), applog.Err(err))
-	}
-}
-
 type acceptPlan struct {
 	at   time.Time
 	refs []legal.Ref
@@ -110,16 +101,6 @@ func (p *Policy) plan(ctx context.Context, held []legal.Acceptance, in []legal.R
 		return acceptPlan{}, err
 	}
 	return acceptPlan{at: now, refs: refs}, nil
-}
-
-func (p *Policy) planSignup(ctx context.Context, in []legal.RefInput) (acceptPlan, error) {
-	if len(in) == 0 {
-		return acceptPlan{}, nil
-	}
-	if p == nil || !p.secret.Enabled() {
-		return acceptPlan{}, interfaces.ErrSignupPoliciesNotConfigured
-	}
-	return p.plan(ctx, nil, in)
 }
 
 // planWithFreshCatalog reloads the catalog once before it rejects a version,

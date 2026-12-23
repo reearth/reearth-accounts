@@ -34,7 +34,6 @@ type User struct {
 	anonMailFloor         time.Duration
 	mfaRecoveryMaxAuthAge time.Duration
 	now                   func() time.Time
-	policy                *Policy
 	query                 interfaces.UserQuery
 }
 
@@ -49,10 +48,6 @@ func WithAllowedISS(iss ...string) UserOption {
 // the email has an account. 0 turns it off.
 func WithAnonMailResponseFloor(d time.Duration) UserOption {
 	return func(u *User) { u.anonMailFloor = d }
-}
-
-func WithPolicy(p *Policy) UserOption {
-	return func(u *User) { u.policy = p }
 }
 
 // WithMFARecoveryMaxAuthAge sets how recent the login behind the token must be

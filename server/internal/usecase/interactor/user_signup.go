@@ -44,12 +44,8 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 	if err := i.verifySignupSecret(param.Secret); err != nil {
 		return nil, err
 	}
-	plan, err := i.policy.planSignup(ctx, param.Policies)
-	if err != nil {
-		return nil, err
-	}
 
-	u, err := Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
+	return Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
 		applog.Debug(ctx, "[Signup] Inside transaction")
 		// Check for duplicate email
 		eu, err := i.repos.User.FindByEmail(ctx, param.Email)
@@ -125,26 +121,16 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 
 		return u, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	i.policy.tryAcceptAtSignup(ctx, u.ID(), plan, param.Client)
-	return u, nil
 }
 
 func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam) (*user.User, error) {
 	if err := i.verifySignupSecret(param.Secret); err != nil {
 		return nil, err
 	}
-	plan, err := i.policy.planSignup(ctx, param.Policies)
-	if err != nil {
-		return nil, err
-	}
 
 	sub := param.Sub
 	name := param.Name
 	email := param.Email
-	fromIssuer := false
 	if sub == "" || email == "" {
 		ui, err := i.getUserInfoFromISS(ctx, param.Issuer, param.AccessToken)
 		if err != nil {
@@ -152,10 +138,9 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 		}
 		sub = ui.Sub
 		email = ui.Email
-		fromIssuer = true
 	}
 
-	u, err := Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
+	return Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
 		eu, err := i.repos.User.FindByEmail(ctx, email)
 		if err != nil && !errors.Is(err, rerror.ErrNotFound) {
 			return nil, err
@@ -219,13 +204,6 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 
 		return u, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	if fromIssuer {
-		i.policy.tryAcceptAtSignup(ctx, u.ID(), plan, param.Client)
-	}
-	return u, nil
 }
 
 func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserParam) (*user.User, error) {
