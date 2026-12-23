@@ -114,6 +114,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		interactor.NewPolicyCatalog(cfg.Repos.PolicyVersion, interactor.PolicyCatalogTTL),
 		interactor.ContainerConfig{
 			AllowedISS:            allowedISS,
+			AnonMailResponseFloor: cfg.Config.AnonMailResponseFloor,
 			AuthSrvUIDomain:       cfg.Config.HostWeb,
 			MFARecoveryMaxAuthAge: cfg.Config.MFARecoveryMaxAuthAge,
 			PolicySecret:          legal.NewSecret(cfg.Config.PolicyWebhookSecret),
@@ -154,7 +155,8 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		applog.Panic(ctx, "invalid REEARTH_ACCOUNTS_AUTH_TIME_CLAIM", applog.Err(err))
 	}
 	lookups := ratelimit.New(cfg.Config.UserLookupLimit)
-	api.POST("/graphql", GraphqlAPI(cfg.Config, photos, loginTime, lookups, cfg.Config.Dev), middlewares...)
+	mailRequests := ratelimit.NewMailRequests(ratelimit.Config(cfg.Config.AnonMailLimit))
+	api.POST("/graphql", GraphqlAPI(cfg.Config, photos, loginTime, lookups, mailRequests, cfg.Config.Dev), middlewares...)
 
 	// REST API (additive; GraphQL above is unchanged). Reuses the usecase middleware
 	// and, in non-mock mode, an optional JWT middleware that parses a bearer token into
@@ -170,6 +172,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 	}
 	adapterhttp.RegisterRESTRouter(e, adapterhttp.RouterConfig{
 		AuthResolver:       restAuthResolver(cfg),
+		UserResolver:       restUserResolver(cfg),
 		ClientResolver:     restClientResolver(cfg),
 		CacheControl:       cacheControl,
 		UsecaseMiddleware:  usecaseMiddleware,
@@ -178,6 +181,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		AuthConfigProvider: cfg.Config,
 		Photos:             photos,
 		UserLookupLimit:    lookups,
+		AnonMailLimit:      mailRequests,
 		APIKey:             cfg.Config.RestAPIKey,
 		SyncSSOAPIKey:      cfg.Config.SyncSSOAPIKey,
 		SwaggerUser:        cfg.Config.SwaggerBasicUser,
@@ -217,6 +221,16 @@ func restClientResolver(cfg *ServerConfig) adapterhttp.ClientResolver {
 // RequiredAuth can answer 401 and OptionalAuth can proceed anonymously. A client
 // call was already classified and admitted by the client gate.
 func restAuthResolver(cfg *ServerConfig) adapterhttp.AuthResolver {
+	return restResolver(cfg, true)
+}
+
+// restUserResolver is restAuthResolver without the operator: building it loads
+// every workspace the user belongs to, which routes that only read the user skip.
+func restUserResolver(cfg *ServerConfig) adapterhttp.AuthResolver {
+	return restResolver(cfg, false)
+}
+
+func restResolver(cfg *ServerConfig, withOperator bool) adapterhttp.AuthResolver {
 	return func(c echo.Context, ai *appx.AuthInfo) (*user.User, *workspace.Operator, error) {
 		ctx := c.Request().Context()
 		if cc := adapter.ClientCallOf(ctx); cc != nil {
@@ -237,6 +251,9 @@ func restAuthResolver(cfg *ServerConfig) adapterhttp.AuthResolver {
 				return nil, nil, nil
 			}
 			return nil, nil, err
+		}
+		if !withOperator {
+			return u, nil, nil
 		}
 		op, err := generateUserOperator(ctx, cfg, u)
 		if err != nil {

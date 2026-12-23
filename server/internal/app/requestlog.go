@@ -43,7 +43,8 @@ type requestRecordKey struct{}
 // operation, top-level fields, status, latency, viewer and calling service
 // (ADR-0003 decision 9). It never logs the query string, variables, bodies,
 // IP address or user agent. It also attaches a request-scoped logger carrying
-// request_id to the request context.
+// request_id to the request context; a caller-supplied ID that is not short
+// and plain is replaced with a generated one.
 func RequestLogger() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
@@ -51,7 +52,7 @@ func RequestLogger() echo.MiddlewareFunc {
 			req := c.Request()
 
 			reqID := log.GetReqestID(c.Response(), req)
-			if reqID == "" {
+			if !applog.PlainRequestID(reqID) {
 				reqID = newRequestID()
 				c.Response().Header().Set(echo.HeaderXRequestID, reqID)
 			}

@@ -17,6 +17,9 @@ import (
 type RouterConfig struct {
 	// AuthResolver reuses app/auth.go's FindBySub + operator builder pipeline.
 	AuthResolver AuthResolver
+	// UserResolver is AuthResolver without the operator, for routes that only read
+	// the user. Nil falls back to AuthResolver.
+	UserResolver AuthResolver
 	// ClientResolver classifies client calls for ClientGate. Required.
 	ClientResolver ClientResolver
 	// CacheControl sets response cache headers (e.g. Cache-Control: private) on all REST responses.
@@ -35,6 +38,8 @@ type RouterConfig struct {
 	Photos adapter.PhotoSigner
 	// UserLookupLimit caps user lookups per viewer. Nil allows everything.
 	UserLookupLimit *ratelimit.Limiter
+	// AnonMailLimit caps verification and password-reset requests per client IP. Nil allows everything.
+	AnonMailLimit *ratelimit.Limiter
 	// Swagger basic-auth (optional).
 	SwaggerUser, SwaggerPass string
 	// LoginTime reads the login time for the recovery code step-up check.
@@ -84,9 +89,15 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	required := RequiredAuth(cfg.AuthResolver)
 	userOnly := RequiredUser(cfg.AuthResolver)
 	optional := OptionalAuth(cfg.AuthResolver)
+	userResolver := cfg.UserResolver
+	if userResolver == nil {
+		userResolver = cfg.AuthResolver
+	}
+	optionalUser := OptionalAuth(userResolver)
 	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
 	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
+	mailRequest := AnonMailLimit(cfg.AnonMailLimit)
 
 	api := e.Group("/api", base...)
 
@@ -122,9 +133,9 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/signup", uh.Signup, optional)
 	api.POST("/users/signup-oidc", uh.SignupOIDC, optional)
 	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOApikeyOrAuth)
-	api.POST("/users/verifications", uh.CreateVerification, optional)
+	api.POST("/users/verifications", uh.CreateVerification, optional, mailRequest)
 	api.POST("/users/verify", uh.VerifyUser)
-	api.POST("/users/password-reset/start", uh.StartPasswordReset)
+	api.POST("/users/password-reset/start", uh.StartPasswordReset, mailRequest)
 	api.POST("/users/password-reset", uh.PasswordReset)
 	api.POST("/users/find-or-create", uh.FindOrCreate, optional, apikeyOrAuth)
 	// PATCH /api/users/by-sub/:sub — JWT required; caller must hold the maintainer
@@ -139,11 +150,11 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	wh := handlers.NewWorkspaceHandler(cfg.Photos)
 	wsExpand := handlers.Expand(handlers.ExpandMemberUsers)
 	api.POST("/workspaces", wh.Create, required, wsExpand)
-	api.GET("/workspaces", wh.List, required, wsExpand) // ?ids= | ?name= | ?alias= | ?user_id=(&page=&page_size=)
+	api.GET("/workspaces", wh.List, required, lookup, wsExpand) // ?ids= | ?name= | ?alias= | ?user_id=(&page=&page_size=)
 	// Cross-tenant listing for service-to-service callers (e.g. LINKS-Veda). The
 	// interactor admits only maintainers.
 	api.GET("/workspaces/all", wh.ListAll, required, wsExpand) // ?keyword=&status=active|deleted|all&page=&page_size=
-	api.GET("/workspaces/:id", wh.Get, required, wsExpand)
+	api.GET("/workspaces/:id", wh.Get, required, lookup, wsExpand)
 	api.PATCH("/workspaces/:id", wh.Update, required, wsExpand)
 	api.DELETE("/workspaces/:id", wh.Delete, required)
 	api.POST("/workspaces/:id/deactivate", wh.Deactivate, required, wsExpand) // soft delete (owner-only)
@@ -179,7 +190,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 
 	// --- Permission ---
 	ph := handlers.NewPermissionHandler()
-	api.POST("/permissions/check", ph.Check, optional, APIKeyOrAuth(cfg.APIKey, adapter.UserClients))
+	api.POST("/permissions/check", ph.Check, optionalUser, APIKeyOrAuth(cfg.APIKey, adapter.UserClients))
 
 	// No user or service auth: the HMAC signature is the only check.
 	api.POST("/policies/webhook", polh.Webhook)

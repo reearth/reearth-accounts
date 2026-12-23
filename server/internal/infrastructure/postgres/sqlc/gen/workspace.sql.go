@@ -190,6 +190,17 @@ func (q *Queries) WorkspaceFindByName(ctx context.Context, name string) (Workspa
 	return i, err
 }
 
+const workspaceIDByAlias = `-- name: WorkspaceIDByAlias :one
+SELECT id FROM workspaces WHERE lower(alias) = lower($1) AND alias <> ''
+`
+
+func (q *Queries) WorkspaceIDByAlias(ctx context.Context, lower string) (string, error) {
+	row := q.db.QueryRow(ctx, workspaceIDByAlias, lower)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const workspaceIDsAll = `-- name: WorkspaceIDsAll :many
 SELECT id FROM workspaces
 WHERE (NOT $1::boolean OR personal = false)

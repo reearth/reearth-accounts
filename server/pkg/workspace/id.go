@@ -8,6 +8,8 @@ type UserID = id.UserID
 type UserIDList = id.UserIDList
 type IntegrationID = id.IntegrationID
 type IntegrationIDList = id.IntegrationIDList
+type InvitationID = id.InvitationID
+type InvitationIDList = id.InvitationIDList
 
 var NewID = id.NewWorkspaceID
 var NewUserID = id.NewUserID

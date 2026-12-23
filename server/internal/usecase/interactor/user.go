@@ -31,6 +31,7 @@ type User struct {
 	signupSecret          string
 	authSrvUIDomain       string
 	allowedISS            []string
+	anonMailFloor         time.Duration
 	mfaRecoveryMaxAuthAge time.Duration
 	now                   func() time.Time
 	policy                *Policy
@@ -41,6 +42,13 @@ type UserOption func(*User)
 
 func WithAllowedISS(iss ...string) UserOption {
 	return func(u *User) { u.allowedISS = iss }
+}
+
+// WithAnonMailResponseFloor sets the shortest time CreateVerification and
+// StartPasswordReset take to return, so their timing does not reveal whether
+// the email has an account. 0 turns it off.
+func WithAnonMailResponseFloor(d time.Duration) UserOption {
+	return func(u *User) { u.anonMailFloor = d }
 }
 
 func WithPolicy(p *Policy) UserOption {
@@ -682,18 +690,29 @@ func (i *User) VerifyUser(ctx context.Context, code string) (*user.User, error) 
 		return u, nil
 	})
 }
+
+// StartPasswordReset answers the same way for every email; only an account
+// that signs in with a password gets a mail.
 func (i *User) StartPasswordReset(ctx context.Context, email string) error {
-	var envelope mail.Envelope
+	defer i.holdAnonMailResponse(ctx, time.Now(), mail.KindPasswordReset)
+	var envelope *mail.Envelope
+	var found *user.ID
 
 	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
+		if errors.Is(err, rerror.ErrNotFound) {
+			applog.Info(ctx, "password reset for unknown email")
+			return nil
+		}
 		if err != nil {
 			return err
 		}
+		found = u.ID().Ref()
 
 		a := u.Auths().GetByProvider(user.ProviderReearth)
 		if a == nil || a.Sub == "" {
-			return interfaces.ErrUserInvalidPasswordReset
+			applog.Info(ctx, "password reset for account without password sign-in", applog.UserID(u.ID()))
+			return nil
 		}
 
 		pr := user.NewPasswordReset()
@@ -710,17 +729,44 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 		if err != nil {
 			return err
 		}
-		envelope = mail.Envelope{
+		envelope = &mail.Envelope{
 			Message: msg,
 			To:      mail.ToUser(u.ID(), u.Email(), u.Name()),
 		}
 
 		return nil
 	}); err != nil {
-		return err
+		if found == nil {
+			return err
+		}
+		applog.Error(ctx, "password reset not started", applog.UserID(*found), applog.MailKind(mail.KindPasswordReset))
+		return nil
 	}
 
-	return i.gateways.Mail.Send(ctx, envelope)
+	if envelope == nil {
+		return nil
+	}
+	if err := i.gateways.Mail.Send(ctx, *envelope); err != nil {
+		applog.Error(ctx, "password reset mail not sent", applog.UserID(envelope.To.UserID()), applog.MailKind(mail.KindPasswordReset))
+	}
+	return nil
+}
+
+func (i *User) holdAnonMailResponse(ctx context.Context, start time.Time, kind mail.Kind) {
+	if i.anonMailFloor <= 0 {
+		return
+	}
+	wait := i.anonMailFloor - time.Since(start)
+	if wait <= 0 {
+		applog.Error(ctx, "anonymous mail request exceeded response floor", applog.MailKind(kind), applog.DurationMS(time.Since(start)))
+		return
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 func (i *User) PasswordReset(ctx context.Context, password string, token string) error {

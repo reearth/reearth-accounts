@@ -41,8 +41,8 @@ func Route(v string) Field            { return field("route", v) }
 func Method(v string) Field           { return field("method", v) }
 func Status(v int) Field              { return field("status", v) }
 func LatencyMS(v time.Duration) Field { return field("latency_ms", v.Milliseconds()) }
-func Err(v error) Field               { return field("error", v) }
-func ErrMessage(v string) Field       { return field("error", v) }
+func Err(v error) Field               { return field("error", redactErr(v)) }
+func ErrMessage(v string) Field       { return field("error", redactDuplicateKey(v)) }
 
 // Resource identifiers. These are opaque IDs, never names, aliases or emails.
 
@@ -109,3 +109,20 @@ func MaxExportBatchSize(v int) Field     { return field("max_export_batch_size",
 func MaxQueueSize(v int) Field           { return field("max_queue_size", v) }
 func Collection(v string) Field          { return field("collection", v) }
 func IndexName(v string) Field           { return field("index_name", v) }
+
+const maxRequestIDLen = 64
+
+// PlainRequestID reports whether a caller-supplied request ID is short and plain enough to log.
+func PlainRequestID(v string) bool {
+	if v == "" || len(v) > maxRequestIDLen {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
+		default:
+			return false
+		}
+	}
+	return true
+}

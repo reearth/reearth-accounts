@@ -21,3 +21,16 @@ func UserLookupLimit(l *ratelimit.Limiter) echo.MiddlewareFunc {
 		}
 	}
 }
+
+// AnonMailLimit charges one request against the client IP's budget, whether
+// or not the request carries a token.
+func AnonMailLimit(l *ratelimit.Limiter) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if !l.Allow(c.Request().Context(), ratelimit.IPKey(c.RealIP()), c.Path(), 1) {
+				return httpinternal.NewError(http.StatusTooManyRequests, "too many verification or password-reset requests; retry later", nil)
+			}
+			return next(c)
+		}
+	}
+}
