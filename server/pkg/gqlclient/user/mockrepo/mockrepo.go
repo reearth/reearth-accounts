@@ -190,6 +190,21 @@ func (mr *MockRepoMockRecorder) FindMe(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindMe", reflect.TypeOf((*MockRepo)(nil).FindMe), ctx)
 }
 
+// FindPolicies mocks base method.
+func (m *MockRepo) FindPolicies(ctx context.Context) (user.Policies, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindPolicies", ctx)
+	ret0, _ := ret[0].(user.Policies)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindPolicies indicates an expected call of FindPolicies.
+func (mr *MockRepoMockRecorder) FindPolicies(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindPolicies", reflect.TypeOf((*MockRepo)(nil).FindPolicies), ctx)
+}
+
 // FindPublicByIDs mocks base method.
 func (m *MockRepo) FindPublicByIDs(ctx context.Context, ids []string) ([]user.PublicUser, error) {
 	m.ctrl.T.Helper()
