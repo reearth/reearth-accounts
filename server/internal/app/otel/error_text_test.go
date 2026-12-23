@@ -22,6 +22,7 @@ import (
 	otelcodes "go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -97,9 +98,9 @@ func exportedSpans(t *testing.T, record func(ctx context.Context)) map[string]*t
 	return spans
 }
 
-func attrsOf(s *tracepb.Span) map[string]string {
+func attrsOf(s interface{ GetAttributes() []*commonpb.KeyValue }) map[string]string {
 	attrs := map[string]string{}
-	for _, kv := range s.Attributes {
+	for _, kv := range s.GetAttributes() {
 		attrs[kv.Key] = kv.Value.GetStringValue()
 	}
 	return attrs
@@ -139,6 +140,16 @@ func TestInitTracer_ExportsNoErrorText(t *testing.T) {
 			span:          "op",
 			wantAttrs:     map[string]string{"kept": "value"},
 			wantException: "*errors.errorString",
+		},
+		{
+			name: "status message attribute",
+			record: func(_ *testing.T, ctx context.Context) {
+				_, span := otel.Tracer("test").Start(ctx, "op")
+				span.SetAttributes(attribute.String("status.message", errQuoting.Error()), attribute.String("kept", "value"))
+				span.End()
+			},
+			span:      "op",
+			wantAttrs: map[string]string{"kept": "value"},
 		},
 		{
 			name: "SetStatus",
@@ -215,9 +226,9 @@ func TestInitTracer_ExportsNoErrorText(t *testing.T) {
 			}
 			require.Len(t, span.Events, 1)
 			assert.Equal(t, "exception", span.Events[0].Name)
-			require.Len(t, span.Events[0].Attributes, 1)
-			assert.Equal(t, "exception.type", span.Events[0].Attributes[0].Key)
-			assert.Equal(t, tt.wantException, span.Events[0].Attributes[0].Value.GetStringValue())
+			exception := attrsOf(span.Events[0])
+			assert.Equal(t, tt.wantException, exception["exception.type"])
+			assert.NotContains(t, exception, "exception.message")
 		})
 	}
 }

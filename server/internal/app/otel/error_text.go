@@ -13,14 +13,14 @@ import (
 // libraries put the text of an error or a panic.
 var errorTextKeys = []attribute.Key{
 	semconv.ExceptionMessageKey,
-	semconv.ExceptionStacktraceKey,
 	"echo.error",     // otelecho
 	"status.message", // cloud.google.com/go/auth
 }
 
 // errorTextFilter exports spans without the text of errors and panics, because
 // that text can quote a value (ADR-0003 decision 10). It works on export, so it
-// covers every library that writes to a span. Status codes and error types stay.
+// covers every library that writes to a span. Status codes, error
+// types and stack traces stay.
 type errorTextFilter struct{ sdktrace.SpanExporter }
 
 func (f errorTextFilter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
