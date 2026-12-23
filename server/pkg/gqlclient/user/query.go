@@ -153,3 +153,7 @@ type regenerateMFARecoveryCodeMutation struct {
 		RecoveryCode graphql.String `graphql:"recoveryCode"`
 	} `graphql:"regenerateMFARecoveryCode"`
 }
+
+type findPoliciesQuery struct {
+	Me gqlmodel.MePolicies `graphql:"me"`
+}
