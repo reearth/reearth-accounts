@@ -1,7 +1,7 @@
 # ADR-0002: Service callers for the accounts API
 
-- **Status:** Accepted 2026-11-10. Amended 2026-11-19. Decision 11 items 6 and 7 amended 2026-11-27. Decision 6 amended 2026-12-08.
-- **Date:** 2026-11-10 (amended 2026-11-19, 2026-11-27, and 2026-12-08)
+- **Status:** Accepted 2026-11-10. Amended 2026-11-19. Decision 11 items 6 and 7 amended 2026-11-27. Decision 6 amended 2026-12-08. Amended 2026-12-24.
+- **Date:** 2026-11-10 (amended 2026-11-19, 2026-11-27, 2026-12-08, and 2026-12-24)
 - **Deciders:** @pyshx
 
 ## Amendment summary
@@ -17,6 +17,8 @@ We listed every call that Flow, Visualizer, and CMS make without a user token. T
 This amendment replaces old decision 4 with decisions 4, 5, and 6. It adds decision 7 (rules for every client token), decision 9 (CLIs and agents), and decision 11 (local development), and renumbers the rest. Decisions 1, 2, and 3 stay as they were, with one change: the registry entry now lists what a client may act for, instead of naming a fixed integration.
 
 The 2026-12-08 amendment adds permission decisions for that user to the decision 6 read list. A Flow job cancel made with a trigger token acts for the user who created the trigger. That user is not present, and Flow must ask accounts whether the user may cancel the job.
+
+The 2026-12-24 amendment makes the text match what accounts does. It changes no behavior. Each item it changes is marked with that date.
 
 ## Context
 
@@ -133,7 +135,7 @@ This decision is unchanged. Accounts accepts a client token only when all of the
 5. The client credentials grant issued the token, and the token names no user.
 6. Its client ID is registered (decision 3).
 
-A request carries either a user token or a client token, never both.
+A request carries either a user token or a client token, never both. A token that carries no client credentials marker (its `gty` is not `client-credentials`, and its `sub` does not end in `@clients`) is treated as a user token (added 2026-12-24).
 
 ### 3. Terraform registers each client in the calling service's own module
 

@@ -1,6 +1,6 @@
 # ADR-0001: REST parity with GraphQL
 
-- **Status:** Proposed
+- **Status:** Accepted 2026-12-24
 - **Date:** 2026-11-10
 - **Deciders:** @pyshx
 
@@ -15,7 +15,7 @@ A comparison of every GraphQL query and mutation with the REST routes on `main` 
 3. Response shapes differed: signed photo URLs, member filtering, expansions, and the `checkPermission` error without a user.
 4. `make swag` failed on `main`, so the committed spec was missing routes.
 
-Reviewing these raised four questions: granting `owner`, `resource_id`, step-up for recovery codes, and machine-to-machine access. The first three are decided below. The fourth stays open.
+Reviewing these raised four questions: granting `owner`, `resource_id`, step-up for recovery codes, and machine-to-machine access. The first three are decided below. ADR-0002 decides the fourth.
 
 ## Decision
 
@@ -63,6 +63,7 @@ Turn the window on only after the IdP emits the claim and the web client can for
 2. **Members.** REST drops members whose user no longer exists, as GraphQL does. GraphQL keeps omitting integration members, because `pkg/gqlclient`, which other services use, reads every member as a user. REST keeps returning them. This difference is intentional.
 3. **Expansions.** `GET /api/users/me?expand=my_workspace` and `?expand=members.user` on workspace routes are opt-in. An embedded member user has only the fields GraphQL `User` exposes, follows the email rule, and carries a signed photo URL, as GraphQL does. An unknown value returns `400`.
 4. **`checkPermission` without a user.** Over HTTP both APIs already answer `401`. The unreachable GraphQL fallback now returns `ErrInvalidOperator`, as other resolvers do.
+5. **Anonymous public view.** The GraphQL queries `publicWorkspace` and `publicUsers` came after this comparison ([ADR-0003](0003-personal-data-protection.md) decision 2). They have no REST route on purpose, because no known REST client needs one. REST workspace and user lookups need a token.
 
 `make swag` excludes the admin API, whose `internal` package collides with `adapter/http/internal`, so the spec regenerates again.
 
@@ -77,4 +78,4 @@ Turn the window on only after the IdP emits the claim and the web client can for
 
 ## Open question
 
-**Machine-to-machine access.** Should accounts accept a non-user caller for workspace and member reads, and if so, with the existing API key or an OIDC client-credentials principal scoped by workspace membership? Serve authorizes service callers from its own config until accounts decides (Serve ADR-016, decision 11). This needs its own ADR.
+None. The question about machine-to-machine access is closed: [ADR-0002](0002-service-callers.md) decides how a service calls accounts without a user token. A registered client authenticates with client credentials, and it can act for an integration, whose memberships decide its workspaces and its role in each.
