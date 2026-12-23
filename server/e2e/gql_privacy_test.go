@@ -189,8 +189,10 @@ func visibilityLevel(f *ast.FieldDefinition) string {
 	return d.Arguments.ForName("level").Value.Raw
 }
 
-// ownerKeys name the field that holds the user an object describes; the
-// server's @visibility resolver uses the same rule.
+// ownerKeys name the field that holds the user an object describes. The
+// server's @visibility resolver uses the same rule for User, Me and
+// WorkspaceUserMember. It needs no owner for the public types: all their fields
+// are PUBLIC.
 var ownerKeys = map[string]string{"User": "id", "Me": "id", "WorkspaceUserMember": "userId", "PublicWorkspaceMember": "id", "PublicUser": "id"}
 
 type privacyCheck struct {
