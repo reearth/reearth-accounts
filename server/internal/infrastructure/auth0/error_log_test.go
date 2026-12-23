@@ -68,6 +68,11 @@ func TestAuth0_FailureLogsOmitPersonalData(t *testing.T) {
 			_, err := a.UpdateUser(context.Background(), gateway.AuthenticatorUpdateUserParam{ID: sub + "%zz" + email, Email: &newEmail})
 			return err
 		}},
+		{"GetUser with a token to refresh", "POST oauth/token", func(a *Auth0) error {
+			a.token, a.expireAt = "", time.Time{}
+			_, err := a.GetUser(context.Background(), sub)
+			return err
+		}},
 	}
 
 	for _, c := range calls {
@@ -95,5 +100,17 @@ func TestAuth0_FailureLogsOmitPersonalData(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAuth0Route(t *testing.T) {
+	for path, want := range map[string]string{
+		"oauth/token":                            "oauth/token",
+		"api/v2/users/auth0|made-up":             "api/v2/users/{id}",
+		"api/v2/users/auth0|made-up/enrollments": "api/v2/users/{id}",
+		"api/v2/guardian/enrollments/ticket":     "api/v2/guardian/enrollments/ticket",
+		"api/v2/guardian/enrollments/dev_madeup": "api/v2/guardian/enrollments/{id}",
+	} {
+		assert.Equal(t, want, auth0Route(path))
 	}
 }

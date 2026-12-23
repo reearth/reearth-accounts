@@ -587,6 +587,19 @@ func TestGetUserInfo(t *testing.T) {
 	}
 }
 
+func TestGetUserInfo_ErrorOmitsIssuerText(t *testing.T) {
+	const email = "made.up@example.test"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"error":"no access for ` + email + `"}`))
+	}))
+	defer srv.Close()
+
+	_, err := getUserInfo(context.Background(), srv.URL, "token")
+
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), email)
+}
+
 func TestIssToURL(t *testing.T) {
 	assert.Nil(t, issToURL("", ""))
 	assert.Equal(t, &url.URL{Scheme: "https", Host: "iss.com"}, issToURL("iss.com", ""))
