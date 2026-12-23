@@ -589,15 +589,35 @@ func TestGetUserInfo(t *testing.T) {
 
 func TestGetUserInfo_ErrorOmitsIssuerText(t *testing.T) {
 	const email = "made.up@example.test"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"error":"no access for ` + email + `"}`))
-	}))
-	defer srv.Close()
+	redirect := func(location string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", location)
+			w.WriteHeader(http.StatusFound)
+		}
+	}
+	for name, handler := range map[string]http.HandlerFunc{
+		"error field": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"error":"no access for ` + email + `"}`))
+		},
+		"redirect that fails":            redirect("http://127.0.0.1:0/login?email=" + email),
+		"redirect that cannot be parsed": redirect("http://[" + email),
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(handler)
+			defer srv.Close()
 
-	_, err := getUserInfo(context.Background(), srv.URL, "token")
+			_, err := getUserInfo(context.Background(), srv.URL, "token")
 
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), email)
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), email)
+		})
+	}
+	t.Run("invalid URL", func(t *testing.T) {
+		_, err := getUserInfo(context.Background(), "http://["+email, "token")
+
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), email)
+	})
 }
 
 func TestIssToURL(t *testing.T) {
