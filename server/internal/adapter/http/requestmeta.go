@@ -1,8 +1,6 @@
 package http
 
 import (
-	"net/netip"
-
 	"github.com/labstack/echo/v4"
 	"github.com/reearth/reearth-accounts/server/internal/adapter"
 	"github.com/reearth/reearth-accounts/server/pkg/legal"
@@ -18,6 +16,5 @@ func AttachClient(next echo.HandlerFunc) echo.HandlerFunc {
 
 func ClientOf(c echo.Context) legal.Client {
 	req := c.Request()
-	ip, _ := netip.ParseAddr(c.RealIP())
-	return legal.Client{Origin: req.Header.Get("Origin"), IP: ip.Unmap(), UserAgent: req.UserAgent()}
+	return legal.Client{Origin: req.Header.Get("Origin"), UserAgent: req.UserAgent()}
 }

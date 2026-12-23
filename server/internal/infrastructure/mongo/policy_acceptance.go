@@ -3,7 +3,6 @@ package mongo
 import (
 	"context"
 	"errors"
-	"net/netip"
 	"time"
 
 	"github.com/reearth/reearth-accounts/server/pkg/id"
@@ -29,7 +28,6 @@ func NewPolicyAcceptance(db *mongo.Database) *PolicyAcceptance {
 
 type policyAcceptanceDoc struct {
 	AcceptedAt time.Time `bson:"acceptedAt"`
-	IP         string    `bson:"ip"`
 	Origin     string    `bson:"origin"`
 	Type       string    `bson:"type"`
 	User       string    `bson:"user"`
@@ -154,7 +152,7 @@ func onlyDuplicateKeys(err error) bool {
 }
 
 func newPolicyAcceptanceDoc(a legal.Acceptance) policyAcceptanceDoc {
-	d := policyAcceptanceDoc{
+	return policyAcceptanceDoc{
 		AcceptedAt: a.AcceptedAt,
 		Origin:     a.Client.Origin,
 		Type:       string(a.Type),
@@ -162,10 +160,6 @@ func newPolicyAcceptanceDoc(a legal.Acceptance) policyAcceptanceDoc {
 		UserAgent:  a.Client.UserAgent,
 		Version:    a.Version.String(),
 	}
-	if a.Client.IP.IsValid() {
-		d.IP = a.Client.IP.String()
-	}
-	return d
 }
 
 func (d policyAcceptanceDoc) model() (legal.Acceptance, error) {
@@ -177,16 +171,10 @@ func (d policyAcceptanceDoc) model() (legal.Acceptance, error) {
 	if err != nil {
 		return legal.Acceptance{}, err
 	}
-	a := legal.Acceptance{
+	return legal.Acceptance{
 		AcceptedAt: d.AcceptedAt,
 		Client:     legal.Client{Origin: d.Origin, UserAgent: d.UserAgent},
 		Ref:        legal.Ref{Type: legal.Type(d.Type), Version: v},
 		UserID:     u,
-	}
-	if d.IP != "" {
-		if a.Client.IP, err = netip.ParseAddr(d.IP); err != nil {
-			return legal.Acceptance{}, err
-		}
-	}
-	return a, nil
+	}, nil
 }

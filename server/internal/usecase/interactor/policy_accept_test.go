@@ -2,7 +2,6 @@ package interactor
 
 import (
 	"context"
-	"net/netip"
 	"testing"
 	"time"
 
@@ -62,7 +61,7 @@ func tosRef(version string) legal.Ref {
 	return legal.Ref{Type: "tos", Version: legal.MustParseVersion(version)}
 }
 
-var testClient = legal.Client{IP: netip.MustParseAddr("192.0.2.1"), Origin: "https://app.example.com", UserAgent: "test"}
+var testClient = legal.Client{Origin: "https://app.example.com", UserAgent: "test"}
 
 func TestPolicy_AcceptRecordsOnceWithTheClient(t *testing.T) {
 	ctx := context.Background()
