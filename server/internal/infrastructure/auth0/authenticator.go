@@ -581,17 +581,23 @@ func endSpan(span trace.Span, err error) {
 	span.End()
 }
 
-// auth0Route replaces the user ID in a Management API path with a
-// placeholder, since Auth0 user IDs identify a person's account.
+// auth0Route replaces the user or enrollment ID in a Management API path with
+// a placeholder, since Auth0 user IDs identify a person's account.
 func auth0Route(path string) string {
 	path = strings.TrimPrefix(path, "/")
 	if strings.HasPrefix(path, usersPathPrefix) {
 		return usersPathPrefix + "{id}"
 	}
+	if strings.HasPrefix(path, enrollmentsPathPrefix) && path != enrollmentsPathPrefix+"ticket" {
+		return enrollmentsPathPrefix + "{id}"
+	}
 	return path
 }
 
-const usersPathPrefix = "api/v2/users/"
+const (
+	enrollmentsPathPrefix = "api/v2/guardian/enrollments/"
+	usersPathPrefix       = "api/v2/users/"
+)
 
 func urlFromDomain(path string) string {
 	if path == "" {

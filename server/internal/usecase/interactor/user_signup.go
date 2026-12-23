@@ -507,7 +507,7 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 	}
 
 	if ui.Error != "" {
-		err = fmt.Errorf("could not get user info: %s", ui.Error)
+		err = fmt.Errorf("could not get user info: issuer returned an error")
 		return
 	}
 	if ui.Sub == "" {
