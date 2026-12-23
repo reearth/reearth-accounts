@@ -27,7 +27,7 @@ func openTelemetrySkipper(c echo.Context) bool {
 func Middleware(serviceName string) echo.MiddlewareFunc {
 	tracing := otelecho.Middleware(serviceName, otelecho.WithSkipper(openTelemetrySkipper))
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return tracing(clientAddress(next))
+		return tracing(clientAddress(routePath(next)))
 	}
 }
 
@@ -36,6 +36,15 @@ func Middleware(serviceName string) echo.MiddlewareFunc {
 func clientAddress(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		trace.SpanFromContext(c.Request().Context()).SetAttributes(semconv.ClientAddress(c.RealIP()))
+		return next(c)
+	}
+}
+
+// routePath overwrites the url.path that otelecho reads from the request with
+// the route template, since a path parameter can be an auth subject.
+func routePath(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		trace.SpanFromContext(c.Request().Context()).SetAttributes(semconv.URLPath(c.Path()))
 		return next(c)
 	}
 }
