@@ -43,6 +43,7 @@ func TestTracing_SpansCarryOperationButNoPersonalData(t *testing.T) {
 	t.Cleanup(func() { otel.SetTracerProvider(prev) })
 
 	e, _ := StartServer(t, &app.Config{Mock_Auth: true, OtelEnabled: true}, false, seedLogProbe)
+	const userAgent, forwardedFor = "made-up-agent/1.0", "203.0.113.9"
 
 	b, err := json.Marshal(GraphQLRequest{
 		OperationName: "Probe",
@@ -54,14 +55,15 @@ func TestTracing_SpansCarryOperationButNoPersonalData(t *testing.T) {
 	})
 	require.NoError(t, err)
 	e.POST("/api/graphql").WithHeader("Content-Type", "application/json").
-		WithHeader("X-Internal-Service", "visualizer").WithBytes(b).
+		WithHeader("X-Internal-Service", "visualizer").
+		WithHeader("User-Agent", userAgent).WithHeader("X-Forwarded-For", forwardedFor).WithBytes(b).
 		Expect().Status(http.StatusOK).Body().Contains(logProbeSelfValues[0])
 	e.GET("/api/users/by-name-or-email").WithQuery("q", logProbeOtherEmail).Expect().Status(http.StatusOK)
 	e.PATCH("/api/users/by-sub/{sub}", logProbeSelfValues[3]).WithJSON(map[string]any{}).Expect().Status(http.StatusForbidden)
 
 	spans := exp.GetSpans()
 	require.NotEmpty(t, spans)
-	forbidden := append([]string{logProbeOtherEmail, url.QueryEscape(logProbeOtherEmail)}, logProbeSelfValues...)
+	forbidden := append([]string{userAgent, forwardedFor, logProbeOtherEmail, url.QueryEscape(logProbeOtherEmail)}, logProbeSelfValues...)
 
 	var op *tracetest.SpanStub
 	for i, s := range spans {
