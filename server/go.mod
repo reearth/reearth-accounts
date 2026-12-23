@@ -31,7 +31,7 @@ require (
 	github.com/labstack/echo/v4 v4.16.3
 	github.com/labstack/gommon v0.5.0
 	github.com/oklog/ulid v1.3.1
-	github.com/reearth/reearthx v0.0.0-20261204051044-42244804b833
+	github.com/reearth/reearthx v0.0.0-20261209171053-e32fb9276ab7
 	github.com/samber/lo v1.53.0
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8
 	github.com/square/mongo-lock v0.0.0-20230808145049-cfcf499f6bf0

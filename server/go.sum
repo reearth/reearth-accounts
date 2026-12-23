@@ -491,8 +491,8 @@ github.com/prometheus/procfs v0.15.1 h1:YagwOFzUgYfKKHX6Dr+sHT7km/hxC76UB0leargg
 github.com/prometheus/procfs v0.15.1/go.mod h1:fB45yRUv8NstnjriLhBQLuOUt+WW4BsoGhij/e3PBqk=
 github.com/ravilushqa/otelgqlgen v0.19.0 h1:LbgdvOeZLW3y6qJoZHu2qd1srsB2aYRDiY8moPfmZkQ=
 github.com/ravilushqa/otelgqlgen v0.19.0/go.mod h1:89WViMNkh5tnf6PYQGDFQDyLdhpQSlDdQ2/lYkdnlHg=
-github.com/reearth/reearthx v0.0.0-20261204051044-42244804b833 h1:Xv4seFtloH6Wpg2LORo45H7GC0c4NVBPAbkZQ4Dk90o=
-github.com/reearth/reearthx v0.0.0-20261204051044-42244804b833/go.mod h1:+1kl0xxNuQ9zV6qtS/7J2WFXh9wQTauHwfH6+jvRJQU=
+github.com/reearth/reearthx v0.0.0-20261209171053-e32fb9276ab7 h1:Eo1Otvc+ztuHeNvziGnu4GM4eoZT0F1L2idAz+tL6lE=
+github.com/reearth/reearthx v0.0.0-20261209171053-e32fb9276ab7/go.mod h1:WXXVKSKnF/NOKjbzkEHIamXG/Lu1A1vL6vN03e1TzVI=
 github.com/rodaine/protogofakeit v0.1.1 h1:ZKouljuRM3A+TArppfBqnH8tGZHOwM/pjvtXe9DaXH8=
 github.com/rodaine/protogofakeit v0.1.1/go.mod h1:pXn/AstBYMaSfc1/RqH3N82pBuxtWgejz1AlYpY1mI0=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
