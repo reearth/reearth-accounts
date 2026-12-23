@@ -19,7 +19,7 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      server: ${{ steps.server.outputs.any_changed }}
+      server: ${{ steps.server.outputs.any_modified }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.16.1
@@ -44,7 +44,7 @@ jobs:
             .github/workflows/deploy_server_nightly.yml
 
       - name: Check server output
-        run: echo "server=${{ steps.server.outputs.any_changed }}"
+        run: echo "server=${{ steps.server.outputs.any_modified }}"
 
   ci-server:
     needs: prepare
