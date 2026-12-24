@@ -34,8 +34,11 @@ jobs:
         id: server
         uses: reearth/changed-files@9200e69727eb73eb060652b19946b8a2fdfb654b
         with:
+          output_renamed_files_as_deleted_and_added: true
           files: |
             server/
+            go.work
+            go.work.sum
             .github/CODEOWNERS
             .github/workflows/ci.yml
             .github/workflows/ci_server.yml
