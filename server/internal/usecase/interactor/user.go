@@ -226,6 +226,10 @@ func (i *User) UpdateMe(ctx context.Context, p interfaces.UpdateMeParam, operato
 			return nil, rerror.ErrNotFound
 		}
 
+		if p.Email != nil && !strings.EqualFold(*p.Email, u.Email()) {
+			return nil, interfaces.ErrEmailChangeUnavailable
+		}
+
 		if p.Alias != nil && *p.Alias != u.Alias() {
 			existingUser, err := i.repos.User.FindByAlias(ctx, *p.Alias)
 			if err != nil && !errors.Is(err, rerror.ErrNotFound) {
@@ -244,11 +248,6 @@ func (i *User) UpdateMe(ctx context.Context, p interfaces.UpdateMeParam, operato
 			tn := ws.Name()
 			if tn == "" || tn == oldName {
 				ws.Rename(*p.Name)
-			}
-		}
-		if p.Email != nil {
-			if err = u.UpdateEmail(*p.Email); err != nil {
-				return nil, err
 			}
 		}
 
@@ -288,7 +287,7 @@ func (i *User) UpdateMe(ctx context.Context, p interfaces.UpdateMeParam, operato
 		// Auth0 subs go to Auth0. CIP (Cloud Identity Platform, used by Veda) is
 		// deliberately skipped: the accounts DB record is the source of truth for
 		// display name there, and Veda manages its own IdP state independently.
-		if p.Name != nil || p.Email != nil || p.Password != nil {
+		if p.Name != nil || p.Password != nil {
 			for _, a := range u.Auths() {
 				if gateway.Provider(a.Provider) == gateway.ProviderCIP || a.Provider == "" {
 					continue
@@ -300,7 +299,6 @@ func (i *User) UpdateMe(ctx context.Context, p interfaces.UpdateMeParam, operato
 				if _, err = authenticator.UpdateUser(ctx, gateway.AuthenticatorUpdateUserParam{
 					ID:       a.Sub,
 					Name:     p.Name,
-					Email:    p.Email,
 					Password: p.Password,
 				}); err != nil {
 					return nil, err
