@@ -52,6 +52,7 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("User_ClaimVerification", func(t *testing.T) { testUserClaimVerification(t, nc) })
 	t.Run("User_ClaimVerification_OneWinner", func(t *testing.T) { testUserClaimVerificationOneWinner(t, nc) })
 	t.Run("User_ExtendVerification", func(t *testing.T) { testUserExtendVerification(t, nc) })
+	t.Run("User_StorePasswordReset", func(t *testing.T) { testUserStorePasswordReset(t, nc) })
 	t.Run("User_DuplicateEmail", func(t *testing.T) { testUserDuplicateEmail(t, nc) })
 	t.Run("User_FindByIDs_Ordering", func(t *testing.T) { testUserFindByIDsOrdering(t, nc) })
 	t.Run("User_SearchByKeyword", func(t *testing.T) { testUserSearch(t, nc) })
@@ -469,6 +470,73 @@ func testUserExtendVerification(t *testing.T, nc Factory) {
 			assertVerification(t, c, uid, tt.want)
 		})
 	}
+}
+
+func testUserStorePasswordReset(t *testing.T, nc Factory) {
+	ctx := context.Background()
+	now := timeFixed()
+	pr := &user.PasswordReset{Token: "tok", CreatedAt: now}
+
+	t.Run("keeps a claim made after the read", func(t *testing.T) {
+		c, _, done := nc(t)
+		defer done()
+		uid := createUserWithVerification(t, c, nil)
+		read, err := c.User.FindByEmail(ctx, "v@example.com")
+		require.NoError(t, err)
+		claim := user.VerificationFrom("claim", now.Add(5*time.Minute), false)
+		ok, err := c.User.ClaimVerification(ctx, uid, claim, now)
+		require.NoError(t, err)
+		require.True(t, ok)
+
+		ok, err = c.User.StorePasswordReset(ctx, read.ID(), "v@example.com", pr)
+		require.NoError(t, err)
+		assert.True(t, ok)
+
+		ok, err = c.User.ClaimVerification(ctx, uid, user.VerificationFrom("second", now.Add(5*time.Minute), false), now)
+		require.NoError(t, err)
+		assert.False(t, ok)
+		assertVerification(t, c, uid, claim)
+		u, err := c.User.FindByPasswordResetRequest(ctx, "tok")
+		require.NoError(t, err)
+		assert.Equal(t, uid, u.ID())
+		assert.True(t, now.Equal(u.PasswordReset().CreatedAt))
+	})
+
+	t.Run("an address the user no longer has", func(t *testing.T) {
+		c, _, done := nc(t)
+		defer done()
+		uid := createUserWithVerification(t, c, nil)
+		u, err := c.User.FindByID(ctx, uid)
+		require.NoError(t, err)
+		u = u.Clone()
+		require.NoError(t, u.UpdateEmail("new@example.com"))
+		require.NoError(t, c.User.Save(ctx, u))
+
+		ok, err := c.User.StorePasswordReset(ctx, uid, "v@example.com", pr)
+		require.NoError(t, err)
+		assert.False(t, ok)
+		u, err = c.User.FindByID(ctx, uid)
+		require.NoError(t, err)
+		assert.Equal(t, "new@example.com", u.Email())
+		assert.Nil(t, u.PasswordReset())
+	})
+
+	t.Run("another case of the address", func(t *testing.T) {
+		c, caps, done := nc(t)
+		defer done()
+		uid := createUserWithVerification(t, c, nil)
+		ok, err := c.User.StorePasswordReset(ctx, uid, "V@Example.com", pr)
+		require.NoError(t, err)
+		assert.Equal(t, caps.CaseInsensitiveEmail, ok)
+	})
+
+	t.Run("no user", func(t *testing.T) {
+		c, _, done := nc(t)
+		defer done()
+		ok, err := c.User.StorePasswordReset(ctx, id.NewUserID(), "v@example.com", pr)
+		require.NoError(t, err)
+		assert.False(t, ok)
+	})
 }
 
 func testUserDuplicateEmail(t *testing.T, nc Factory) {

@@ -204,6 +204,14 @@ func (u MultiUser) ExtendVerification(ctx context.Context, uid user.ID, code str
 	return ok, err
 }
 
+func (u MultiUser) StorePasswordReset(ctx context.Context, uid user.ID, email string, pr *user.PasswordReset) (ok bool, err error) {
+	err = u.first(func(r user.Repo) error {
+		ok, err = r.StorePasswordReset(ctx, uid, email, pr)
+		return err
+	})
+	return ok, err
+}
+
 func (u MultiUser) Remove(ctx context.Context, id user.ID) error {
 	return u.first(func(r user.Repo) error {
 		return r.Remove(ctx, id)

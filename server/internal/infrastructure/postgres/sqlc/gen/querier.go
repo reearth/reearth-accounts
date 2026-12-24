@@ -68,6 +68,8 @@ type Querier interface {
 	UserFindBySub(ctx context.Context, dollar_1 string) (User, error)
 	UserFindByVerification(ctx context.Context, dollar_1 string) (User, error)
 	UserInsert(ctx context.Context, arg UserInsertParams) error
+	// Compares the address as UserFindByEmail does.
+	UserStorePasswordReset(ctx context.Context, arg UserStorePasswordResetParams) (int64, error)
 	// created_at is intentionally excluded from the ON CONFLICT SET clause: it is
 	// set once on the first insert and must never be overwritten afterward.
 	UserUpsert(ctx context.Context, arg UserUpsertParams) error

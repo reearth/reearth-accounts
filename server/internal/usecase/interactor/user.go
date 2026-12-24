@@ -711,10 +711,13 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 		}
 
 		pr := user.NewPasswordReset()
-		u.SetPasswordReset(pr)
-
-		if err = i.repos.User.Save(ctx, u); err != nil {
+		stored, err := i.repos.User.StorePasswordReset(ctx, u.ID(), email, pr)
+		if err != nil {
 			return err
+		}
+		if !stored {
+			applog.Info(ctx, "password reset for an address the account no longer has", applog.UserID(u.ID()))
+			return nil
 		}
 
 		msg, err := mail.Render(u.Metadata().Lang(), mail.PasswordResetData{

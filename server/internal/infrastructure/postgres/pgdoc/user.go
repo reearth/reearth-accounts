@@ -55,6 +55,14 @@ func NewUserVerification(v *user.Verification) []byte {
 	return b
 }
 
+func NewUserPasswordReset(pr *user.PasswordReset) []byte {
+	if pr == nil {
+		return nil
+	}
+	b, _ := json.Marshal(UserPasswordResetJSON{Token: pr.Token, CreatedAt: pr.CreatedAt})
+	return b
+}
+
 func NewUserRow(u *user.User) *UserRow {
 	auths := u.Auths()
 	subs := make([]string, 0, len(auths))
@@ -73,11 +81,6 @@ func NewUserRow(u *user.User) *UserRow {
 		})
 	} else {
 		meta = []byte("{}")
-	}
-
-	var pwReset []byte
-	if pr := u.PasswordReset(); pr != nil {
-		pwReset, _ = json.Marshal(UserPasswordResetJSON{Token: pr.Token, CreatedAt: pr.CreatedAt})
 	}
 
 	var llat *time.Time
@@ -102,7 +105,7 @@ func NewUserRow(u *user.User) *UserRow {
 		LatestLogoutAt: llat,
 		Metadata:       meta,
 		Verification:   NewUserVerification(u.Verification()),
-		PasswordReset:  pwReset,
+		PasswordReset:  NewUserPasswordReset(u.PasswordReset()),
 		UpdatedAt:      updatedAt,
 		DeletedAt:      u.DeletedAt(),
 		CreatedAt:      u.CreatedAt(),

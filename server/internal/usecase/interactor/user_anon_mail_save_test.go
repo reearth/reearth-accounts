@@ -22,8 +22,8 @@ type failingSaveUserRepo struct {
 	*memory.User
 }
 
-func (failingSaveUserRepo) Save(context.Context, *user.User) error {
-	return errors.New("write conflict")
+func (failingSaveUserRepo) StorePasswordReset(context.Context, user.ID, string, *user.PasswordReset) (bool, error) {
+	return false, errors.New("write conflict")
 }
 
 func (failingSaveUserRepo) ClaimVerification(context.Context, user.ID, *user.Verification, time.Time) (bool, error) {

@@ -108,6 +108,16 @@ func (r *User) ExtendVerification(ctx context.Context, uid id.UserID, code strin
 	return n == 1, nil
 }
 
+func (r *User) StorePasswordReset(ctx context.Context, uid id.UserID, email string, pr *user.PasswordReset) (bool, error) {
+	n, err := r.c.queries(ctx).UserStorePasswordReset(ctx, gen.UserStorePasswordResetParams{
+		PasswordReset: pgdoc.NewUserPasswordReset(pr), ID: uid.String(), Email: email,
+	})
+	if err != nil {
+		return false, rerror.ErrInternalByWithContext(ctx, err)
+	}
+	return n == 1, nil
+}
+
 func (r *User) Remove(ctx context.Context, uid id.UserID) error {
 	if err := r.c.queries(ctx).UserDelete(ctx, uid.String()); err != nil {
 		return rerror.ErrInternalByWithContext(ctx, err)

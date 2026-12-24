@@ -45,6 +45,9 @@ type Repo interface {
 	// ExtendVerification moves the expiration of the verification with this
 	// code, unless it was used or replaced meanwhile.
 	ExtendVerification(ctx context.Context, uid ID, code string, expiration time.Time) (bool, error)
+	// StorePasswordReset stores only pr and returns true, unless the user no
+	// longer has this email address or does not exist.
+	StorePasswordReset(ctx context.Context, uid ID, email string, pr *PasswordReset) (bool, error)
 	Remove(context.Context, ID) error
 }
 

@@ -341,6 +341,21 @@ func (mr *MockRepoMockRecorder) SearchByKeyword(arg0, arg1 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchByKeyword", reflect.TypeOf((*MockRepo)(nil).SearchByKeyword), arg0, arg1)
 }
 
+// StorePasswordReset mocks base method.
+func (m *MockRepo) StorePasswordReset(ctx context.Context, uid ID, email string, pr *PasswordReset) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StorePasswordReset", ctx, uid, email, pr)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// StorePasswordReset indicates an expected call of StorePasswordReset.
+func (mr *MockRepoMockRecorder) StorePasswordReset(ctx, uid, email, pr any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StorePasswordReset", reflect.TypeOf((*MockRepo)(nil).StorePasswordReset), ctx, uid, email, pr)
+}
+
 // MockQuery is a mock of Query interface.
 type MockQuery struct {
 	ctrl     *gomock.Controller

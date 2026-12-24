@@ -60,3 +60,8 @@ UPDATE users SET verification = jsonb_set(verification, '{expiration}', to_jsonb
 WHERE id = sqlc.arg(id)
   AND verification ->> 'code' = sqlc.arg(code)::text
   AND NOT COALESCE((verification ->> 'verified')::boolean, false);
+
+-- name: UserStorePasswordReset :execrows
+-- Compares the address as UserFindByEmail does.
+UPDATE users SET password_reset = sqlc.arg(password_reset)
+WHERE id = sqlc.arg(id) AND lower(email) = lower(sqlc.arg(email)::text);

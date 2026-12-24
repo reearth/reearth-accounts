@@ -209,8 +209,16 @@ func (r *User) ExtendVerification(ctx context.Context, uid user.ID, code string,
 }
 
 func (r *User) updateVerification(ctx context.Context, uid user.ID, filter, set bson.M) (bool, error) {
-	filter["id"] = uid.String()
 	filter["verification.verified"] = bson.M{"$ne": true}
+	return r.updateFields(ctx, uid, filter, set)
+}
+
+func (r *User) StorePasswordReset(ctx context.Context, uid user.ID, email string, pr *user.PasswordReset) (bool, error) {
+	return r.updateFields(ctx, uid, bson.M{"email": email}, bson.M{"passwordreset": mongodoc.NewPasswordReset(pr)})
+}
+
+func (r *User) updateFields(ctx context.Context, uid user.ID, filter, set bson.M) (bool, error) {
+	filter["id"] = uid.String()
 	res, err := r.client.Client().UpdateOne(ctx, filter, bson.M{"$set": set})
 	if err != nil {
 		return false, rerror.ErrInternalByWithContext(ctx, err)

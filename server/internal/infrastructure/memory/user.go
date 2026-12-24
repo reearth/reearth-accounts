@@ -16,7 +16,7 @@ import (
 type User struct {
 	data *util.SyncMap[user.ID, *user.User]
 	err  error
-	// saving makes a verification's check and write one step.
+	// saving makes the check and the write of an update one step.
 	saving sync.Mutex
 }
 
@@ -335,29 +335,35 @@ func (r *User) Save(_ context.Context, u *user.User) error {
 }
 
 func (r *User) ClaimVerification(_ context.Context, uid user.ID, v *user.Verification, now time.Time) (bool, error) {
-	return r.replaceVerification(uid, v, func(held *user.Verification) bool {
-		return held.Expiration().Before(now)
-	})
+	return r.update(uid, func(u *user.User) bool {
+		return !u.Verification().IsVerified() && u.Verification().Expiration().Before(now)
+	}, func(u *user.User) { u.SetVerification(v) })
 }
 
 func (r *User) ExtendVerification(_ context.Context, uid user.ID, code string, expiration time.Time) (bool, error) {
-	return r.replaceVerification(uid, user.VerificationFrom(code, expiration, false), func(held *user.Verification) bool {
-		return held.Code() == code
-	})
+	return r.update(uid, func(u *user.User) bool {
+		return !u.Verification().IsVerified() && u.Verification().Code() == code
+	}, func(u *user.User) { u.SetVerification(user.VerificationFrom(code, expiration, false)) })
 }
 
-func (r *User) replaceVerification(uid user.ID, v *user.Verification, replaceable func(*user.Verification) bool) (bool, error) {
+func (r *User) StorePasswordReset(_ context.Context, uid user.ID, email string, pr *user.PasswordReset) (bool, error) {
+	return r.update(uid, func(u *user.User) bool {
+		return u.Email() == email
+	}, func(u *user.User) { u.SetPasswordReset(pr) })
+}
+
+func (r *User) update(uid user.ID, matches func(*user.User) bool, set func(*user.User)) (bool, error) {
 	if r.err != nil {
 		return false, r.err
 	}
 	r.saving.Lock()
 	defer r.saving.Unlock()
 	u, ok := r.data.Load(uid)
-	if !ok || u.Verification().IsVerified() || !replaceable(u.Verification()) {
+	if !ok || !matches(u) {
 		return false, nil
 	}
 	u = u.Clone()
-	u.SetVerification(v)
+	set(u)
 	r.data.Store(uid, u)
 	return true, nil
 }

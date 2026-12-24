@@ -422,6 +422,26 @@ func (q *Queries) UserInsert(ctx context.Context, arg UserInsertParams) error {
 	return err
 }
 
+const userStorePasswordReset = `-- name: UserStorePasswordReset :execrows
+UPDATE users SET password_reset = $1
+WHERE id = $2 AND lower(email) = lower($3::text)
+`
+
+type UserStorePasswordResetParams struct {
+	PasswordReset []byte
+	ID            string
+	Email         string
+}
+
+// Compares the address as UserFindByEmail does.
+func (q *Queries) UserStorePasswordReset(ctx context.Context, arg UserStorePasswordResetParams) (int64, error) {
+	result, err := q.db.Exec(ctx, userStorePasswordReset, arg.PasswordReset, arg.ID, arg.Email)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const userUpsert = `-- name: UserUpsert :exec
 INSERT INTO users (id, name, alias, email, workspace, password, subs, latest_logout_at, metadata, verification, password_reset, created_at, updated_at, deleted_at)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
