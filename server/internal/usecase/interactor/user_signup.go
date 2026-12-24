@@ -313,7 +313,7 @@ func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserPara
 	}
 
 	if authUser.EmailVerified {
-		if !strings.EqualFold(authUser.Email, u.Email()) {
+		if !sameEmail(authUser.Email, u.Email()) {
 			applog.Warn(ctx, "SyncSSOUser: the verified Auth0 email is not the account email", applog.UserID(u.ID()))
 			return u, nil
 		}
@@ -366,6 +366,22 @@ func (i *User) saveVerification(ctx context.Context, u *user.User, set func(*use
 		set(current)
 		return current, i.repos.User.Save(ctx, current)
 	})
+}
+
+// sameEmail ignores the case of A-Z only, because Unicode folding also treats
+// letters of different mailboxes as equal.
+func sameEmail(a, b string) bool {
+	return a != "" && lowerASCII(a) == lowerASCII(b)
+}
+
+func lowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 func (i *User) FindOrCreate(ctx context.Context, param interfaces.UserFindOrCreateParam) (u *user.User, err error) {

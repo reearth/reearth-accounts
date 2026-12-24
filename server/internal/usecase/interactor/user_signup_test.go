@@ -1408,8 +1408,9 @@ func TestUser_SyncSSOUser(t *testing.T) {
 			verified         *user.Verification
 			want             bool
 		}{
-			{name: "same email", auth0Email: "compare@example.com", want: true},
-			{name: "same email in other letter case", auth0Email: "Compare@Example.com", want: true},
+			{name: "same email", auth0Email: "sam@example.com", want: true},
+			{name: "same email in other letter case", auth0Email: "Sam@Example.com", want: true},
+			{name: "a letter that only Unicode folds to the same", auth0Email: "\u017fam@example.com"},
 			{name: "another email", auth0Email: "other@example.com"},
 			{name: "no email"},
 			{name: "a verified user stays verified", auth0Email: "other@example.com", verified: user.VerificationFrom("code", time.Now(), true), want: true},
@@ -1418,12 +1419,12 @@ func TestUser_SyncSSOUser(t *testing.T) {
 				ctx := context.Background()
 				r := accountmemory.New()
 				uid := id.NewUserID()
-				require.NoError(t, r.User.Save(ctx, user.New().ID(uid).Workspace(wid).Name("SSO").Email("compare@example.com").
+				require.NoError(t, r.User.Save(ctx, user.New().ID(uid).Workspace(wid).Name("SSO").Email("sam@example.com").
 					Auths([]user.Auth{user.AuthFrom(sub)}).Verification(tt.verified).MustBuild()))
 				auth0Mock := &mockAuthenticator{email: tt.auth0Email, emailVerified: true}
 				g := &gateway.Container{Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth0Mock}}
 
-				u, err := NewUser(r, g, nil, "", "").SyncSSOUser(ctx, interfaces.SyncSSOUserParam{Email: "compare@example.com", Name: "SSO", Sub: sub})
+				u, err := NewUser(r, g, nil, "", "").SyncSSOUser(ctx, interfaces.SyncSSOUserParam{Email: "sam@example.com", Name: "SSO", Sub: sub})
 				require.NoError(t, err)
 				assert.Equal(t, uid, u.ID())
 				saved, err := r.User.FindByID(ctx, uid)
