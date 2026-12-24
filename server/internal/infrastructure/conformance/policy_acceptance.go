@@ -180,7 +180,8 @@ func acceptFixture(t *testing.T, c *repo.Container) {
 }
 
 func newPolicy(c *repo.Container) *interactor.Policy {
-	return interactor.NewPolicy(c, legal.NewSecret("s"), interactor.NewPolicyCatalog(c.PolicyVersion, interactor.PolicyCatalogTTL))
+	return interactor.NewPolicy(c, legal.NewSecret("s"), interactor.NewPolicyCatalog(c.PolicyVersion, interactor.PolicyCatalogTTL),
+		interactor.WithEmailCheck(interactor.NewEmailCheck(interactor.EmailCheckConfig{Off: true})))
 }
 
 func newUsers(c *repo.Container) interfaces.User {
@@ -215,7 +216,7 @@ func testPolicyAcceptanceAcceptRacingDeleteMe(t *testing.T, nc Factory) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			_, _ = policy.Accept(ctx, tosOne, legal.Client{}, op)
+			_, _ = policy.Accept(ctx, tosOne, legal.Client{}, interfaces.Login{}, op)
 		}()
 		go func() {
 			defer wg.Done()
@@ -231,12 +232,16 @@ func testPolicyAcceptanceAcceptRacingDeleteMe(t *testing.T, nc Factory) {
 
 type hookedAcceptances struct {
 	legal.AcceptanceRepo
-	afterInsert func()
-	beforeSweep func(call int)
-	sweeps      *int
+	afterInsert  func()
+	beforeInsert func()
+	beforeSweep  func(call int)
+	sweeps       *int
 }
 
 func (h hookedAcceptances) InsertIfAbsent(ctx context.Context, as []legal.Acceptance) error {
+	if h.beforeInsert != nil {
+		h.beforeInsert()
+	}
 	err := h.AcceptanceRepo.InsertIfAbsent(ctx, as)
 	if h.afterInsert != nil {
 		h.afterInsert()
@@ -267,20 +272,28 @@ func testPolicyAcceptanceAcceptCutOffAfterDeleteMe(t *testing.T, nc Factory) {
 	uid, op := seedAccepter(t, c, 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	require.NoError(t, newUsers(c).DeleteMe(context.Background(), uid, op))
 
 	hooked := *c
-	hooked.PolicyAcceptance = hookedAcceptances{AcceptanceRepo: c.PolicyAcceptance, afterInsert: cancel}
-	_, err := newPolicy(&hooked).Accept(ctx, tosOne, legal.Client{Origin: "o", UserAgent: "ua"}, op)
+	hooked.PolicyAcceptance = hookedAcceptances{AcceptanceRepo: c.PolicyAcceptance, afterInsert: cancel, beforeInsert: func() {
+		require.NoError(t, newUsers(c).DeleteMe(context.Background(), uid, op))
+	}}
+	_, err := newPolicy(&hooked).Accept(ctx, tosOne, legal.Client{Origin: "o", UserAgent: "ua"}, interfaces.Login{}, op)
 
 	assert.Error(t, err)
 	assert.Empty(t, acceptancesOf(t, c.PolicyAcceptance, uid))
 }
 
-type failingUserRead struct{ user.Repo }
+type failingUserReRead struct {
+	user.Repo
+	reads *int
+}
 
-func (failingUserRead) FindByID(context.Context, id.UserID) (*user.User, error) {
-	return nil, assert.AnError
+func (f failingUserReRead) FindByID(ctx context.Context, uid id.UserID) (*user.User, error) {
+	*f.reads++
+	if *f.reads > 1 {
+		return nil, assert.AnError
+	}
+	return f.Repo.FindByID(ctx, uid)
 }
 
 func testPolicyAcceptanceAcceptReReadFails(t *testing.T, nc Factory) {
@@ -292,10 +305,12 @@ func testPolicyAcceptanceAcceptReReadFails(t *testing.T, nc Factory) {
 	require.NoError(t, c.PolicyAcceptance.InsertIfAbsent(context.Background(), []legal.Acceptance{earlier}))
 
 	hooked := *c
-	hooked.User = failingUserRead{c.User}
-	_, err := newPolicy(&hooked).Accept(context.Background(), tosOne, legal.Client{UserAgent: "ua"}, op)
+	reads := 0
+	hooked.User = failingUserReRead{Repo: c.User, reads: &reads}
+	_, err := newPolicy(&hooked).Accept(context.Background(), tosOne, legal.Client{UserAgent: "ua"}, interfaces.Login{}, op)
 
 	assert.ErrorIs(t, err, assert.AnError)
+	assert.Equal(t, 2, reads)
 	assert.Equal(t, []legal.Acceptance{earlier}, acceptancesOf(t, c.PolicyAcceptance, uid))
 }
 
@@ -312,7 +327,7 @@ func testPolicyAcceptanceDeleteMeSweepCutOff(t *testing.T, nc Factory) {
 	hooked := *c
 	hooked.PolicyAcceptance = hookedAcceptances{AcceptanceRepo: c.PolicyAcceptance, sweeps: &sweeps, beforeSweep: func(call int) {
 		if call == 1 {
-			_, acceptErr = newPolicy(c).Accept(context.Background(), tosOne, legal.Client{UserAgent: "ua"}, op)
+			_, acceptErr = newPolicy(c).Accept(context.Background(), tosOne, legal.Client{UserAgent: "ua"}, interfaces.Login{}, op)
 			return
 		}
 		cancel()

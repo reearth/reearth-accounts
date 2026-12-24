@@ -47,12 +47,14 @@ const (
 	anonSSOEmail        = "sso@anon-mail.e2e"
 	anonUnknownEmail    = "nobody@anon-mail.e2e"
 	anonUnverifiedEmail = "unverified@anon-mail.e2e"
+	anonSAMLEmail       = "saml@anon-mail.e2e"
 )
 
 var (
 	anonPasswordUser   = id.NewUserID()
 	anonSSOUser        = id.NewUserID()
 	anonUnverifiedUser = id.NewUserID()
+	anonSAMLUser       = id.NewUserID()
 )
 
 func seedAnonMailUsers(ctx context.Context, r *repo.Container) error {
@@ -65,6 +67,8 @@ func seedAnonMailUsers(ctx context.Context, r *repo.Container) error {
 			Auths([]user.Auth{{Provider: user.ProviderAuth0, Sub: "auth0|anon-sso"}}).Verification(verified).MustBuild(),
 		user.New().ID(anonUnverifiedUser).Workspace(id.NewWorkspaceID()).Name("unverified").Email(anonUnverifiedEmail).
 			Auths([]user.Auth{{Provider: user.ProviderAuth0, Sub: "auth0|anon-unverified"}}).Verification(expired).MustBuild(),
+		user.New().ID(anonSAMLUser).Workspace(id.NewWorkspaceID()).Name("saml").Email(anonSAMLEmail).
+			Auths([]user.Auth{user.AuthFrom("samlp|org|anon")}).MustBuild(),
 	} {
 		if err := r.User.Save(ctx, u); err != nil {
 			return err
@@ -141,6 +145,11 @@ func TestAnonMailRequests_SameAnswerForEveryEmail(t *testing.T) {
 			resentTo: map[string]id.UserID{"createVerification": anonUnverifiedUser},
 		},
 		{
+			name:     "SAML account without a verification",
+			email:    anonSAMLEmail,
+			resentTo: map[string]id.UserID{"createVerification": anonSAMLUser},
+		},
+		{
 			name:     "password account with the mailer failing",
 			email:    anonPasswordEmail,
 			failing:  true,
@@ -181,7 +190,7 @@ func TestAnonMailRequests_SameAnswerForEveryEmail(t *testing.T) {
 					})
 				}
 			}
-			for _, email := range []string{anonPasswordEmail, anonSSOEmail, anonUnknownEmail, anonUnverifiedEmail} {
+			for _, email := range []string{anonPasswordEmail, anonSSOEmail, anonUnknownEmail, anonUnverifiedEmail, anonSAMLEmail} {
 				assert.NotContains(t, logs.String(), email, "logs must not carry the requested email")
 			}
 		})

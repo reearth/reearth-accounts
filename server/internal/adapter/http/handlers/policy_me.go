@@ -8,22 +8,23 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/adapter"
 	"github.com/reearth/reearth-accounts/server/internal/adapter/http/httpmodel"
 	httpinternal "github.com/reearth/reearth-accounts/server/internal/adapter/http/internal"
-	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
 	"github.com/reearth/reearth-accounts/server/pkg/legal"
 )
 
 // AcceptMyPolicies godoc
 // @Tags User
 // @Summary Accept policy versions for the current user
-// @Description Each version must be the current or upcoming version of its type. Accepting a version the user already holds, or a lower one, records nothing. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset.
+// @Description Each version must be the current or upcoming version of its type. Accepting a version the user already holds, or a lower one, records nothing. A user whose email address is not verified cannot accept. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset.
 // @Security BearerAuth
 // @Accept json
 // @Produce json
 // @Param body body httpmodel.AcceptPoliciesRequest true "versions to accept"
 // @Success 200 {object} httpmodel.MyPoliciesResponse
 // @Failure 400 {object} internal.ErrorResponse "unknown type, malformed version, or a version that is neither current nor upcoming"
-// @Failure 401 {object} internal.ErrorResponse
+// @Failure 401 {object} internal.ErrorResponse "no signed-in user, or sign_in_again when the identity provider refuses the token"
+// @Failure 403 {object} internal.ErrorResponse "email_not_verified or email_mismatch"
 // @Failure 404 {object} internal.ErrorResponse "policies not configured"
+// @Failure 429 {object} internal.ErrorResponse "too many email checks"
 // @Router /api/users/me/policies/accept [post]
 func (h *PolicyHandler) AcceptMyPolicies(c echo.Context) error {
 	ctx := c.Request().Context()
@@ -36,7 +37,7 @@ func (h *PolicyHandler) AcceptMyPolicies(c echo.Context) error {
 		return err
 	}
 	uc := httpinternal.Usecases(c).Policy
-	if _, err := uc.Accept(ctx, req.Inputs(), adapter.Client(ctx), httpinternal.Operator(c)); err != nil {
+	if _, err := uc.Accept(ctx, req.Inputs(), adapter.Client(ctx), adapter.Login(ctx), httpinternal.Operator(c)); err != nil {
 		return policyError(err)
 	}
 	ov, err := uc.Overview(ctx, httpinternal.Operator(c))
@@ -71,8 +72,7 @@ func policyError(err error) error {
 	switch {
 	case errors.Is(err, legal.ErrNotConfigured):
 		return httpinternal.NewError(http.StatusNotFound, err.Error(), err)
-	case errors.Is(err, legal.ErrInvalidVersion), errors.Is(err, legal.ErrNotAcceptable), errors.Is(err, legal.ErrUnknownType),
-		errors.Is(err, interfaces.ErrSignupPoliciesNotConfigured):
+	case errors.Is(err, legal.ErrInvalidVersion), errors.Is(err, legal.ErrNotAcceptable), errors.Is(err, legal.ErrUnknownType):
 		return httpinternal.NewError(http.StatusBadRequest, err.Error(), err)
 	}
 	return err

@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/reearth/reearthx/i18n"
 	"github.com/reearth/reearthx/rerror"
@@ -37,6 +38,16 @@ type Repo interface {
 	FindBySubOrCreate(context.Context, *User, string) (*User, error)
 	Create(context.Context, *User) error
 	Save(context.Context, *User) error
+	// ClaimVerification stores v and returns true, unless the user is verified,
+	// has a verification that is still valid at now, or does not exist. Of two
+	// callers at once, only one gets true.
+	ClaimVerification(ctx context.Context, uid ID, v *Verification, now time.Time) (bool, error)
+	// ExtendVerification moves the expiration of the verification with this
+	// code, unless it was used or replaced meanwhile.
+	ExtendVerification(ctx context.Context, uid ID, code string, expiration time.Time) (bool, error)
+	// StorePasswordReset stores only pr and returns true, unless the user no
+	// longer has this email address or does not exist.
+	StorePasswordReset(ctx context.Context, uid ID, email string, pr *PasswordReset) (bool, error)
 	Remove(context.Context, ID) error
 }
 

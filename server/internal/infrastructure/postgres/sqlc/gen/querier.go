@@ -51,7 +51,9 @@ type Querier interface {
 	RoleFindByIDs(ctx context.Context, dollar_1 []string) ([]Role, error)
 	RoleFindByName(ctx context.Context, name string) (Role, error)
 	RoleUpsert(ctx context.Context, arg RoleUpsertParams) error
+	UserClaimVerification(ctx context.Context, arg UserClaimVerificationParams) (int64, error)
 	UserDelete(ctx context.Context, id string) error
+	UserExtendVerification(ctx context.Context, arg UserExtendVerificationParams) (int64, error)
 	UserFindAll(ctx context.Context) ([]User, error)
 	// Case-insensitive, matching the partial unique index on lower(alias).
 	UserFindByAlias(ctx context.Context, lower string) (User, error)
@@ -66,6 +68,8 @@ type Querier interface {
 	UserFindBySub(ctx context.Context, dollar_1 string) (User, error)
 	UserFindByVerification(ctx context.Context, dollar_1 string) (User, error)
 	UserInsert(ctx context.Context, arg UserInsertParams) error
+	// Compares the address as UserFindByEmail does.
+	UserStorePasswordReset(ctx context.Context, arg UserStorePasswordResetParams) (int64, error)
 	// created_at is intentionally excluded from the ON CONFLICT SET clause: it is
 	// set once on the first insert and must never be overwritten afterward.
 	UserUpsert(ctx context.Context, arg UserUpsertParams) error

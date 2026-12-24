@@ -18,8 +18,6 @@ import (
 )
 
 const (
-	tosStale = "0.1.0"
-
 	signupMutation     = `mutation($input: SignupInput!) { signup(input: $input) { user { id } } }`
 	signupOIDCMutation = `mutation($input: SignupOIDCInput!) { signupOIDC(input: $input) { user { id } } }`
 )
@@ -28,42 +26,8 @@ func policyList(refs ...string) []map[string]string {
 	return acceptInput(refs...)["input"].([]map[string]string)
 }
 
-func signupGQL(e *httpexpect.Expect, email string, policies []map[string]string) *httpexpect.Object {
-	in := map[string]any{"email": email, "name": email, "password": "StrongPassw0rd!"}
-	if policies != nil {
-		in["policies"] = policies
-	}
-	return e.POST("/api/graphql").
-		WithHeader("Origin", policyOrigin).
-		WithHeader("User-Agent", policyUserAgent).
-		WithHeader("X-Forwarded-For", forgedIP).
-		WithJSON(GraphQLRequest{Query: signupMutation, Variables: map[string]any{"input": in}}).
-		Expect().Status(http.StatusOK).JSON().Object()
-}
-
-func signupOIDCGQL(e *httpexpect.Expect, email string, policies []map[string]string) *httpexpect.Object {
-	in := map[string]any{"email": email, "name": email, "sub": "auth0|" + email, "policies": policies}
-	return e.POST("/api/graphql").
-		WithHeader("authorization", "Bearer test").
-		WithHeader("Origin", policyOrigin).
-		WithHeader("User-Agent", policyUserAgent).
-		WithHeader("X-Forwarded-For", forgedIP).
-		WithHeader("X-Reearth-Debug-Auth-Sub", "auth0|"+email).
-		WithHeader("X-Reearth-Debug-Auth-Iss", "https://issuer.example.com").
-		WithHeader("X-Reearth-Debug-Auth-Token", "dummy").
-		WithJSON(GraphQLRequest{Query: signupOIDCMutation, Variables: map[string]any{"input": in}}).
-		Expect().Status(http.StatusOK).JSON().Object()
-}
-
-func signupREST(e *httpexpect.Expect, email string, policies []map[string]string) *httpexpect.Response {
-	return demoUserREST(e.POST("/api/users/signup")).
-		WithJSON(map[string]any{"email": email, "name": email, "password": "StrongPassw0rd!", "policies": policies}).
-		Expect()
-}
-
 func pendingOf(e *httpexpect.Expect, uid string) *httpexpect.Array {
 	return e.POST("/api/graphql").
-		WithHeader("authorization", "Bearer test").
 		WithHeader("X-Reearth-Debug-User", uid).
 		WithJSON(GraphQLRequest{Query: `{ me { pendingPolicies { type } } }`}).
 		Expect().Status(http.StatusOK).JSON().Object().
@@ -83,85 +47,18 @@ func assertNotSignedUp(t *testing.T, r *repo.Container, email string) {
 	assert.ErrorIs(t, err, rerror.ErrNotFound, email)
 }
 
-func TestPolicySignup(t *testing.T) {
+func TestPolicySignup_RecordsNothing(t *testing.T) {
 	for _, useMongo := range []bool{false, true} {
 		t.Run(fmt.Sprintf("mongo=%v", useMongo), func(t *testing.T) {
-			testPolicySignup(t, useMongo)
+			testPolicySignupRecordsNothing(t, useMongo)
 		})
 	}
 }
 
-func testPolicySignup(t *testing.T, useMongo bool) {
-	now := time.Now().Truncate(time.Second)
-	e, r := StartServer(t, &app.Config{PolicyWebhookSecret: webhookSecret}, useMongo, seedRoles)
-	deliverPolicies(t, e, currentTosPayload(now, -2*time.Minute))
-	deliverPolicies(t, e, upcomingTosPayload(now))
-
-	t.Run("signup records the client", func(t *testing.T) {
-		signupGQL(e, "gql@example.com", policyList("tos", tosCurrent, "privacy", privacyCurrent)).NotContainsKey("errors")
-		uid := signedUp(t, r, "gql@example.com")
-		pendingOf(e, uid.String()).IsEmpty()
-
-		as := storedAcceptances(t, r, uid)
-		require.Len(t, as, 2)
-		for _, a := range as {
-			assert.Equal(t, policyClient, a.Client)
-		}
-	})
-
-	t.Run("signupOIDC with a body identity records nothing", func(t *testing.T) {
-		signupOIDCGQL(e, "oidc@example.com", policyList("tos", tosCurrent, "privacy", privacyCurrent)).NotContainsKey("errors")
-		uid := signedUp(t, r, "oidc@example.com")
-		pendingOf(e, uid.String()).Length().IsEqual(2)
-		assert.Empty(t, storedAcceptances(t, r, uid))
-	})
-
-	t.Run("REST signup", func(t *testing.T) {
-		signupREST(e, "rest@example.com", policyList("tos", tosCurrent, "privacy", privacyCurrent)).Status(http.StatusOK)
-		uid := signedUp(t, r, "rest@example.com")
-		pendingOf(e, uid.String()).IsEmpty()
-		as := storedAcceptances(t, r, uid)
-		require.Len(t, as, 2)
-		for _, a := range as {
-			assert.Equal(t, policyClient, a.Client)
-		}
-	})
-
-	t.Run("signup without policies leaves them pending", func(t *testing.T) {
-		signupGQL(e, "plain@example.com", nil).NotContainsKey("errors")
-		pendingOf(e, signedUp(t, r, "plain@example.com").String()).Length().IsEqual(2)
-	})
-
-	t.Run("a refused version creates no user", func(t *testing.T) {
-		for name, policies := range map[string][]map[string]string{
-			"stale":     policyList("tos", tosStale),
-			"unknown":   policyList("cookies", tosCurrent),
-			"malformed": policyList("tos", malformedVersion),
-		} {
-			signupGQL(e, "gql-"+name+"@example.com", policies).Value("errors").Array().NotEmpty()
-			signupOIDCGQL(e, "oidc-"+name+"@example.com", policies).Value("errors").Array().NotEmpty()
-			signupREST(e, "rest-"+name+"@example.com", policies).Status(http.StatusBadRequest)
-			for _, prefix := range []string{"gql-", "oidc-", "rest-"} {
-				assertNotSignedUp(t, r, prefix+name+"@example.com")
-			}
-		}
-		signupGQL(e, "stale@example.com", policyList("tos", tosStale)).Value("errors").Array().
-			Value(0).Object().Value("message").String().Contains("neither current nor upcoming")
-	})
-}
-
-func TestPolicySignup_OIDCRecordsPoliciesOnlyForIssuerIdentity(t *testing.T) {
-	for _, useMongo := range []bool{false, true} {
-		t.Run(fmt.Sprintf("mongo=%v", useMongo), func(t *testing.T) {
-			testPolicySignupOIDCFromIssuer(t, useMongo)
-		})
-	}
-}
-
-func testPolicySignupOIDCFromIssuer(t *testing.T, useMongo bool) {
+func testPolicySignupRecordsNothing(t *testing.T, useMongo bool) {
 	key, cleanup := installRealJWT(t)
 	defer cleanup()
-	const sub, email = "auth0|issuer-user", "issuer-user@example.com"
+	const sub, issuerEmail = "auth0|issuer-user", "issuer-user@example.com"
 	httpmock.RegisterResponder(http.MethodGet, jwtTestIssuer+".well-known/openid-configuration",
 		httpmock.NewJsonResponderOrPanic(http.StatusOK, map[string]string{
 			"issuer":            jwtTestIssuer,
@@ -169,48 +66,42 @@ func testPolicySignupOIDCFromIssuer(t *testing.T, useMongo bool) {
 			"userinfo_endpoint": jwtTestIssuer + "userinfo",
 		}))
 	httpmock.RegisterResponder(http.MethodGet, jwtTestIssuer+"userinfo",
-		httpmock.NewJsonResponderOrPanic(http.StatusOK, map[string]string{"sub": sub, "email": email, "name": "issuer-user"}))
+		httpmock.NewJsonResponderOrPanic(http.StatusOK, map[string]string{"sub": sub, "email": issuerEmail, "name": "issuer-user"}))
 
 	cfg := realAuthConfig()
 	cfg.PolicyWebhookSecret = webhookSecret
-	now := time.Now().Truncate(time.Second)
 	e, r := StartServer(t, cfg, useMongo, seedRoles)
-	deliverPolicies(t, e, currentTosPayload(now, -2*time.Minute))
-	deliverPolicies(t, e, upcomingTosPayload(now))
+	deliverPolicies(t, e, currentTosPayload(time.Now().Truncate(time.Second), -2*time.Minute))
+	policies := policyList("tos", tosCurrent, "privacy", privacyCurrent)
 
-	e.POST("/api/users/signup-oidc").
-		WithHeader("Authorization", "Bearer "+signTestToken(t, key, sub)).
-		WithHeader("Origin", policyOrigin).
-		WithHeader("User-Agent", policyUserAgent).
-		WithJSON(map[string]any{"policies": policyList("tos", tosUpcoming, "privacy", privacyCurrent)}).
-		Expect().Status(http.StatusOK)
+	t.Run("GraphQL refuses a policy list", func(t *testing.T) {
+		for query, in := range map[string]map[string]any{
+			signupMutation:     {"email": "gql@example.com", "name": "gql", "password": "StrongPassw0rd!", "policies": policies},
+			signupOIDCMutation: {"email": "gql@example.com", "name": "gql", "sub": "auth0|gql", "policies": policies},
+		} {
+			e.POST("/api/graphql").
+				WithJSON(GraphQLRequest{Query: query, Variables: map[string]any{"input": in}}).
+				Expect().Status(http.StatusUnprocessableEntity).JSON().Object().
+				Value("errors").Array().Value(0).Object().Value("message").String().Contains("unknown field")
+		}
+		assertNotSignedUp(t, r, "gql@example.com")
+	})
 
-	uid := signedUp(t, r, email)
-	as := storedAcceptances(t, r, uid)
-	require.Len(t, as, 2)
-	for _, a := range as {
-		assert.Equal(t, uid, a.UserID)
-		assert.Equal(t, policyClient, a.Client)
-	}
-}
+	t.Run("REST ignores a policy list", func(t *testing.T) {
+		e.POST("/api/users/signup").
+			WithJSON(map[string]any{"email": "rest@example.com", "name": "rest", "password": "StrongPassw0rd!", "policies": policies}).
+			Expect().Status(http.StatusOK)
+		e.POST("/api/users/signup-oidc").
+			WithHeader("Authorization", "Bearer "+signTestToken(t, key, sub)).
+			WithJSON(map[string]any{"policies": policies}).
+			Expect().Status(http.StatusOK)
 
-func TestPolicySignup_WithoutSecret(t *testing.T) {
-	e, r := StartServer(t, &app.Config{}, false, seedRoles)
-
-	signupGQL(e, "gql@example.com", policyList("tos", tosCurrent)).Value("errors").Array().
-		Value(0).Object().Value("message").String().Contains("policies not configured")
-	signupOIDCGQL(e, "oidc@example.com", policyList("tos", tosCurrent)).Value("errors").Array().
-		Value(0).Object().Value("message").String().Contains("policies not configured")
-	signupREST(e, "rest@example.com", policyList("tos", tosCurrent)).Status(http.StatusBadRequest).
-		JSON().Object().Value("message").String().Contains("policies not configured")
-	for _, email := range []string{"gql@example.com", "oidc@example.com", "rest@example.com"} {
-		assertNotSignedUp(t, r, email)
-	}
-
-	signupGQL(e, "empty@example.com", policyList()).NotContainsKey("errors")
-	signupOIDCGQL(e, "empty-oidc@example.com", nil).NotContainsKey("errors")
-	signupREST(e, "empty-rest@example.com", nil).Status(http.StatusOK)
-	signedUp(t, r, "empty@example.com")
+		for _, email := range []string{"rest@example.com", issuerEmail} {
+			uid := signedUp(t, r, email)
+			assert.Empty(t, storedAcceptances(t, r, uid), email)
+			pendingOf(e, uid.String()).Length().IsEqual(2)
+		}
+	})
 }
 
 func TestSignup_RejectsAnIDAlreadyInUse(t *testing.T) {
@@ -223,16 +114,15 @@ func TestSignup_RejectsAnIDAlreadyInUse(t *testing.T) {
 
 func testSignupRejectsAnIDAlreadyInUse(t *testing.T, useMongo bool) {
 	ctx := context.Background()
-	now := time.Now().Truncate(time.Second)
-	e, r := StartServer(t, &app.Config{PolicyWebhookSecret: webhookSecret}, useMongo, seedRoles)
-	deliverPolicies(t, e, currentTosPayload(now, -2*time.Minute))
+	e, r := StartServer(t, &app.Config{}, useMongo, seedRoles)
 
-	signupGQL(e, "existing@example.com", nil).NotContainsKey("errors")
+	e.POST("/api/users/signup").
+		WithJSON(map[string]any{"email": "existing@example.com", "name": "existing", "password": "StrongPassw0rd!"}).
+		Expect().Status(http.StatusOK)
 	existing := signedUp(t, r, "existing@example.com")
-	policies := policyList("tos", tosCurrent, "privacy", privacyCurrent)
 
 	gqlIn := func(email string) map[string]any {
-		return map[string]any{"id": existing.String(), "email": email, "name": email, "policies": policies}
+		return map[string]any{"id": existing.String(), "email": email, "name": email}
 	}
 	in := gqlIn("gql@example.com")
 	in["password"] = "StrongPassw0rd!"
@@ -251,17 +141,16 @@ func testSignupRejectsAnIDAlreadyInUse(t *testing.T, useMongo bool) {
 		Expect().Status(http.StatusOK).JSON().Object().Value("errors").Array().NotEmpty()
 
 	e.POST("/api/users/signup").
-		WithJSON(map[string]any{"id": existing.String(), "email": "rest@example.com", "name": "rest", "password": "StrongPassw0rd!", "policies": policies}).
+		WithJSON(map[string]any{"id": existing.String(), "email": "rest@example.com", "name": "rest", "password": "StrongPassw0rd!"}).
 		Expect().Status(http.StatusConflict)
 
 	e.POST("/api/users/signup-oidc").
-		WithJSON(map[string]any{"id": existing.String(), "email": "rest-oidc@example.com", "name": "rest-oidc", "sub": "auth0|rest-oidc", "policies": policies}).
+		WithJSON(map[string]any{"id": existing.String(), "email": "rest-oidc@example.com", "name": "rest-oidc", "sub": "auth0|rest-oidc"}).
 		Expect().Status(http.StatusConflict)
 
 	for _, email := range []string{"gql@example.com", "oidc@example.com", "rest@example.com", "rest-oidc@example.com"} {
 		assertNotSignedUp(t, r, email)
 	}
-	assert.Empty(t, storedAcceptances(t, r, existing))
 	ws, err := r.Workspace.FindByUser(ctx, existing)
 	require.NoError(t, err)
 	assert.Len(t, ws, 1)

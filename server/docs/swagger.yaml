@@ -358,10 +358,6 @@ definitions:
         type: string
       name:
         type: string
-      policies:
-        items:
-          $ref: '#/definitions/httpmodel.PolicyRefRequest'
-        type: array
       secret:
         type: string
       sub:
@@ -383,10 +379,6 @@ definitions:
         type: string
       password:
         type: string
-      policies:
-        items:
-          $ref: '#/definitions/httpmodel.PolicyRefRequest'
-        type: array
       secret:
         type: string
       theme:
@@ -1488,7 +1480,8 @@ paths:
       - application/json
       description: Each version must be the current or upcoming version of its type.
         Accepting a version the user already holds, or a lower one, records nothing.
-        Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset.
+        A user whose email address is not verified cannot accept. Returns 404 when
+        REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset.
       parameters:
       - description: versions to accept
         in: body
@@ -1509,11 +1502,20 @@ paths:
           schema:
             $ref: '#/definitions/internal.ErrorResponse'
         "401":
-          description: Unauthorized
+          description: no signed-in user, or sign_in_again when the identity provider
+            refuses the token
+          schema:
+            $ref: '#/definitions/internal.ErrorResponse'
+        "403":
+          description: email_not_verified or email_mismatch
           schema:
             $ref: '#/definitions/internal.ErrorResponse'
         "404":
           description: policies not configured
+          schema:
+            $ref: '#/definitions/internal.ErrorResponse'
+        "429":
+          description: too many email checks
           schema:
             $ref: '#/definitions/internal.ErrorResponse'
       security:
@@ -1589,9 +1591,6 @@ paths:
     post:
       consumes:
       - application/json
-      description: '`policies` lists the policy versions the user accepts. Each must
-        be the current or upcoming version of its type, and a non-empty list needs
-        REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET.'
       parameters:
       - description: signup fields
         in: body
@@ -1607,7 +1606,7 @@ paths:
           schema:
             $ref: '#/definitions/httpmodel.UserResponse'
         "400":
-          description: invalid fields, or a policy that cannot be accepted
+          description: Bad Request
           schema:
             $ref: '#/definitions/internal.ErrorResponse'
         "409":
@@ -1621,9 +1620,6 @@ paths:
     post:
       consumes:
       - application/json
-      description: '`policies` lists the policy versions the user accepts. Each must
-        be the current or upcoming version of its type, and a non-empty list needs
-        REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET.'
       parameters:
       - description: OIDC signup fields
         in: body
@@ -1639,7 +1635,7 @@ paths:
           schema:
             $ref: '#/definitions/httpmodel.UserResponse'
         "400":
-          description: invalid fields, or a policy that cannot be accepted
+          description: Bad Request
           schema:
             $ref: '#/definitions/internal.ErrorResponse'
       summary: Sign up via OIDC

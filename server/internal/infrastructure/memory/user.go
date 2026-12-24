@@ -4,6 +4,8 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearthx/rerror"
@@ -14,6 +16,8 @@ import (
 type User struct {
 	data *util.SyncMap[user.ID, *user.User]
 	err  error
+	// saving makes the check and the write of an update one step.
+	saving sync.Mutex
 }
 
 func NewUser() *User {
@@ -324,8 +328,44 @@ func (r *User) Save(_ context.Context, u *user.User) error {
 		return r.err
 	}
 
+	r.saving.Lock()
+	defer r.saving.Unlock()
 	r.data.Store(u.ID(), u)
 	return nil
+}
+
+func (r *User) ClaimVerification(_ context.Context, uid user.ID, v *user.Verification, now time.Time) (bool, error) {
+	return r.update(uid, func(u *user.User) bool {
+		return !u.Verification().IsVerified() && u.Verification().Expiration().Before(now)
+	}, func(u *user.User) { u.SetVerification(v) })
+}
+
+func (r *User) ExtendVerification(_ context.Context, uid user.ID, code string, expiration time.Time) (bool, error) {
+	return r.update(uid, func(u *user.User) bool {
+		return !u.Verification().IsVerified() && u.Verification().Code() == code
+	}, func(u *user.User) { u.SetVerification(user.VerificationFrom(code, expiration, false)) })
+}
+
+func (r *User) StorePasswordReset(_ context.Context, uid user.ID, email string, pr *user.PasswordReset) (bool, error) {
+	return r.update(uid, func(u *user.User) bool {
+		return u.Email() == email
+	}, func(u *user.User) { u.SetPasswordReset(pr) })
+}
+
+func (r *User) update(uid user.ID, matches func(*user.User) bool, set func(*user.User)) (bool, error) {
+	if r.err != nil {
+		return false, r.err
+	}
+	r.saving.Lock()
+	defer r.saving.Unlock()
+	u, ok := r.data.Load(uid)
+	if !ok || !matches(u) {
+		return false, nil
+	}
+	u = u.Clone()
+	set(u)
+	r.data.Store(uid, u)
+	return true, nil
 }
 
 func (r *User) Remove(_ context.Context, user user.ID) error {

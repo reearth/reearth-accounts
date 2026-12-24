@@ -12,6 +12,7 @@ package user
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 
 	usecasex "github.com/reearth/reearthx/usecasex"
 	gomock "go.uber.org/mock/gomock"
@@ -41,6 +42,21 @@ func (m *MockRepo) EXPECT() *MockRepoMockRecorder {
 	return m.recorder
 }
 
+// ClaimVerification mocks base method.
+func (m *MockRepo) ClaimVerification(ctx context.Context, uid ID, v *Verification, now time.Time) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimVerification", ctx, uid, v, now)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimVerification indicates an expected call of ClaimVerification.
+func (mr *MockRepoMockRecorder) ClaimVerification(ctx, uid, v, now any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimVerification", reflect.TypeOf((*MockRepo)(nil).ClaimVerification), ctx, uid, v, now)
+}
+
 // Create mocks base method.
 func (m *MockRepo) Create(arg0 context.Context, arg1 *User) error {
 	m.ctrl.T.Helper()
@@ -53,6 +69,21 @@ func (m *MockRepo) Create(arg0 context.Context, arg1 *User) error {
 func (mr *MockRepoMockRecorder) Create(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockRepo)(nil).Create), arg0, arg1)
+}
+
+// ExtendVerification mocks base method.
+func (m *MockRepo) ExtendVerification(ctx context.Context, uid ID, code string, expiration time.Time) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ExtendVerification", ctx, uid, code, expiration)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ExtendVerification indicates an expected call of ExtendVerification.
+func (mr *MockRepoMockRecorder) ExtendVerification(ctx, uid, code, expiration any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExtendVerification", reflect.TypeOf((*MockRepo)(nil).ExtendVerification), ctx, uid, code, expiration)
 }
 
 // FindAll mocks base method.
@@ -308,6 +339,21 @@ func (m *MockRepo) SearchByKeyword(arg0 context.Context, arg1 string) (List, err
 func (mr *MockRepoMockRecorder) SearchByKeyword(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SearchByKeyword", reflect.TypeOf((*MockRepo)(nil).SearchByKeyword), arg0, arg1)
+}
+
+// StorePasswordReset mocks base method.
+func (m *MockRepo) StorePasswordReset(ctx context.Context, uid ID, email string, pr *PasswordReset) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StorePasswordReset", ctx, uid, email, pr)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// StorePasswordReset indicates an expected call of StorePasswordReset.
+func (mr *MockRepoMockRecorder) StorePasswordReset(ctx, uid, email, pr any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StorePasswordReset", reflect.TypeOf((*MockRepo)(nil).StorePasswordReset), ctx, uid, email, pr)
 }
 
 // MockQuery is a mock of Query interface.

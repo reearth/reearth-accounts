@@ -27,6 +27,8 @@ import (
 )
 
 type OpenIDConfiguration struct {
+	Issuer           string `json:"issuer"`
+	JWKSURI          string `json:"jwks_uri"`
 	UserinfoEndpoint string `json:"userinfo_endpoint"`
 }
 
@@ -36,7 +38,21 @@ type UserInfo struct {
 	Nickname string `json:"nickname"`
 	Email    string `json:"email"`
 	Error    string `json:"error"`
+	// EmailVerified is nil when the issuer does not send it.
+	EmailVerified *looseBool `json:"email_verified"`
 }
+
+// looseBool reads true and "true" as true and any other value as false. Some
+// issuers send email_verified as text, which must not fail the whole answer.
+type looseBool bool
+
+func (b *looseBool) UnmarshalJSON(data []byte) error {
+	*b = looseBool(strings.EqualFold(strings.Trim(string(data), `"`), "true"))
+	return nil
+}
+
+// errUserInfoRefused means the issuer does not accept the access token.
+var errUserInfoRefused = rerror.NewE(i18n.T("could not get user info"))
 
 var oidcHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
@@ -44,12 +60,8 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 	if err := i.verifySignupSecret(param.Secret); err != nil {
 		return nil, err
 	}
-	plan, err := i.policy.planSignup(ctx, param.Policies)
-	if err != nil {
-		return nil, err
-	}
 
-	u, err := Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
+	return Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
 		applog.Debug(ctx, "[Signup] Inside transaction")
 		// Check for duplicate email
 		eu, err := i.repos.User.FindByEmail(ctx, param.Email)
@@ -125,26 +137,16 @@ func (i *User) Signup(ctx context.Context, param interfaces.SignupParam) (*user.
 
 		return u, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	i.policy.tryAcceptAtSignup(ctx, u.ID(), plan, param.Client)
-	return u, nil
 }
 
 func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam) (*user.User, error) {
 	if err := i.verifySignupSecret(param.Secret); err != nil {
 		return nil, err
 	}
-	plan, err := i.policy.planSignup(ctx, param.Policies)
-	if err != nil {
-		return nil, err
-	}
 
 	sub := param.Sub
 	name := param.Name
 	email := param.Email
-	fromIssuer := false
 	if sub == "" || email == "" {
 		ui, err := i.getUserInfoFromISS(ctx, param.Issuer, param.AccessToken)
 		if err != nil {
@@ -152,10 +154,9 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 		}
 		sub = ui.Sub
 		email = ui.Email
-		fromIssuer = true
 	}
 
-	u, err := Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
+	return Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
 		eu, err := i.repos.User.FindByEmail(ctx, email)
 		if err != nil && !errors.Is(err, rerror.ErrNotFound) {
 			return nil, err
@@ -219,13 +220,6 @@ func (i *User) SignupOIDC(ctx context.Context, param interfaces.SignupOIDCParam)
 
 		return u, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	if fromIssuer {
-		i.policy.tryAcceptAtSignup(ctx, u.ID(), plan, param.Client)
-	}
-	return u, nil
 }
 
 func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserParam) (*user.User, error) {
@@ -421,7 +415,7 @@ func (i *User) getUserInfoFromISS(ctx context.Context, iss, accessToken string) 
 	}
 
 	var u string
-	c, err := getOpenIDConfiguration(ctx, iss)
+	c, err := getOpenIDConfiguration(ctx, oidcHTTPClient, iss)
 	if err != nil {
 		u2 := issToURL(iss, "/userinfo")
 		if u2 == nil {
@@ -434,7 +428,7 @@ func (i *User) getUserInfoFromISS(ctx context.Context, iss, accessToken string) 
 	return getUserInfo(ctx, u, accessToken)
 }
 
-func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfiguration, err error) {
+func getOpenIDConfiguration(ctx context.Context, client *http.Client, iss string) (c OpenIDConfiguration, err error) {
 	WKUrl := issToURL(iss, "/.well-known/openid-configuration")
 	if WKUrl == nil {
 		err = rerror.NewE(i18n.T("invalid iss"))
@@ -451,7 +445,7 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 		return
 	}
 
-	res, err2 := oidcHTTPClient.Do(req)
+	res, err2 := client.Do(req)
 	if err2 != nil {
 		err = err2
 		return
@@ -475,6 +469,27 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 }
 
 func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err error) {
+	ui, err = requestUserInfo(ctx, oidcHTTPClient, url, accessToken)
+	if err != nil {
+		return
+	}
+	if ui.Error != "" {
+		err = fmt.Errorf("could not get user info: %s", ui.Error)
+		return
+	}
+	if ui.Sub == "" {
+		err = fmt.Errorf("could not get user info: invalid response")
+		return
+	}
+	if ui.Email == "" {
+		err = fmt.Errorf("could not get user info: email scope missing")
+		return
+	}
+
+	return
+}
+
+func requestUserInfo(ctx context.Context, client *http.Client, url, accessToken string) (ui UserInfo, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -486,7 +501,7 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 	}
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
-	res, err2 := oidcHTTPClient.Do(req)
+	res, err2 := client.Do(req)
 	if err2 != nil {
 		err = err2
 		return
@@ -496,6 +511,10 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 		_ = res.Body.Close()
 	}()
 
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		err = errUserInfoRefused
+		return
+	}
 	if res.StatusCode != http.StatusOK {
 		err = rerror.NewE(i18n.T("could not get user info"))
 		return
@@ -503,19 +522,6 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 
 	if err2 := json.NewDecoder(res.Body).Decode(&ui); err2 != nil {
 		err = fmt.Errorf("could not get user info: %w", err2)
-		return
-	}
-
-	if ui.Error != "" {
-		err = fmt.Errorf("could not get user info: %s", ui.Error)
-		return
-	}
-	if ui.Sub == "" {
-		err = fmt.Errorf("could not get user info: invalid response")
-		return
-	}
-	if ui.Email == "" {
-		err = fmt.Errorf("could not get user info: email scope missing")
 		return
 	}
 
@@ -598,64 +604,98 @@ func (i *User) findOrCreateRole(ctx context.Context, roleName string, mockAuth b
 	return nil, err
 }
 
+const (
+	verificationClaim  = 5 * time.Minute
+	verificationWindow = 24 * time.Hour
+)
+
 func (i *User) CreateVerification(ctx context.Context, email string) error {
-	defer i.holdAnonMailResponse(ctx, time.Now(), mail.KindVerificationResend)
-	var idpAuth gateway.Authenticator
-	var target gateway.VerificationTarget
-	var found *user.ID
+	start := time.Now()
+	defer i.holdAnonMailResponse(ctx, start, mail.KindVerificationResend)
 
-	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
-		u, err := i.repos.User.FindByEmail(ctx, email)
-		if errors.Is(err, rerror.ErrNotFound) {
-			applog.Info(ctx, "verification for unknown email")
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		found = u.ID().Ref()
-
-		if u.Verification().IsVerified() {
-			applog.Warn(ctx, "user is already verified")
-			return nil
-		}
-
-		if !u.Verification().IsExpired() {
-			applog.Warn(ctx, "user verification is not expired")
-			return nil
-		}
-
-		vr := user.NewVerification()
-		u.SetVerification(vr)
-
-		if err = i.repos.User.Save(ctx, u); err != nil {
-			return err
-		}
-
-		for _, a := range u.Auths() {
-			auth := i.gateways.AuthenticatorFor(a.Provider)
-			if auth == nil {
-				continue
-			}
-			idpAuth = auth
-			target = gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: a.Sub, UserID: u.ID()}
-			break
-		}
-
-		return nil
-	}); err != nil {
-		if found == nil {
-			return err
-		}
-		applog.Error(ctx, "verification not created", applog.UserID(*found), applog.MailKind(mail.KindVerificationResend))
+	u, err := i.repos.User.FindByEmail(ctx, email)
+	if errors.Is(err, rerror.ErrNotFound) {
+		applog.Info(ctx, "verification for unknown email")
 		return nil
 	}
-
-	if idpAuth != nil {
-		if err := idpAuth.ResendVerificationEmail(ctx, target); err != nil {
-			applog.Error(ctx, "verification resend failed", applog.UserID(target.UserID), applog.MailKind(mail.KindVerificationResend))
-		}
+	if err != nil {
+		return err
 	}
-
+	if idp, sub := i.verificationSender(u); idp != nil {
+		i.resendVerification(ctx, start, u, idp, sub)
+	}
 	return nil
+}
+
+// resendVerification claims the mail before it sends, so of two requests only
+// one sends. A failed send leaves the claim, and the next try is possible when
+// it runs out. Everything ends before the response floor, also when the client
+// hangs up, so no send is left behind when the instance stops after the answer.
+func (i *User) resendVerification(ctx context.Context, start time.Time, u *user.User, idp gateway.Authenticator, sub string) {
+	limit := i.anonMailFloor
+	if limit <= 0 {
+		limit = cleanupTimeout
+	}
+	ctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), start.Add(limit))
+	defer cancel()
+	sendCtx, cancelSend := context.WithDeadline(ctx, start.Add(limit*4/5))
+	defer cancelSend()
+	fields := []applog.Field{applog.UserID(u.ID()), applog.MailKind(mail.KindVerificationResend)}
+
+	now := i.now()
+	code := user.GenerateVerificationCode()
+	claimed, err := i.repos.User.ClaimVerification(sendCtx, u.ID(), user.VerificationFrom(code, now.Add(verificationClaim), false), now)
+	if err != nil {
+		applog.Error(ctx, "verification resend not claimed", fields...)
+		return
+	}
+	if !claimed {
+		applog.Info(ctx, "verification resend not needed yet", fields...)
+		return
+	}
+	target := gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: sub, UserID: u.ID()}
+	if err := endWith(sendCtx, func() error { return idp.ResendVerificationEmail(sendCtx, target) }); err != nil {
+		if sendCtx.Err() != nil {
+			applog.Error(ctx, "verification resend stopped at the time limit", append(fields, applog.DurationMS(time.Since(start)))...)
+			return
+		}
+		applog.Error(ctx, "verification resend failed", fields...)
+		return
+	}
+	if _, err := i.repos.User.ExtendVerification(ctx, u.ID(), code, now.Add(verificationWindow)); err != nil {
+		applog.Error(ctx, "verification window not saved", fields...)
+	}
+}
+
+// endWith returns when ctx ends even if f does not watch ctx, for example while
+// it waits for a lock.
+func endWith(ctx context.Context, f func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- f() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// verificationSender picks the login that gets the verification mail. A login
+// whose provider has an authenticator of its own comes before one that Auth0
+// brokers, such as samlp| or google-oauth2|.
+func (i *User) verificationSender(u *user.User) (gateway.Authenticator, string) {
+	for _, a := range u.Auths() {
+		if idp := i.gateways.AuthenticatorFor(a.Provider); idp != nil {
+			return idp, a.Sub
+		}
+	}
+	for _, a := range u.Auths() {
+		if a.Provider == "" || a.IsReearth() {
+			continue
+		}
+		if idp := i.gateways.AuthenticatorFor(user.ProviderAuth0); idp != nil {
+			return idp, a.Sub
+		}
+	}
+	return nil, ""
 }

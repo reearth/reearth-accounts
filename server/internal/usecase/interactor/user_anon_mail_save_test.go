@@ -22,8 +22,12 @@ type failingSaveUserRepo struct {
 	*memory.User
 }
 
-func (failingSaveUserRepo) Save(context.Context, *user.User) error {
-	return errors.New("write conflict")
+func (failingSaveUserRepo) StorePasswordReset(context.Context, user.ID, string, *user.PasswordReset) (bool, error) {
+	return false, errors.New("write conflict")
+}
+
+func (failingSaveUserRepo) ClaimVerification(context.Context, user.ID, *user.Verification, time.Time) (bool, error) {
+	return false, errors.New("write conflict")
 }
 
 func TestUser_AnonMailRequestsHideFailuresAfterTheAccountIsFound(t *testing.T) {
@@ -67,7 +71,7 @@ func TestUser_AnonMailRequestsHideFailuresAfterTheAccountIsFound(t *testing.T) {
 			require.NoError(t, tt.call(uc, context.Background(), tt.email))
 
 			assert.Empty(t, m.Envelopes())
-			assert.False(t, idp.resendVerificationEmailCalled)
+			assert.False(t, idp.resendVerificationEmailCalled, "no send without a claim")
 			assert.Contains(t, logs.String(), "ERROR")
 			assert.Contains(t, logs.String(), tt.userID.String())
 			assert.NotContains(t, logs.String(), tt.email)

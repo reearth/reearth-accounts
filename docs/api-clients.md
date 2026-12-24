@@ -311,7 +311,7 @@ Three fields on `Me` hold the user's policy state:
 
 A `PolicyVersion` has `type`, `version`, `title`, `url`, `effectiveDate`, and `required`. The `title` and `url` are in the user's language. The `url` can be `null`. A `PolicyAcceptance` has `type`, `version`, and `acceptedAt`.
 
-The mutation `acceptPolicies(input: [PolicyAcceptanceInput!]!)` records an acceptance. Each input item is `{type, version}`. The payload has `me`, so you can read the new policy state in the same call. Each version must be the current or the upcoming version of its type. If the user already holds that version or a higher one, accounts records nothing and the call succeeds.
+The mutation `acceptPolicies(input: [PolicyAcceptanceInput!]!)` records an acceptance. Each input item is `{type, version}`. The payload has `me`, so you can read the new policy state in the same call. Each version must be the current or the upcoming version of its type. If the user already holds that version or a higher one, accounts records nothing and the call succeeds. Otherwise the user's email address must be verified, as [Verified email address](#verified-email-address) describes.
 
 REST has the same two operations:
 
@@ -330,7 +330,28 @@ These rules apply:
 - **Send the acceptance from the user's browser.** Call `acceptPolicies` or the REST accept route from the page where the user accepts, with the user's token. The page's origin must be in `REEARTH_ACCOUNTS_ORIGINS`, or the browser blocks the call.
 - **Do not send the acceptance from a backend.** The record is the evidence that this user accepted. With each acceptance, accounts stores the `Origin` header and the `User-Agent` header of the request that reaches it. If a backend sends the request, the record describes the backend and not the user. Accounts does not detect this, because the backend uses the user's own token.
 - **Expect empty lists when the feature is off.** A deployment without the policy webhook secret has no policies. The three lists are then empty. `acceptPolicies` fails with `policies not configured`, and the REST accept route answers `404`.
-- **Decide what a pending policy means for your product.** Accounts never refuses a request because a policy is pending. When `pendingPolicies` is not empty, your product decides what to do, for example to show the policy and ask the user to accept it before the user continues.
+- **Send the user to Dashboard for a pending policy.** Accounts never refuses a request because a policy is pending. When `pendingPolicies` is not empty, send the user to Dashboard's consent screen (ADR-0004 decision 8).
+
+### Verified email address
+
+Accounts records an acceptance only for a user whose email address is verified. One of these must be true:
+
+- Accounts has marked the address verified, for example because the user opened the link in the verification mail.
+- The user signed in through a login provider that gives the same address, ignoring case, and does not send `email_verified: false`. Accounts reads the token first. When the token lacks `email` or `email_verified`, accounts asks the `userinfo` endpoint that the issuer publishes, with the user's token. A password that accounts keeps itself does not count as a login provider.
+
+Request the scopes `openid email profile` for the token. Without `email`, the provider gives no address, and the answer is `email_mismatch`.
+
+If the token does not carry both `email` and `email_verified`, the issuer's `userinfo` endpoint must accept the token that you send to accounts. An issuer can refuse a token without `openid`, or a token whose audience is accounts. A new sign-in then gives `sign_in_again` again. Add the missing scope, or set up the issuer to put both claims in the token.
+
+When accounts refuses, it records nothing and the policies stay pending. REST sends the text below as `message`. GraphQL sends it as the error message, with the code in `extensions.code`.
+
+| REST status | Message | GraphQL code | What to do |
+|---|---|---|---|
+| `403` | `email_not_verified` | `EMAIL_NOT_VERIFIED` | Ask the user to verify the address. Then refresh the token and try again. |
+| `403` | `email_mismatch` | `EMAIL_MISMATCH` | The provider gives another address, or none. Verifying does not help. Ask the user to sign in with the matching login or to contact support. |
+| `401` | `sign_in_again` | `SIGN_IN_AGAIN` | The issuer refused the token, or the token cannot be used for this check. Ask the user to sign in again. If the answer stays the same, the scopes or the issuer's setup are the cause, as described above. |
+| `429` | `too many email checks; retry later` | `RATE_LIMITED` | Accounts limits how often one user's calls reach the issuer. Wait a minute. See [Rate limits](#rate-limits). |
+| `500` | `internal server error` in REST, `internal` in GraphQL | `INTERNAL` | The issuer failed, gave an answer that accounts cannot trust, or did not answer in 3 seconds. Try again. |
 
 ## Move an existing caller
 
@@ -416,14 +437,14 @@ The GraphQL gate checks every root field of the operation before any resolver ru
 | `403` | `{"status":403,"message":"forbidden","description":"forbidden: this route is not open to client tokens"}` | REST only. The route is not open to your subject kind. |
 | `403` | `{"errors":[{"message":"this operation is not open to client tokens","extensions":{"code":"FORBIDDEN"}}],"data":null}` | GraphQL only. A root field of the operation is not open to your subject kind. |
 | `400` | An error with the code `TOO_MANY_MAIL_REQUESTS`. | GraphQL only. One operation asks for more than one of `createVerification` and `startPasswordReset`. See [Rate limits](#rate-limits). |
-| `429` | REST: `{"status":429,"message":"too many user lookups; retry later",...}`, or the message `too many verification or password-reset requests; retry later`. GraphQL: an error with the code `RATE_LIMITED`. | Too many user lookups, on a deployment that enforces the limit, or too many verification or password-reset requests from one IP address. See [Rate limits](#rate-limits). |
+| `429` | REST: `{"status":429,"message":"too many user lookups; retry later",...}`, or the message `too many verification or password-reset requests; retry later` or `too many email checks; retry later`. GraphQL: an error with the code `RATE_LIMITED`. For the email checks, GraphQL answers with HTTP `200`. | Too many user lookups, on a deployment that enforces the limit, too many verification or password-reset requests from one IP address, or too many email checks for one user. See [Rate limits](#rate-limits). |
 | `500` | `{"message":"Something went wrong while checking the JWT."}` | The `Authorization` header is not `Bearer <token>`. |
 
 Accounts gives the same `401` for every client refusal, so the response does not say which check failed. The accounts log records a reason code with your client ID. Ask the operator for it.
 
 Other GraphQL errors, such as a permission error inside a resolver, come back with HTTP `200` and an `errors` array.
 
-Decide on the HTTP status and `extensions.code`, not the error text.
+Decide on the HTTP status and `extensions.code`, not the error text. The one exception is the REST accept route: its two `403` answers differ only in `message`, so read `email_not_verified` and `email_mismatch` there. Those texts do not change.
 
 ### Rate limits
 
@@ -434,6 +455,10 @@ All calls with one client token share one bucket, keyed by the issuer and the cl
 By default the limit only logs. Accounts writes a warning for each lookup over the budget, and no call gets `429`. A deployment that turns enforcement on refuses those lookups with `429`. The default budget refills at 120 lookups a minute with a burst of 60, on each accounts instance, and the deployment can change both numbers. The response has no `Retry-After` header. On a `429`, back off and retry.
 
 Accounts also limits requests for a verification or password-reset mail (`createVerification` and `startPasswordReset`, and the REST routes `POST /api/users/verifications` and `POST /api/users/password-reset/start`). They share one bucket for each IP address, with or without a token. This limit refuses by default with `429`: the budget refills at 10 requests a minute with a burst of 5, on each accounts instance, and the deployment can change both numbers. Both limits count an IPv6 address by its /64 prefix, so addresses in one /64 share a bucket. A deployment on a managed platform (Cloud Run or Kubernetes) that lists no trusted proxies only logs requests over this budget, as the user-lookup limit does by default, until it sets them. A GraphQL operation can ask for only one of the two mutations. Accounts refuses an operation with more with `400` and the code `TOO_MANY_MAIL_REQUESTS`, and runs none of them.
+
+A verification mail also has a wait for each user. After the provider accepts a mail, `createVerification` sends no other for 24 hours. If the provider refuses the mail or takes too long, the next `createVerification` can send one after 5 minutes. A mail that took too long can still arrive, so a user can get two. The answer is the same in every case, so tell the user that an earlier mail can still be valid.
+
+When a user accepts a policy, accounts limits the email checks that reach the user's issuer: 6 a minute with a burst of 5 for each user, on each accounts instance. This limit always refuses, and the deployment cannot change it. A check that the stored mark or the token decides does not count.
 
 GraphQL operations also have a complexity limit and a depth limit, 6000 and 10 by default.
 

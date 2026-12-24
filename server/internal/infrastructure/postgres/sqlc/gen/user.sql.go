@@ -10,6 +10,27 @@ import (
 	"time"
 )
 
+const userClaimVerification = `-- name: UserClaimVerification :execrows
+UPDATE users SET verification = $1
+WHERE id = $2
+  AND NOT COALESCE((verification ->> 'verified')::boolean, false)
+  AND COALESCE((verification ->> 'expiration')::timestamptz < $3::timestamptz, true)
+`
+
+type UserClaimVerificationParams struct {
+	Verification []byte
+	ID           string
+	Now          time.Time
+}
+
+func (q *Queries) UserClaimVerification(ctx context.Context, arg UserClaimVerificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, userClaimVerification, arg.Verification, arg.ID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const userDelete = `-- name: UserDelete :exec
 DELETE FROM users WHERE id = $1
 `
@@ -17,6 +38,27 @@ DELETE FROM users WHERE id = $1
 func (q *Queries) UserDelete(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, userDelete, id)
 	return err
+}
+
+const userExtendVerification = `-- name: UserExtendVerification :execrows
+UPDATE users SET verification = jsonb_set(verification, '{expiration}', to_jsonb($1::timestamptz))
+WHERE id = $2
+  AND verification ->> 'code' = $3::text
+  AND NOT COALESCE((verification ->> 'verified')::boolean, false)
+`
+
+type UserExtendVerificationParams struct {
+	Expiration time.Time
+	ID         string
+	Code       string
+}
+
+func (q *Queries) UserExtendVerification(ctx context.Context, arg UserExtendVerificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, userExtendVerification, arg.Expiration, arg.ID, arg.Code)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const userFindAll = `-- name: UserFindAll :many
@@ -378,6 +420,26 @@ func (q *Queries) UserInsert(ctx context.Context, arg UserInsertParams) error {
 		arg.DeletedAt,
 	)
 	return err
+}
+
+const userStorePasswordReset = `-- name: UserStorePasswordReset :execrows
+UPDATE users SET password_reset = $1
+WHERE id = $2 AND lower(email) = lower($3::text)
+`
+
+type UserStorePasswordResetParams struct {
+	PasswordReset []byte
+	ID            string
+	Email         string
+}
+
+// Compares the address as UserFindByEmail does.
+func (q *Queries) UserStorePasswordReset(ctx context.Context, arg UserStorePasswordResetParams) (int64, error) {
+	result, err := q.db.Exec(ctx, userStorePasswordReset, arg.PasswordReset, arg.ID, arg.Email)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const userUpsert = `-- name: UserUpsert :exec

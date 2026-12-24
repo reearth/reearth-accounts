@@ -106,6 +106,7 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 		}
 	}
 
+	emailChecks := ratelimit.NewEmailChecks()
 	usecaseMiddleware := UsecaseMiddleware(
 		cfg.Repos,
 		cfg.Gateways,
@@ -116,6 +117,13 @@ func initEcho(ctx context.Context, cfg *ServerConfig, runner *maintenance.Runner
 			AllowedISS:            allowedISS,
 			AnonMailResponseFloor: cfg.Config.AnonMailResponseFloor,
 			AuthSrvUIDomain:       cfg.Config.HostWeb,
+			EmailCheck: interactor.NewEmailCheck(interactor.EmailCheckConfig{
+				AllowedISS: allowedISS,
+				AllowIssuerCall: func(ctx context.Context, uid user.ID) bool {
+					return emailChecks.Allow(ctx, "user:"+uid.String(), "acceptPolicies", 1)
+				},
+				Off: cfg.Config.Mock_Auth,
+			}),
 			MFARecoveryMaxAuthAge: cfg.Config.MFARecoveryMaxAuthAge,
 			PolicySecret:          legal.NewSecret(cfg.Config.PolicyWebhookSecret),
 			SignupSecret:          cfg.Config.SignupSecret,

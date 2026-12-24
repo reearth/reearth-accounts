@@ -133,6 +133,17 @@ func TestCIP_ResendVerificationEmail(t *testing.T) {
 	assert.Contains(t, sent[0].Message.HTML(), `href="https://verify.example/u@example.com"`)
 }
 
+func TestCIP_ResendVerificationEmail_FailsWithoutAMailProvider(t *testing.T) {
+	fake := &fakeAuthClient{
+		getUser: func(_ context.Context, uid string) (*fbauth.UserRecord, error) {
+			return &fbauth.UserRecord{UserInfo: &fbauth.UserInfo{UID: uid, Email: "u@example.com"}}, nil
+		},
+	}
+	a := &Authenticator{client: fake, mail: &mailprovider.Mock{NoProvider: true}}
+
+	assert.Error(t, a.ResendVerificationEmail(context.Background(), gateway.VerificationTarget{Sub: "uid-1", UserID: id.NewUserID()}))
+}
+
 func TestCIP_ResendVerificationEmail_HTMLEscapesLink(t *testing.T) {
 	// Treat the verification URL as untrusted: any quote/angle bracket must be
 	// escaped before being embedded into the href attribute of the HTML body.

@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearthx/rerror"
@@ -185,6 +186,30 @@ func (u MultiUser) Save(ctx context.Context, usr *user.User) error {
 	return u.first(func(r user.Repo) error {
 		return r.Save(ctx, usr)
 	})
+}
+
+func (u MultiUser) ClaimVerification(ctx context.Context, uid user.ID, v *user.Verification, now time.Time) (ok bool, err error) {
+	err = u.first(func(r user.Repo) error {
+		ok, err = r.ClaimVerification(ctx, uid, v, now)
+		return err
+	})
+	return ok, err
+}
+
+func (u MultiUser) ExtendVerification(ctx context.Context, uid user.ID, code string, expiration time.Time) (ok bool, err error) {
+	err = u.first(func(r user.Repo) error {
+		ok, err = r.ExtendVerification(ctx, uid, code, expiration)
+		return err
+	})
+	return ok, err
+}
+
+func (u MultiUser) StorePasswordReset(ctx context.Context, uid user.ID, email string, pr *user.PasswordReset) (ok bool, err error) {
+	err = u.first(func(r user.Repo) error {
+		ok, err = r.StorePasswordReset(ctx, uid, email, pr)
+		return err
+	})
+	return ok, err
 }
 
 func (u MultiUser) Remove(ctx context.Context, id user.ID) error {

@@ -15,6 +15,7 @@ type ContainerConfig struct {
 	AllowedISS            []string
 	AnonMailResponseFloor time.Duration
 	AuthSrvUIDomain       string
+	EmailCheck            *EmailCheck
 	MFARecoveryMaxAuthAge time.Duration
 	PolicySecret          legal.Secret
 	SignupSecret          string
@@ -29,12 +30,15 @@ func NewContainer(
 	config ContainerConfig,
 ) interfaces.Container {
 	cerbos := NewCerbos(r, cerbosAdapter)
-	policy := NewPolicy(r, config.PolicySecret, catalog)
+	var policyOpts []PolicyOption
+	if config.EmailCheck != nil {
+		policyOpts = append(policyOpts, WithEmailCheck(config.EmailCheck))
+	}
+	policy := NewPolicy(r, config.PolicySecret, catalog, policyOpts...)
 	u := NewUser(r, acg, cerbos, config.SignupSecret, config.AuthSrvUIDomain,
 		WithAllowedISS(config.AllowedISS...),
 		WithAnonMailResponseFloor(config.AnonMailResponseFloor),
 		WithMFARecoveryMaxAuthAge(config.MFARecoveryMaxAuthAge),
-		WithPolicy(policy),
 	)
 	return interfaces.Container{
 		Cerbos:      cerbos,

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	httpexpect "github.com/gavv/httpexpect/v2"
 	"github.com/reearth/reearth-accounts/server/internal/app"
@@ -987,37 +988,20 @@ func TestUpdateUserOfWorkspace_WriterCannotSelfPromoteToOwner(t *testing.T) {
 }
 
 func TestVerifyUser(t *testing.T) {
-	e, r := StartServer(t, &app.Config{}, true, baseSeederUser)
+	const code = "verification-code"
+	e, r := StartServer(t, &app.Config{}, true, func(ctx context.Context, r *repo.Container) error {
+		if err := baseSeederUser(ctx, r); err != nil {
+			return err
+		}
+		u, err := r.User.FindByID(ctx, uId)
+		if err != nil {
+			return err
+		}
+		u.SetVerification(user.VerificationFrom(code, time.Now().Add(time.Hour), false))
+		return r.User.Save(ctx, u)
+	})
 
 	email := "e2e@e2e.com"
-	query1 := `mutation($input: CreateVerificationInput!) {
-		createVerification(input: $input)
-	}`
-	vars1 := map[string]interface{}{
-		"input": map[string]interface{}{
-			"email": email,
-		},
-	}
-	request1 := GraphQLRequest{
-		Query:     query1,
-		Variables: vars1,
-	}
-	jsonData1, err := json.Marshal(request1)
-	if err != nil {
-		assert.NoError(t, err)
-	}
-	e.POST("/api/graphql").
-		WithHeader("authorization", "Bearer test").
-		WithHeader("Content-Type", "application/json").
-		WithHeader("X-Reearth-Debug-User", uId.String()).
-		WithBytes(jsonData1).
-		Expect().Status(http.StatusOK).
-		JSON().Object().Value("data").Object().Value("createVerification").Boolean().IsTrue()
-
-	u, err := r.User.FindByID(context.Background(), uId)
-	assert.NoError(t, err)
-	assert.NotNil(t, u.Verification())
-	code := u.Verification().Code()
 
 	query2 := `mutation($input: VerifyUserInput!) {
 		verifyUser(input: $input) {

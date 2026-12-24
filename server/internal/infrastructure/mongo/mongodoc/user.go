@@ -49,29 +49,26 @@ type UserMetadataDoc struct {
 	Theme       string `json:"theme" jsonschema:"description=Theme metadata. Default: \"\""`
 }
 
+func NewUserVerification(v *user.Verification) *UserVerificationDoc {
+	if v == nil {
+		return nil
+	}
+	return &UserVerificationDoc{Code: v.Code(), Expiration: v.Expiration(), Verified: v.IsVerified()}
+}
+
+func NewPasswordReset(pr *user.PasswordReset) *PasswordResetDocument {
+	if pr == nil {
+		return nil
+	}
+	return &PasswordResetDocument{Token: pr.Token, CreatedAt: pr.CreatedAt}
+}
+
 func NewUser(user *user.User) (*UserDocument, string) {
 	id := user.ID().String()
 	auths := user.Auths()
 	authsdoc := make([]string, 0, len(auths))
 	for _, a := range auths {
 		authsdoc = append(authsdoc, a.Sub)
-	}
-	var v *UserVerificationDoc
-	if user.Verification() != nil {
-		v = &UserVerificationDoc{
-			Code:       user.Verification().Code(),
-			Expiration: user.Verification().Expiration(),
-			Verified:   user.Verification().IsVerified(),
-		}
-	}
-	pwdReset := user.PasswordReset()
-
-	var pwdResetDoc *PasswordResetDocument
-	if pwdReset != nil {
-		pwdResetDoc = &PasswordResetDocument{
-			Token:     pwdReset.Token,
-			CreatedAt: pwdReset.CreatedAt,
-		}
 	}
 
 	metadataDoc := UserMetadataDoc{
@@ -95,9 +92,9 @@ func NewUser(user *user.User) (*UserDocument, string) {
 		LatestLogoutAt: user.LatestLogoutAt(),
 		Subs:           authsdoc,
 		Workspace:      user.Workspace().String(),
-		Verification:   v,
+		Verification:   NewUserVerification(user.Verification()),
 		Password:       user.Password(),
-		PasswordReset:  pwdResetDoc,
+		PasswordReset:  NewPasswordReset(user.PasswordReset()),
 		Metadata:       metadataDoc,
 		UpdatedAt:      updatedAt,
 		DeletedAt:      user.DeletedAt(),

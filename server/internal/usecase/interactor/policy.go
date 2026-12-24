@@ -16,16 +16,29 @@ import (
 
 type Policy struct {
 	catalog *PolicyCatalog
+	emails  *EmailCheck
 	now     func() time.Time
 	repos   *repo.Container
 	secret  legal.Secret
 }
 
-func NewPolicy(r *repo.Container, secret legal.Secret, catalog *PolicyCatalog) *Policy {
-	return &Policy{catalog: catalog, now: time.Now, repos: r, secret: secret}
+type PolicyOption func(*Policy)
+
+// WithEmailCheck sets the check that Accept makes. Without it, only the stored
+// flag verifies a user.
+func WithEmailCheck(c *EmailCheck) PolicyOption {
+	return func(p *Policy) { p.emails = c }
 }
 
-func (p *Policy) Accept(ctx context.Context, in []legal.RefInput, client legal.Client, op *workspace.Operator) (*user.User, error) {
+func NewPolicy(r *repo.Container, secret legal.Secret, catalog *PolicyCatalog, opts ...PolicyOption) *Policy {
+	p := &Policy{catalog: catalog, emails: NewEmailCheck(EmailCheckConfig{}), now: time.Now, repos: r, secret: secret}
+	for _, opt := range opts {
+		opt(p)
+	}
+	return p
+}
+
+func (p *Policy) Accept(ctx context.Context, in []legal.RefInput, client legal.Client, login interfaces.Login, op *workspace.Operator) (*user.User, error) {
 	if !p.secret.Enabled() {
 		return nil, legal.ErrNotConfigured
 	}
@@ -40,6 +53,15 @@ func (p *Policy) Accept(ctx context.Context, in []legal.RefInput, client legal.C
 	plan, err := p.plan(ctx, held, in)
 	if err != nil {
 		return nil, err
+	}
+	if len(plan.refs) > 0 {
+		u, err := p.repos.User.FindByID(ctx, uid)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.emails.Verify(ctx, u, login); err != nil {
+			return nil, err
+		}
 	}
 	return p.record(ctx, uid, plan, client)
 }
@@ -85,15 +107,6 @@ func (p *Policy) ReceiveWebhook(ctx context.Context, r io.Reader, signature stri
 	return res, err
 }
 
-func (p *Policy) tryAcceptAtSignup(ctx context.Context, uid user.ID, plan acceptPlan, client legal.Client) {
-	if len(plan.refs) == 0 {
-		return
-	}
-	if _, err := p.record(ctx, uid, plan, client); err != nil {
-		applog.Warn(ctx, "could not record policy acceptance at signup", applog.UserID(uid), applog.Err(err))
-	}
-}
-
 type acceptPlan struct {
 	at   time.Time
 	refs []legal.Ref
@@ -110,16 +123,6 @@ func (p *Policy) plan(ctx context.Context, held []legal.Acceptance, in []legal.R
 		return acceptPlan{}, err
 	}
 	return acceptPlan{at: now, refs: refs}, nil
-}
-
-func (p *Policy) planSignup(ctx context.Context, in []legal.RefInput) (acceptPlan, error) {
-	if len(in) == 0 {
-		return acceptPlan{}, nil
-	}
-	if p == nil || !p.secret.Enabled() {
-		return acceptPlan{}, interfaces.ErrSignupPoliciesNotConfigured
-	}
-	return p.plan(ctx, nil, in)
 }
 
 // planWithFreshCatalog reloads the catalog once before it rejects a version,

@@ -34,7 +34,6 @@ type User struct {
 	anonMailFloor         time.Duration
 	mfaRecoveryMaxAuthAge time.Duration
 	now                   func() time.Time
-	policy                *Policy
 	query                 interfaces.UserQuery
 }
 
@@ -49,10 +48,6 @@ func WithAllowedISS(iss ...string) UserOption {
 // the email has an account. 0 turns it off.
 func WithAnonMailResponseFloor(d time.Duration) UserOption {
 	return func(u *User) { u.anonMailFloor = d }
-}
-
-func WithPolicy(p *Policy) UserOption {
-	return func(u *User) { u.policy = p }
 }
 
 // WithMFARecoveryMaxAuthAge sets how recent the login behind the token must be
@@ -716,10 +711,13 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 		}
 
 		pr := user.NewPasswordReset()
-		u.SetPasswordReset(pr)
-
-		if err = i.repos.User.Save(ctx, u); err != nil {
+		stored, err := i.repos.User.StorePasswordReset(ctx, u.ID(), email, pr)
+		if err != nil {
 			return err
+		}
+		if !stored {
+			applog.Info(ctx, "password reset for an address the account no longer has", applog.UserID(u.ID()))
+			return nil
 		}
 
 		msg, err := mail.Render(u.Metadata().Lang(), mail.PasswordResetData{
