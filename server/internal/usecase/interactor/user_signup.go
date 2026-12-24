@@ -313,6 +313,10 @@ func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserPara
 	}
 
 	if authUser.EmailVerified {
+		if !strings.EqualFold(authUser.Email, u.Email()) {
+			applog.Warn(ctx, "SyncSSOUser: the verified Auth0 email is not the account email", applog.UserID(u.ID()))
+			return u, nil
+		}
 		saved, err := i.saveVerification(ctx, u, func(u *user.User) {
 			if u.Verification() == nil {
 				u.SetVerification(user.NewVerification())

@@ -808,6 +808,7 @@ func TestUser_FindOrCreate_AllowlistRejectsUnknownISS(t *testing.T) {
 
 // mockAuthenticator is a test helper that implements the Authenticator interface
 type mockAuthenticator struct {
+	email                         string
 	emailVerified                 bool
 	getUserError                  error
 	resendVerificationEmailCalled bool
@@ -846,7 +847,7 @@ func (m *mockAuthenticator) GetUser(_ context.Context, _ string) (gateway.Authen
 	if m.getUserError != nil {
 		return gateway.AuthenticatorUser{}, m.getUserError
 	}
-	return gateway.AuthenticatorUser{EmailVerified: m.emailVerified}, nil
+	return gateway.AuthenticatorUser{Email: m.email, EmailVerified: m.emailVerified}, nil
 }
 
 func (m *mockAuthenticator) RegenerateMFARecoveryCode(_ context.Context, _ string) (string, error) {
@@ -1197,7 +1198,7 @@ func TestUser_SyncSSOUser(t *testing.T) {
 		r := accountmemory.New()
 		setupRoles(ctx, r)
 
-		auth0Mock := &mockAuthenticator{emailVerified: true}
+		auth0Mock := &mockAuthenticator{email: "sso-verified@example.com", emailVerified: true}
 		g := &gateway.Container{
 			Authenticators: map[gateway.Provider]gateway.Authenticator{
 				gateway.ProviderAuth0: auth0Mock,
@@ -1400,12 +1401,45 @@ func TestUser_SyncSSOUser(t *testing.T) {
 		assert.True(t, auth0Mock.resendVerificationEmailCalled, "must resend once the 24-h window expires")
 	})
 
+	t.Run("marks the user verified only for the email Auth0 verified", func(t *testing.T) {
+		const sub = "samlp|org123|compare"
+		for _, tt := range []struct {
+			name, auth0Email string
+			verified         *user.Verification
+			want             bool
+		}{
+			{name: "same email", auth0Email: "compare@example.com", want: true},
+			{name: "same email in other letter case", auth0Email: "Compare@Example.com", want: true},
+			{name: "another email", auth0Email: "other@example.com"},
+			{name: "no email"},
+			{name: "a verified user stays verified", auth0Email: "other@example.com", verified: user.VerificationFrom("code", time.Now(), true), want: true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				ctx := context.Background()
+				r := accountmemory.New()
+				uid := id.NewUserID()
+				require.NoError(t, r.User.Save(ctx, user.New().ID(uid).Workspace(wid).Name("SSO").Email("compare@example.com").
+					Auths([]user.Auth{user.AuthFrom(sub)}).Verification(tt.verified).MustBuild()))
+				auth0Mock := &mockAuthenticator{email: tt.auth0Email, emailVerified: true}
+				g := &gateway.Container{Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth0Mock}}
+
+				u, err := NewUser(r, g, nil, "", "").SyncSSOUser(ctx, interfaces.SyncSSOUserParam{Email: "compare@example.com", Name: "SSO", Sub: sub})
+				require.NoError(t, err)
+				assert.Equal(t, uid, u.ID())
+				saved, err := r.User.FindByID(ctx, uid)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, saved.Verification().IsVerified())
+				assert.False(t, auth0Mock.resendVerificationEmailCalled)
+			})
+		}
+	})
+
 	t.Run("persists verified state and skips Auth0 calls on subsequent logins", func(t *testing.T) {
 		ctx := context.Background()
 		r := accountmemory.New()
 		setupRoles(ctx, r)
 
-		auth0Mock := &mockAuthenticator{emailVerified: false}
+		auth0Mock := &mockAuthenticator{email: "clicked@example.com", emailVerified: false}
 		g := &gateway.Container{
 			Authenticators: map[gateway.Provider]gateway.Authenticator{
 				gateway.ProviderAuth0: auth0Mock,
