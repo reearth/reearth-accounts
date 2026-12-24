@@ -9,8 +9,10 @@ import (
 )
 
 // NewPool opens a pool whose queries produce OpenTelemetry spans named after
-// their sqlc query, such as "query UserFindByEmail" (ADR-0003 decision 10). Spans carry the parameterized SQL,
-// never the query arguments.
+// their sqlc query, such as "query UserFindByEmail" (ADR-0003 decision 10). The
+// spans carry the parameterized SQL and not the arguments. otelpgx also records
+// the error text, which can quote a value; the exporter in internal/app/otel
+// removes it.
 func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {

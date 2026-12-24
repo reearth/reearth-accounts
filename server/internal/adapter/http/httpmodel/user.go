@@ -37,7 +37,7 @@ type MemberUserResponse struct {
 	Name  string `json:"name"`
 	Alias string `json:"alias"`
 	// Email is empty unless the caller is this user. Signup, verification,
-	// maintainer-only routes and sync-sso called with its API key include it.
+	// maintainer-only routes and sync-sso called by a service include it.
 	Email     string  `json:"email"`
 	Host      *string `json:"host,omitempty"`
 	Workspace string  `json:"workspace"`
@@ -143,7 +143,7 @@ func ViewerOf(caller *user.User, op *workspace.Operator) EmailViewer {
 
 // UnrestrictedViewer shows every email and login provider. Use it only where
 // the route already limits who gets the record: signup and verification return
-// the caller's own record, the sync-sso API key is a trusted service, and the
+// the caller's own record, the sync-sso API key or client is a trusted service, and the
 // interactor admits only maintainers.
 func UnrestrictedViewer() EmailViewer { return EmailViewer{all: true} }
 

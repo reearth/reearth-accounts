@@ -297,6 +297,41 @@ The switch is for a developer machine only:
 
 The local path tests your token request and every accounts check. It does not test the identity provider's check of your assertion.
 
+## Policy acceptance
+
+Accounts records which legal policy versions each user has accepted. The design is in [ADR-0004](adr/0004-policy-acceptance.md). A product backend can read the user's pending policies. To accept, the user's browser calls accounts directly.
+
+Three fields on `Me` hold the user's policy state:
+
+| Field | Type | Content |
+|---|---|---|
+| `pendingPolicies` | `[PolicyVersion!]!` | The current versions that the user must accept. |
+| `upcomingPolicies` | `[PolicyVersion!]!` | The versions that take effect later, one for each type. |
+| `policyAcceptances` | `[PolicyAcceptance!]!` | The highest version that the user accepted, for each type. |
+
+A `PolicyVersion` has `type`, `version`, `title`, `url`, `effectiveDate`, and `required`. The `title` and `url` are in the user's language. The `url` can be `null`. A `PolicyAcceptance` has `type`, `version`, and `acceptedAt`.
+
+The mutation `acceptPolicies(input: [PolicyAcceptanceInput!]!)` records an acceptance. Each input item is `{type, version}`. The payload has `me`, so you can read the new policy state in the same call. Each version must be the current or the upcoming version of its type. If the user already holds that version or a higher one, accounts records nothing and the call succeeds.
+
+REST has the same two operations:
+
+| Route | Request body | Response body |
+|---|---|---|
+| `GET /api/users/me/policies` | None | `{"acceptances": [...], "pending": [...], "upcoming": [...]}` |
+| `POST /api/users/me/policies/accept` | `{"policies": [{"type": "tos", "version": "2.0.0"}]}` | The same body as the `GET` route, after the acceptance |
+
+The REST items have the same fields as the GraphQL types. REST omits `url` when the policy has none.
+
+In Go, `FindPolicies` on the `UserRepo` of `gqlclient` reads the three lists. `FindMe` does not read them, so call `FindPolicies` where you need the policy state. `gqlclient` has no method to accept a policy, because a backend must not send the acceptance.
+
+These rules apply:
+
+- **Send the user's own token.** A user accepts only for themselves, so the call must carry the token of the signed-in user. Accounts refuses `acceptPolicies` and both REST routes for every client token with `403`, including a client token that acts for a user. A client token that acts for a user can still read the three `Me` fields through the `me` query.
+- **Send the acceptance from the user's browser.** Call `acceptPolicies` or the REST accept route from the page where the user accepts, with the user's token. The page's origin must be in `REEARTH_ACCOUNTS_ORIGINS`, or the browser blocks the call.
+- **Do not send the acceptance from a backend.** The record is the evidence that this user accepted. With each acceptance, accounts stores the `Origin` header, the `User-Agent` header, and the client IP address of the request that reaches it. If a backend sends the request, the record describes the backend and not the user. Accounts does not detect this, because the backend uses the user's own token.
+- **Expect empty lists when the feature is off.** A deployment without the policy webhook secret has no policies. The three lists are then empty. `acceptPolicies` fails with `policies not configured`, and the REST accept route answers `404`.
+- **Decide what a pending policy means for your product.** Accounts never refuses a request because a policy is pending. When `pendingPolicies` is not empty, your product decides what to do, for example to show the policy and ask the user to accept it before the user continues.
+
 ## Move an existing caller
 
 The ADR-0002 changes break callers in three places.
@@ -312,7 +347,7 @@ If you swap the order, the caller's calls become anonymous and get `403` until t
 
 **Token issuers.** Accounts refuses to start when an issuer, or a `JWKSURI` in `REEARTH_AUTH`, is not an `https` URL on a DNS name. A local stack that uses an `http` issuer, or `REEARTH_MOCK_AUTH` with a placeholder `http://localhost` issuer, needs `REEARTH_ACCOUNTS_LOCAL_ISSUER=true`. With `REEARTH_MOCK_AUTH` on, accounts refuses every call that carries `X-Reearth-Act-As`.
 
-The static keys `REEARTH_ACCOUNTS_REST_API_KEY` and `REEARTH_ACCOUNTS_SYNC_SSO_API_KEY` still work for their routes. ADR-0002 removes them one release after it ships. A client token cannot reach those routes, so plan the move with a user token or an opened route.
+The static keys `REEARTH_ACCOUNTS_REST_API_KEY` and `REEARTH_ACCOUNTS_SYNC_SSO_API_KEY` still work for their routes. ADR-0002 removes them one release after it ships. To move off the sync-sso key, register the caller with `"act_as": []` and `"sync_sso": true` (see [Registering a service caller](service-callers.md#registering-a-service-caller)) and send its client token without `X-Reearth-Act-As`. A client token cannot reach `find-or-create` or the anonymous form of `permissions/check`, so move those calls to a user token.
 
 ## Reference
 
@@ -339,6 +374,7 @@ This table does not limit a user token. For a user token, the user's roles decid
 | REST `PATCH /api/workspaces/:id/integrations/:integration_id` |  | yes |  |
 | REST `PATCH /api/workspaces/:id/members/:user_id` |  | yes |  |
 | REST `POST /api/permissions/check` |  |  | yes |
+| REST `POST /api/users/sync-sso` | yes |  |  |
 | REST `POST /api/workspaces/:id/deactivate` |  | yes |  |
 | REST `POST /api/workspaces/:id/restore` |  | yes |  |
 | GraphQL query `actingIntegration` |  | yes |  |
@@ -359,6 +395,8 @@ This table does not limit a user token. For a user token, the user's roles decid
 | GraphQL mutation `deleteWorkspace` |  | yes |  |
 | GraphQL mutation `leaveAllWorkspaces` |  | yes |  |
 | GraphQL mutation `removeIntegrationFromWorkspace` |  | yes |  |
+| GraphQL mutation `removeIntegrationsFromWorkspace` |  | yes |  |
+| GraphQL mutation `removeMultipleUsersFromWorkspace` |  | yes |  |
 | GraphQL mutation `removeUserFromWorkspace` |  | yes |  |
 | GraphQL mutation `updateIntegrationOfWorkspace` |  | yes |  |
 | GraphQL mutation `updateUserOfWorkspace` |  | yes |  |

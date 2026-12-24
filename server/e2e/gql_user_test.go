@@ -319,7 +319,7 @@ func baseSeederUser(ctx context.Context, r *repo.Container) error {
 
 func TestUpdateMe(t *testing.T) {
 	e, _ := StartServer(t, &app.Config{}, true, baseSeederUser)
-	query := `mutation { updateMe(input: {name: "updated",email:"hoge@test.com",lang:"ja",theme:DEFAULT,password: "Ajsownndww1",passwordConfirmation: "Ajsownndww1"}){ me{ id name email metadata { lang theme } } }}`
+	query := `mutation { updateMe(input: {name: "updated",email:"E2E@e2e.com",lang:"ja",theme:DEFAULT,password: "Ajsownndww1",passwordConfirmation: "Ajsownndww1"}){ me{ id name email metadata { lang theme } } }}`
 	request := GraphQLRequest{
 		Query: query,
 	}
@@ -333,9 +333,24 @@ func TestUpdateMe(t *testing.T) {
 		WithHeader("X-Reearth-Debug-User", uId.String()).
 		WithBytes(jsonData).Expect().Status(http.StatusOK).JSON().Object().Value("data").Object().Value("updateMe").Object().Value("me").Object()
 	o.Value("name").String().IsEqual("updated")
-	o.Value("email").String().IsEqual("hoge@test.com")
+	o.Value("email").String().IsEqual("e2e@e2e.com")
 	o.Value("metadata").Object().Value("lang").String().IsEqual("ja")
 	o.Value("metadata").Object().Value("theme").String().IsEqual("default")
+}
+
+func TestUpdateMe_AnotherEmailIsRefused(t *testing.T) {
+	e, r := StartServer(t, &app.Config{}, true, baseSeederUser)
+	o := e.POST("/api/graphql").
+		WithHeader("authorization", "Bearer test").
+		WithHeader("X-Reearth-Debug-User", uId.String()).
+		WithJSON(GraphQLRequest{Query: `mutation { updateMe(input: {name: "updated", email: "hoge@test.com"}) { me { id } } }`}).
+		Expect().Status(http.StatusOK).JSON().Object()
+	o.Value("errors").Array().Value(0).Object().HasValue("message", "changing the email is not available")
+
+	saved, err := r.User.FindByID(context.Background(), uId)
+	require.NoError(t, err)
+	assert.Equal(t, "e2e@e2e.com", saved.Email())
+	assert.Equal(t, "e2e", saved.Name())
 }
 
 func TestUpdateMe_Alias(t *testing.T) {

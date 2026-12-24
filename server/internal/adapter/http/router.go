@@ -34,6 +34,8 @@ type RouterConfig struct {
 	APIKey string
 	// SyncSSOAPIKey is the dedicated M2M key for the sync-sso route.
 	SyncSSOAPIKey string
+	// SyncSSOAllowed reports whether a client may call sync-sso. Nil refuses every client.
+	SyncSSOAllowed ClientGrant
 	// Photos signs photo URLs.
 	Photos adapter.PhotoSigner
 	// UserLookupLimit caps user lookups per viewer. Nil allows everything.
@@ -81,7 +83,9 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	// After the usecase middleware, which filters the repos when the context
 	// already carries an operator. The gate attaches the client's operator, so
 	// with the gate first an integration's GET /api/workspaces?ids= answers 404.
-	base = append(base, ClientGate(cfg.ClientResolver, clientRoutes))
+	base = append(base, ClientGate(cfg.ClientResolver, clientRoutes, map[string]ClientGrant{
+		"POST /api/users/sync-sso": cfg.SyncSSOAllowed,
+	}))
 	if cfg.CacheControl != nil {
 		base = append(base, cfg.CacheControl)
 	}
@@ -95,7 +99,6 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	}
 	optionalUser := OptionalAuth(userResolver)
 	apikeyOrAuth := APIKeyOrAuth(cfg.APIKey, adapter.NoClients)
-	syncSSOApikeyOrAuth := APIKeyOrAuth(cfg.SyncSSOAPIKey, adapter.NoClients)
 	lookup := UserLookupLimit(cfg.UserLookupLimit)
 	mailRequest := AnonMailLimit(cfg.AnonMailLimit)
 
@@ -132,7 +135,7 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 	api.POST("/users/:id/restore", uh.Restore, userOnly)       // undo deactivate (maintainer-only)
 	api.POST("/users/signup", uh.Signup, optional)
 	api.POST("/users/signup-oidc", uh.SignupOIDC, optional)
-	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOApikeyOrAuth)
+	api.POST("/users/sync-sso", uh.SyncSSOUser, optional, syncSSOGate(cfg.SyncSSOAPIKey, cfg.SyncSSOAllowed))
 	api.POST("/users/verifications", uh.CreateVerification, optional, mailRequest)
 	api.POST("/users/verify", uh.VerifyUser)
 	api.POST("/users/password-reset/start", uh.StartPasswordReset, mailRequest)
@@ -228,4 +231,23 @@ func RegisterRESTRouter(e *echo.Echo, cfg RouterConfig) {
 func pathHasPrefix(c echo.Context, prefix string) bool {
 	p := c.Request().URL.Path
 	return len(p) >= len(prefix) && p[:len(prefix)] == prefix
+}
+
+// syncSSOGate admits a user, the sync-sso key, or a client call with the grant.
+// ClientGate checks the grant first and logs the verdict. The check here keeps
+// the route closed if ClientGate does not match it.
+func syncSSOGate(key string, grant ClientGrant) echo.MiddlewareFunc {
+	keyOrAuth := APIKeyOrAuth(key, adapter.NoClients)
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		userOrKey := keyOrAuth(next)
+		return func(c echo.Context) error {
+			if cc := adapter.ClientCallOf(c.Request().Context()); cc != nil {
+				if grant == nil || !grant(cc) {
+					return httpinternal.ErrClientRouteClosed
+				}
+				return next(c)
+			}
+			return userOrKey(c)
+		}
+	}
 }

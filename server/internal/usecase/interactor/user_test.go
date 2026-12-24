@@ -797,7 +797,7 @@ func TestUser_UpdateMe(t *testing.T) {
 			},
 		},
 		{
-			name: "update email successfully",
+			name: "same email in other letter case is accepted and changes nothing",
 			setupUser: func() (*user.User, *workspace.Workspace) {
 				uid := id.NewUserID()
 				wid := id.NewWorkspaceID()
@@ -815,15 +815,17 @@ func TestUser_UpdateMe(t *testing.T) {
 				return u, w
 			},
 			param: interfaces.UpdateMeParam{
-				Email: strPtr("new@example.com"),
+				Email: strPtr("Old@Example.com"),
+				Name:  strPtr("New Name"),
 			},
 			wantErr: nil,
 			verify: func(t *testing.T, r *repo.Container, u *user.User) {
-				assert.Equal(t, "new@example.com", u.Email())
+				assert.Equal(t, "old@example.com", u.Email())
+				assert.Equal(t, "New Name", u.Name())
 			},
 		},
 		{
-			name: "update email fails with invalid email",
+			name: "invalid email is refused",
 			setupUser: func() (*user.User, *workspace.Workspace) {
 				uid := id.NewUserID()
 				wid := id.NewWorkspaceID()
@@ -843,7 +845,7 @@ func TestUser_UpdateMe(t *testing.T) {
 			param: interfaces.UpdateMeParam{
 				Email: strPtr("invalid-email"),
 			},
-			wantErr: user.ErrInvalidEmail,
+			wantErr: interfaces.ErrEmailChangeUnavailable,
 			verify:  nil,
 		},
 		{
@@ -1090,7 +1092,7 @@ func TestUser_UpdateMe(t *testing.T) {
 			param: interfaces.UpdateMeParam{
 				Name:        strPtr("New Name"),
 				Alias:       strPtr("newAlias"),
-				Email:       strPtr("new@example.com"),
+				Email:       strPtr("old@example.com"),
 				Description: strPtr("New description"),
 				Website:     strPtr("https://newsite.com"),
 				Theme:       themePtr(user.ThemeLight),
@@ -1100,7 +1102,7 @@ func TestUser_UpdateMe(t *testing.T) {
 			verify: func(t *testing.T, r *repo.Container, u *user.User) {
 				assert.Equal(t, "New Name", u.Name())
 				assert.Equal(t, "newAlias", u.Alias())
-				assert.Equal(t, "new@example.com", u.Email())
+				assert.Equal(t, "old@example.com", u.Email())
 				assert.Equal(t, "New description", u.Metadata().Description())
 				assert.Equal(t, user.ThemeLight, u.Metadata().Theme())
 				assert.Equal(t, language.English, u.Metadata().Lang())
@@ -1289,10 +1291,12 @@ func TestUser_UpdateMe_SetPasswordError(t *testing.T) {
 // All methods succeed by default; set updateUserErr to make UpdateUser fail.
 type mockAuthenticatorWithError struct {
 	updateUserErr         error
+	updated               []gateway.AuthenticatorUpdateUserParam
 	recoveryCodeRequested bool
 }
 
-func (m *mockAuthenticatorWithError) UpdateUser(_ context.Context, _ gateway.AuthenticatorUpdateUserParam) (gateway.AuthenticatorUser, error) {
+func (m *mockAuthenticatorWithError) UpdateUser(_ context.Context, p gateway.AuthenticatorUpdateUserParam) (gateway.AuthenticatorUser, error) {
+	m.updated = append(m.updated, p)
 	if m.updateUserErr != nil {
 		return gateway.AuthenticatorUser{}, m.updateUserErr
 	}
@@ -1515,6 +1519,49 @@ func TestUser_UpdateMe_AuthenticatorUpdateUserError(t *testing.T) {
 	assert.Nil(t, result)
 }
 
+func TestUser_UpdateMe_Email(t *testing.T) {
+	const sub = "auth0|123456"
+
+	setup := func(t *testing.T) (*repo.Container, *mockAuthenticatorWithError, interfaces.User, *workspace.Operator) {
+		t.Helper()
+		ctx := context.Background()
+		r := memory.New()
+		auth := &mockAuthenticatorWithError{}
+		g := &gateway.Container{Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth}}
+		uid, wid := id.NewUserID(), id.NewWorkspaceID()
+		require.NoError(t, r.User.Save(ctx, user.New().ID(uid).Workspace(wid).Name("Old Name").Email("old@example.com").
+			Auths([]user.Auth{user.AuthFrom(sub)}).MustBuild()))
+		require.NoError(t, r.Workspace.Save(ctx, workspace.New().ID(wid).Name("Old Name").Personal(true).MustBuild()))
+		return r, auth, NewUser(r, g, nil, "", ""), &workspace.Operator{User: &uid}
+	}
+
+	t.Run("another address is refused and nothing else in the request is saved", func(t *testing.T) {
+		ctx := context.Background()
+		r, auth, uc, op := setup(t)
+		_, err := uc.UpdateMe(ctx, interfaces.UpdateMeParam{Email: strPtr("new@example.com"), Name: strPtr("New Name")}, op)
+		assert.ErrorIs(t, err, interfaces.ErrEmailChangeUnavailable)
+		assert.Empty(t, auth.updated)
+		saved, err := r.User.FindByID(ctx, *op.User)
+		require.NoError(t, err)
+		assert.Equal(t, "old@example.com", saved.Email())
+		assert.Equal(t, "Old Name", saved.Name())
+	})
+
+	t.Run("the same address is not sent to the identity provider", func(t *testing.T) {
+		_, auth, uc, op := setup(t)
+		_, err := uc.UpdateMe(context.Background(), interfaces.UpdateMeParam{Email: strPtr("OLD@example.com")}, op)
+		require.NoError(t, err)
+		assert.Empty(t, auth.updated)
+	})
+
+	t.Run("a name change with the same address sends only the name", func(t *testing.T) {
+		_, auth, uc, op := setup(t)
+		_, err := uc.UpdateMe(context.Background(), interfaces.UpdateMeParam{Email: strPtr("old@example.com"), Name: strPtr("New Name")}, op)
+		require.NoError(t, err)
+		assert.Equal(t, []gateway.AuthenticatorUpdateUserParam{{ID: sub, Name: strPtr("New Name")}}, auth.updated)
+	})
+}
+
 func TestUser_UpdateMe_SkipsIdPSyncForCIP(t *testing.T) {
 	user.DefaultPasswordEncoder = &user.NoopPasswordEncoder{}
 
@@ -1630,9 +1677,9 @@ func TestUser_UpdateMe_UserSaveError(t *testing.T) {
 		User: &uid,
 	}
 
-	// This should fail on user save (email update doesn't trigger workspace save)
+	// This should fail on user save (theme update doesn't trigger workspace save)
 	result, err := uc.UpdateMe(ctx, interfaces.UpdateMeParam{
-		Email: strPtr("new@example.com"),
+		Theme: themePtr(user.ThemeLight),
 	}, operator)
 
 	assert.ErrorIs(t, err, dbError)

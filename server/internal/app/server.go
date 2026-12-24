@@ -114,7 +114,7 @@ func Start(debug bool) {
 
 		var otelMonitor *event.CommandMonitor
 		if conf.OtelEnabled {
-			otelMonitor = otelmongo.NewMonitor()
+			otelMonitor = otelMongoMonitor()
 		}
 
 		client, err := mongo.Connect(
@@ -260,6 +260,20 @@ func (w *WebServer) Serve(l net.Listener) error {
 
 func (w *WebServer) Shutdown(ctx context.Context) error {
 	return w.appServer.Shutdown(ctx)
+}
+
+// otelMongoMonitor traces commands without the server's error text, which can
+// quote document values. The driver shares one event between all monitors, so
+// the text is replaced on a copy.
+func otelMongoMonitor() *event.CommandMonitor {
+	m := otelmongo.NewMonitor()
+	failed := m.Failed
+	m.Failed = func(ctx context.Context, evt *event.CommandFailedEvent) {
+		e := *evt
+		e.Failure = "MongoDB command failed"
+		failed(ctx, &e)
+	}
+	return m
 }
 
 func chainMongoMonitors(monitors ...*event.CommandMonitor) *event.CommandMonitor {

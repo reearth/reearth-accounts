@@ -425,7 +425,7 @@ func ownTokenStatusREST() map[[2]string]int {
 func ownTokenErrorGQL() map[string]string {
 	want := map[string]string{
 		`mutation { signup(input: {name: "x", email: "x@e2e.com", password: "x"}) { user { id } } }`: "password at least 8 characters",
-		`mutation { signupOIDC(input: {}) { user { id } } }`:                                         `Get "": unsupported protocol scheme ""`,
+		`mutation { signupOIDC(input: {}) { user { id } } }`:                                         "could not get user info: request failed",
 		`mutation { createVerification(input: {email: "svc-owner@e2e.com"}) }`:                       "",
 		`mutation { verifyUser(input: {code: "x"}) { user { id } } }`:                                "not found",
 		`mutation { startPasswordReset(input: {email: "svc-owner@e2e.com"}) }`:                       "",

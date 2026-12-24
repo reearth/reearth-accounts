@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -55,17 +54,15 @@ func currentTime() time.Time {
 }
 
 type response struct {
-	ID               string `json:"user_id"`
-	Name             string `json:"name"`
-	UserName         string `json:"username"`
-	Email            string `json:"email"`
-	EmailVerified    bool   `json:"email_verified"`
-	Message          string `json:"message"`
-	TicketURL        string `json:"ticket_url"`
-	Token            string `json:"access_token"`
-	Scope            string `json:"scope"`
-	ExpiresIn        int64  `json:"expires_in"`
-	ErrorDescription string `json:"error_description"`
+	ID            string `json:"user_id"`
+	Name          string `json:"name"`
+	UserName      string `json:"username"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+	TicketURL     string `json:"ticket_url"`
+	Token         string `json:"access_token"`
+	Scope         string `json:"scope"`
+	ExpiresIn     int64  `json:"expires_in"`
 }
 
 type enrollment struct {
@@ -85,13 +82,6 @@ func (u response) Into() gateway.AuthenticatorUser {
 		Email:         u.Email,
 		EmailVerified: u.EmailVerified,
 	}
-}
-
-func (u response) Error() string {
-	if u.ErrorDescription != "" {
-		return u.ErrorDescription
-	}
-	return u.Message
 }
 
 const defaultHTTPTimeout = 5 * time.Second
@@ -437,7 +427,13 @@ func (a *Auth0) exec(ctx context.Context, method, path, token string, b interfac
 	}
 
 	ctx, span := startSpan(ctx, method, path)
-	defer func() { endSpan(span, err) }()
+	status := 0
+	defer func() {
+		if err != nil {
+			err = &requestError{cause: err, method: method, route: auth0Route(path), status: status}
+		}
+		endSpan(span, err)
+	}()
 
 	var body io.Reader = nil
 	if b != nil {
@@ -468,7 +464,8 @@ func (a *Auth0) exec(ctx context.Context, method, path, token string, b interfac
 	if err != nil {
 		return
 	}
-	span.SetAttributes(semconv.HTTPResponseStatusCode(resp.StatusCode))
+	status = resp.StatusCode
+	span.SetAttributes(semconv.HTTPResponseStatusCode(status))
 
 	defer func() {
 		_ = resp.Body.Close()
@@ -483,14 +480,12 @@ func (a *Auth0) exec(ctx context.Context, method, path, token string, b interfac
 		applog.Info(ctx, "auth0: response", applog.Path(auth0Route(path)), applog.Status(resp.StatusCode))
 	}
 
-	if err = json.Unmarshal(respb, &r); err != nil {
+	if resp.StatusCode >= 300 {
+		err = parseCodeError(respb)
 		return
 	}
 
-	if resp.StatusCode >= 300 {
-		err = errors.New(r.Error())
-		return
-	}
+	err = json.Unmarshal(respb, &r)
 	return
 }
 
@@ -502,7 +497,13 @@ func (a *Auth0) execInto(ctx context.Context, method, path, token string, b, tar
 	}
 
 	ctx, span := startSpan(ctx, method, path)
-	defer func() { endSpan(span, err) }()
+	status := 0
+	defer func() {
+		if err != nil {
+			err = &requestError{cause: err, method: method, route: auth0Route(path), status: status}
+		}
+		endSpan(span, err)
+	}()
 
 	var body io.Reader
 	if b != nil {
@@ -528,7 +529,8 @@ func (a *Auth0) execInto(ctx context.Context, method, path, token string, b, tar
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	span.SetAttributes(semconv.HTTPResponseStatusCode(resp.StatusCode))
+	status = resp.StatusCode
+	span.SetAttributes(semconv.HTTPResponseStatusCode(status))
 
 	if resp.StatusCode == http.StatusNoContent {
 		return nil
@@ -544,11 +546,7 @@ func (a *Auth0) execInto(ctx context.Context, method, path, token string, b, tar
 	}
 
 	if resp.StatusCode >= 300 {
-		var r response
-		if jsonErr := json.Unmarshal(respb, &r); jsonErr == nil && r.Error() != "" {
-			return errors.New(r.Error())
-		}
-		return errors.New(string(respb))
+		return parseCodeError(respb)
 	}
 
 	if target != nil {
@@ -583,17 +581,23 @@ func endSpan(span trace.Span, err error) {
 	span.End()
 }
 
-// auth0Route replaces the user ID in a Management API path with a
-// placeholder, since Auth0 user IDs identify a person's account.
+// auth0Route replaces the user or enrollment ID in a Management API path with
+// a placeholder, since Auth0 user IDs identify a person's account.
 func auth0Route(path string) string {
 	path = strings.TrimPrefix(path, "/")
 	if strings.HasPrefix(path, usersPathPrefix) {
 		return usersPathPrefix + "{id}"
 	}
+	if strings.HasPrefix(path, enrollmentsPathPrefix) && path != enrollmentsPathPrefix+"ticket" {
+		return enrollmentsPathPrefix + "{id}"
+	}
 	return path
 }
 
-const usersPathPrefix = "api/v2/users/"
+const (
+	enrollmentsPathPrefix = "api/v2/guardian/enrollments/"
+	usersPathPrefix       = "api/v2/users/"
+)
 
 func urlFromDomain(path string) string {
 	if path == "" {

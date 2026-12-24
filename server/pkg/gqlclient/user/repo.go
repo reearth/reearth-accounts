@@ -76,6 +76,9 @@ type Repo interface {
 	FindPublicByIDs(ctx context.Context, ids []string) ([]PublicUser, error)
 	FindByNameOrEmail(ctx context.Context, nameOrEmail string) (*user.User, error)
 	FindMe(ctx context.Context) (*user.User, error)
+	// FindPolicies returns the signed-in user's pending and upcoming policy
+	// versions and accepted versions.
+	FindPolicies(ctx context.Context) (Policies, error)
 	FindUsersByIDsWithPagination(ctx context.Context, id []string, alias string, page, size int64) (user.List, int, error)
 	GetMFAStatus(ctx context.Context) (MFAStatus, error)
 	Logout(ctx context.Context) (*user.User, error)
@@ -134,6 +137,14 @@ func (r *userRepo) FindMe(ctx context.Context) (*user.User, error) {
 	}
 
 	return b.Build()
+}
+
+func (r *userRepo) FindPolicies(ctx context.Context) (Policies, error) {
+	var q findPoliciesQuery
+	if err := r.client.Query(ctx, &q, nil); err != nil {
+		return Policies{}, gqlerror.ReturnAccountsError(ctx, err)
+	}
+	return toPolicies(q.Me), nil
 }
 
 func (r *userRepo) FindByID(ctx context.Context, id string) (*user.User, error) {

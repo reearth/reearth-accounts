@@ -104,7 +104,7 @@ func (a *Authenticator) UpdateUser(ctx context.Context, p gateway.AuthenticatorU
 
 	rec, err := a.client.UpdateUser(ctx, p.ID, update)
 	if err != nil {
-		applog.Error(ctx, "cip: update user", applog.Err(err))
+		applog.Error(ctx, "cip: update user", applog.Err(logError(err)))
 		return gateway.AuthenticatorUser{}, rerror.NewE(i18n.T("failed to update user"))
 	}
 	return toAuthenticatorUser(rec), nil
@@ -113,7 +113,7 @@ func (a *Authenticator) UpdateUser(ctx context.Context, p gateway.AuthenticatorU
 func (a *Authenticator) ResendVerificationEmail(ctx context.Context, t gateway.VerificationTarget) error {
 	rec, err := a.client.GetUser(ctx, t.Sub)
 	if err != nil {
-		applog.Error(ctx, "cip: get user for verification", applog.Err(err))
+		applog.Error(ctx, "cip: get user for verification", applog.Err(logError(err)))
 		return rerror.NewE(i18n.T("failed to resend verification email"))
 	}
 	if rec.UserInfo == nil || rec.Email == "" {
@@ -124,7 +124,7 @@ func (a *Authenticator) ResendVerificationEmail(ctx context.Context, t gateway.V
 	// out-of-band verification URL; it does not send any email itself.
 	link, err := a.client.EmailVerificationLink(ctx, rec.Email)
 	if err != nil {
-		applog.Error(ctx, "cip: email verification link", applog.Err(err))
+		applog.Error(ctx, "cip: email verification link", applog.Err(logError(err)))
 		return rerror.NewE(i18n.T("failed to resend verification email"))
 	}
 	msg, err := a.renderer.Render(t.Lang, mail.VerificationResendData{ActionURL: link})
@@ -157,7 +157,7 @@ func (a *Authenticator) GetMFAStatus(_ context.Context, _ string) (gateway.MFASt
 func (a *Authenticator) GetUser(ctx context.Context, userID string) (gateway.AuthenticatorUser, error) {
 	rec, err := a.client.GetUser(ctx, userID)
 	if err != nil {
-		applog.Error(ctx, "cip: get user", applog.Err(err))
+		applog.Error(ctx, "cip: get user", applog.Err(logError(err)))
 		return gateway.AuthenticatorUser{}, rerror.NewE(i18n.T("failed to get user"))
 	}
 	return toAuthenticatorUser(rec), nil
