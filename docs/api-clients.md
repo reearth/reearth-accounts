@@ -339,7 +339,9 @@ Accounts records an acceptance only for a user whose email address is verified. 
 - Accounts has marked the address verified, for example because the user opened the link in the verification mail.
 - The user signed in through a login provider that gives the same address, ignoring case, and does not send `email_verified: false`. Accounts reads the token first. When the token lacks `email` or `email_verified`, accounts asks the `userinfo` endpoint that the issuer publishes, with the user's token. A password that accounts keeps itself does not count as a login provider.
 
-Request the scopes `openid email profile` for the token. Without `openid`, the issuer can refuse the token, and a new sign-in with the same scopes gives `sign_in_again` again. Without `email`, the provider gives no address, and the answer is `email_mismatch`.
+Request the scopes `openid email profile` for the token. Without `email`, the provider gives no address, and the answer is `email_mismatch`.
+
+If the token does not carry both `email` and `email_verified`, the issuer's `userinfo` endpoint must accept the token that you send to accounts. An issuer can refuse a token without `openid`, or a token whose audience is accounts. A new sign-in then gives `sign_in_again` again. Add the missing scope, or set up the issuer to put both claims in the token.
 
 When accounts refuses, it records nothing and the policies stay pending. REST sends the text below as `message`. GraphQL sends it as the error message, with the code in `extensions.code`.
 
@@ -347,7 +349,7 @@ When accounts refuses, it records nothing and the policies stay pending. REST se
 |---|---|---|---|
 | `403` | `email_not_verified` | `EMAIL_NOT_VERIFIED` | Ask the user to verify the address. Then refresh the token and try again. |
 | `403` | `email_mismatch` | `EMAIL_MISMATCH` | The provider gives another address, or none. Verifying does not help. Ask the user to sign in with the matching login or to contact support. |
-| `401` | `sign_in_again` | `SIGN_IN_AGAIN` | The issuer refused the token, or the token cannot be used for this check. Ask the user to sign in again. |
+| `401` | `sign_in_again` | `SIGN_IN_AGAIN` | The issuer refused the token, or the token cannot be used for this check. Ask the user to sign in again. If the answer stays the same, the scopes or the issuer's setup are the cause, as described above. |
 | `429` | `too many email checks; retry later` | `RATE_LIMITED` | Accounts limits how often one user's calls reach the issuer. Wait a minute. See [Rate limits](#rate-limits). |
 | `500` | `internal server error` in REST, `internal` in GraphQL | `INTERNAL` | The issuer failed, gave an answer that accounts cannot trust, or did not answer in 3 seconds. Try again. |
 
@@ -454,7 +456,7 @@ By default the limit only logs. Accounts writes a warning for each lookup over t
 
 Accounts also limits requests for a verification or password-reset mail (`createVerification` and `startPasswordReset`, and the REST routes `POST /api/users/verifications` and `POST /api/users/password-reset/start`). They share one bucket for each IP address, with or without a token. This limit refuses by default with `429`: the budget refills at 10 requests a minute with a burst of 5, on each accounts instance, and the deployment can change both numbers. Both limits count an IPv6 address by its /64 prefix, so addresses in one /64 share a bucket. A deployment on a managed platform (Cloud Run or Kubernetes) that lists no trusted proxies only logs requests over this budget, as the user-lookup limit does by default, until it sets them. A GraphQL operation can ask for only one of the two mutations. Accounts refuses an operation with more with `400` and the code `TOO_MANY_MAIL_REQUESTS`, and runs none of them.
 
-A verification mail also has a wait for each user. After accounts sends one, it sends no other for 24 hours. After a failed send, the next try is possible after 5 minutes. The answer is the same in every case, so tell the user that an earlier mail can still be valid.
+A verification mail also has a wait for each user. After the provider accepts a mail, `createVerification` sends no other for 24 hours. If the provider refuses the mail or takes too long, the next `createVerification` can send one after 5 minutes. A mail that took too long can still arrive, so a user can get two. The answer is the same in every case, so tell the user that an earlier mail can still be valid.
 
 When a user accepts a policy, accounts limits the email checks that reach the user's issuer: 6 a minute with a burst of 5 for each user, on each accounts instance. This limit always refuses, and the deployment cannot change it. A check that the stored mark or the token decides does not count.
 
