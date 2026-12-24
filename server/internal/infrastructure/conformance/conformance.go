@@ -27,6 +27,7 @@ type Caps struct {
 	EnforcesLimit        bool
 	RealPagination       bool
 	RealTransactions     bool
+	RowLocks             bool
 	SubstringSearch      bool
 	UniqueEmail          bool
 }
@@ -71,6 +72,7 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("Config_LockLoadSave", func(t *testing.T) { testConfig(t, nc) })
 	t.Run("Config_SaveAuth", func(t *testing.T) { testConfigSaveAuth(t, nc) })
 	t.Run("Transaction_CommitRollback", func(t *testing.T) { testTransaction(t, nc) })
+	runUserSave(t, nc)
 	runLegal(t, nc)
 	runPolicyAcceptance(t, nc)
 	runOutbox(t, nc)

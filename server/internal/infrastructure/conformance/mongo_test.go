@@ -148,6 +148,33 @@ func TestMongoConformance(t *testing.T) {
 	})
 }
 
+// MongoDB offers transactions only on a replica set.
+func TestMongoConformance_Transactions(t *testing.T) {
+	ctx := context.Background()
+
+	c, err := tcmongo.Run(ctx, "mongo:6", tcmongo.WithReplicaSet("rs0"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Terminate(ctx) })
+	dsn, err := c.ConnectionString(ctx)
+	require.NoError(t, err)
+	cli, err := mongo.Connect(ctx, options.Client().ApplyURI(dsn).SetDirect(true))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Disconnect(ctx) })
+
+	runUserSave(t, func(t *testing.T) (*repo.Container, Caps, func()) {
+		db := cli.Database("conf_" + uuid.NewString())
+		_, err := db.Collection("user").Indexes().CreateOne(ctx, mongo.IndexModel{
+			Keys:    bson.D{{Key: "email", Value: 1}},
+			Options: options.Index().SetUnique(true).SetCollation(&options.Collation{Locale: "en", Strength: 2}),
+		})
+		require.NoError(t, err)
+		require.NoError(t, db.CreateCollection(ctx, "workspace"))
+		repos, err := mongorepo.New(ctx, db, true, false, nil)
+		require.NoError(t, err)
+		return repos, Caps{RealTransactions: true, UniqueEmail: true}, func() { _ = db.Drop(ctx) }
+	})
+}
+
 type countingLocks struct {
 	workspace.Repo
 	n *atomic.Int32
