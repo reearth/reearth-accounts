@@ -6,7 +6,7 @@ Both features are off by default. A deployment with none of the settings below b
 
 ## What you are turning on
 
-- **Policy acceptance.** A policy repository posts its `versions.json` to accounts. Accounts keeps each version and records which users accepted it. Products read `pendingPolicies` and ask the user.
+- **Policy acceptance.** A system of your choice, the sender, posts your policy versions to accounts in a signed webhook. ADR-0004 decisions 1 to 3 describe the payload. Accounts keeps each version and records which users accepted it. Products read `pendingPolicies` and ask the user.
 - **Account mail.** Accounts sends verification and password reset mail through a provider you choose. Queued mail goes through an outbox that a maintenance pass sends.
 
 You can turn on mail without policies, and policies without mail.
@@ -24,7 +24,7 @@ Accounts reads all of these from the environment. A bad value stops startup with
 
 Without the secret, `POST /api/policies/webhook` returns `404`, and `GET /api/users/me/policies` returns empty lists.
 
-Set `REEARTH_ACCOUNTS_TRUSTED_PROXIES` to the proxies' own addresses, the load balancer's included. Each acceptance records the client IP. Accounts reads `X-Forwarded-For` only from a listed proxy, so an unlisted proxy shows every user as the proxy's address. A listed address can set the recorded IP, so never list a whole private range. A prefix that covers every address, such as `0.0.0.0/0`, fails startup. An empty value uses the connection address.
+Set `REEARTH_ACCOUNTS_TRUSTED_PROXIES` to the proxies' own addresses, the load balancer's included. Accounts uses the client IP for some rate limits, and does not store it with an acceptance. Accounts reads `X-Forwarded-For` only from a listed proxy, so an unlisted proxy shows every user as the proxy's address. A listed address can set the client IP that accounts uses, so never list a whole private range. A prefix that covers every address, such as `0.0.0.0/0`, fails startup. An empty value uses the connection address.
 
 ### Mail provider
 
@@ -79,17 +79,17 @@ With neither a loop nor a scheduled call, accounts sends no queued mail and dele
 
 ## Turn on policy acceptance
 
-Follow the order. The policy repository's workflow fails its run on any response other than `2xx`, so setting its URL before accounts has the secret turns each run red.
+Follow the order. The webhook route answers `404` until accounts has the secret.
 
 1. **Decide about existing users.** Turning the feature on makes every existing user pending for each required policy type. Accounts has no tool to backfill acceptances. If existing users should count as accepted, write their acceptance records before you continue. Otherwise each user accepts once on their next visit to a product that reads `pendingPolicies`.
 2. **Set the secret in accounts.** Set `REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET` to a long random value. Set `REEARTH_ACCOUNTS_TRUSTED_PROXIES` as described above. Deploy.
-3. **Set the secret and URL in the policy repository.** Give the repository the same secret, and set its webhook URL to `<accounts base URL>/api/policies/webhook`.
-4. **Load the versions.** Start the repository's `notify-policy-update` workflow by hand on the main branch. It sends the `versions.json` in force. Rerunning an old run does not work, because it resends that run's older file.
+3. **Set up the sender.** Give it the same secret and the URL `<accounts base URL>/api/policies/webhook`.
+4. **Load the versions.** Have the sender post the version in force of each type, with the current time as `timestamp`. If a type also has an upcoming version, post that next, with a later `timestamp`. Never post an old list with a new `timestamp`, because accounts takes it as the newest.
 5. **Check it works.** See the next section.
 
 Accounts keeps every version it receives. A version whose `effectiveDate` is still in the future is upcoming, and a type has no current version until one takes effect. Nothing is pending for a type that has no current version.
 
-To publish a new version later, merge it to the policy repository. No accounts deploy is needed. If a delivery fails, start the workflow by hand again.
+To publish a new version later, have the sender post it. No accounts deploy is needed. Accounts cannot notice a failed delivery, so check the response in the sender. After a `5xx` or no answer, send the same request again. If a `200` lists a type under `ignored` that you did not send before, post your current versions with a new `timestamp`.
 
 ## Check it works
 
@@ -98,15 +98,15 @@ To publish a new version later, merge it to the policy repository. No accounts d
 3. Read the result.
    - A `200` with empty lists means no required version is in effect yet, or the user has accepted everything.
    - A required type whose current version the user has not accepted appears under the pending list.
-   - Empty lists on a deployment where you expected a pending policy mean no version has loaded. Check the workflow run first.
+   - If you expected a pending policy, check the sender's last response first. The version may not have arrived, may not be in effect yet, or may not be `required`.
 
-Also look at the workflow run in the policy repository. `401` means the secrets differ. `404` means accounts has no secret. `400` means the payload has a missing or malformed field, or a `timestamp` more than five minutes ahead. `413` means the body is over 1 MiB.
+Also look at the response that the sender got. `200` lists the policy types that accounts applied and those it ignored. `401` means the signature is missing or malformed, or the secrets differ. `404` means accounts has no secret. `400` means the payload has a missing or malformed field, or a `timestamp` more than five minutes ahead. `413` means the body is over 1 MiB.
 
 To check mail, trigger a verification mail for a test user and confirm it arrives. If it does not, look in the accounts log for `mail send failed`. For queued mail, confirm that a pass is running, by the loop or by the scheduled call.
 
 ## Turn it off
 
-- **Policies.** Remove `REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET` and deploy. The webhook returns `404`, `pendingPolicies` returns `[]`, and accounts stops asking users. Saved versions and acceptances stay in the database, so turning it back on resumes from them. Also clear the webhook URL in the policy repository, or its runs fail.
+- **Policies.** Remove `REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET` and deploy. The webhook returns `404`, `pendingPolicies` returns `[]`, and accounts stops asking users. Saved versions and acceptances stay in the database, so turning it back on resumes from them. Also stop the sender, because its requests now get `404`.
 - **Mail.** Remove `REEARTH_ACCOUNTS_MAILER` and deploy. Accounts drops synchronous mail. Queued mail stays `pending` until it ends `failed` at the TTL.
 - **Maintenance.** Remove `REEARTH_ACCOUNTS_MAINTENANCE_KEY` to make the route return `404`, and stop the scheduler. Set the interval to `0` to stop each instance's loop.
 
