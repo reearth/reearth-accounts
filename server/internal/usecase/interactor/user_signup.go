@@ -447,13 +447,13 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 
 	req, err2 := http.NewRequestWithContext(ctx, http.MethodGet, WKUrl.String(), nil)
 	if err2 != nil {
-		err = err2
+		err = &userInfoRequestError{cause: err2}
 		return
 	}
 
 	res, err2 := oidcHTTPClient.Do(req)
 	if err2 != nil {
-		err = err2
+		err = &userInfoRequestError{cause: err2}
 		return
 	}
 	defer func() {
@@ -467,16 +467,16 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 	}
 
 	if err2 := json.NewDecoder(res.Body).Decode(&c); err2 != nil {
-		err = fmt.Errorf("could not get user info: %w", err2)
+		err = &userInfoRequestError{cause: err2}
 		return
 	}
 
 	return
 }
 
-// userInfoRequestError is a userinfo request that failed. Its text
-// leaves out cause's, which quotes the URL, and after a redirect the issuer
-// chooses that URL.
+// userInfoRequestError is a discovery or userinfo request that failed, or whose
+// answer could not be read. Its text leaves out cause's, which can quote what
+// the issuer sent, such as a redirect URL or a malformed header.
 type userInfoRequestError struct{ cause error }
 
 func (e *userInfoRequestError) Error() string { return "could not get user info: request failed" }
@@ -511,7 +511,7 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 	}
 
 	if err2 := json.NewDecoder(res.Body).Decode(&ui); err2 != nil {
-		err = fmt.Errorf("could not get user info: %w", err2)
+		err = &userInfoRequestError{cause: err2}
 		return
 	}
 

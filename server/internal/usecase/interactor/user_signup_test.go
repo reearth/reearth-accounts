@@ -1,8 +1,11 @@
 package interactor
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -618,6 +621,56 @@ func TestGetUserInfo_ErrorOmitsIssuerText(t *testing.T) {
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), email)
 	})
+}
+
+func TestIssuerErrorsOmitMalformedAnswer(t *testing.T) {
+	const issuerText = "made.up@example.test"
+	requests := map[string]func(iss string) error{
+		"discovery": func(iss string) error {
+			_, err := getOpenIDConfiguration(context.Background(), iss)
+			return err
+		},
+		"userinfo": func(iss string) error {
+			_, err := getUserInfo(context.Background(), iss, "token")
+			return err
+		},
+	}
+	for name, answer := range map[string]string{
+		"status line": issuerText + "\r\n\r\n",
+		"header":      "HTTP/1.1 200 OK\r\n" + issuerText + "\r\n\r\n",
+		"trailer":     "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n{\r\n0\r\n" + issuerText + "\r\n\r\n",
+	} {
+		for request, do := range requests {
+			t.Run(request+" "+name, func(t *testing.T) {
+				err := do(serveRawAnswer(t, answer))
+
+				var reqErr *userInfoRequestError
+				require.ErrorAs(t, err, &reqErr)
+				assert.Equal(t, "could not get user info: request failed", err.Error())
+				assert.ErrorContains(t, errors.Unwrap(reqErr), issuerText)
+			})
+		}
+	}
+}
+
+// serveRawAnswer writes answer as is, because httptest cannot send malformed HTTP.
+func serveRawAnswer(t *testing.T, answer string) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = http.ReadRequest(bufio.NewReader(c))
+			_, _ = c.Write([]byte(answer))
+			_ = c.Close()
+		}
+	}()
+	return "http://" + l.Addr().String()
 }
 
 func TestIssToURL(t *testing.T) {
