@@ -318,6 +318,7 @@ func TestLocalizedTextPick_LanguageMatching(t *testing.T) {
 		{"English for another language", []string{"de", "en", "ja"}, "fr", "en"},
 		{"English before a language that many speakers read", []string{"en", "ru"}, "kk", "en"},
 		{"English before a neighboring language", []string{"en", "es"}, "gl", "en"},
+		{"another code for the same language", []string{"en", "no"}, "nb", "no"},
 		{"an old code for the same language", []string{"en", "he"}, "iw", "he"},
 		{"English with a region", []string{"de", "en-US"}, "fr", "en-US"},
 		{"plain English before a region", []string{"en", "en-US"}, "fr", "en"},
