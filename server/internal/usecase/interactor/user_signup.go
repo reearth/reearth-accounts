@@ -655,6 +655,10 @@ func (i *User) resendVerification(ctx context.Context, start time.Time, u *user.
 	}
 	target := gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: sub, UserID: u.ID()}
 	if err := endWith(sendCtx, func() error { return idp.ResendVerificationEmail(sendCtx, target) }); err != nil {
+		if sendCtx.Err() != nil {
+			applog.Error(ctx, "verification resend stopped at the time limit", append(fields, applog.DurationMS(time.Since(start)))...)
+			return
+		}
 		applog.Error(ctx, "verification resend failed", fields...)
 		return
 	}

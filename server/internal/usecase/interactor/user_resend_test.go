@@ -1,8 +1,10 @@
 package interactor
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
+	"github.com/reearth/reearthx/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -121,6 +124,32 @@ func TestCreateVerification_FinishesTheSendWhenTheClientHangsUp(t *testing.T) {
 
 	require.NoError(t, uc.CreateVerification(ctx, resendEmail))
 	assert.Greater(t, time.Until(storedVerification(t, r).Expiration()), 23*time.Hour)
+}
+
+func TestCreateVerification_LogsAStoppedSendApartFromARefusedOne(t *testing.T) {
+	const stopped, refused = "verification resend stopped at the time limit", "verification resend failed"
+	for name, tt := range map[string]struct {
+		send      func(context.Context) error
+		want, not string
+	}{
+		"refused": {send: func(context.Context) error { return errors.New("refused") }, want: refused, not: stopped},
+		"stopped": {send: func(ctx context.Context) error {
+			<-ctx.Done()
+			return errors.New("connection closed")
+		}, want: stopped, not: refused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			uc, _, _ := newResend(t, nil, 50*time.Millisecond, tt.send)
+			var logs bytes.Buffer
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(os.Stdout) })
+
+			require.NoError(t, uc.CreateVerification(context.Background(), resendEmail))
+			assert.Contains(t, logs.String(), tt.want)
+			assert.NotContains(t, logs.String(), tt.not)
+			assert.NotContains(t, logs.String(), resendEmail)
+		})
+	}
 }
 
 func TestCreateVerification_AnswersInTheSameTimeForEveryState(t *testing.T) {
