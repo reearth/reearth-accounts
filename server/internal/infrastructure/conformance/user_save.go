@@ -310,6 +310,14 @@ func runUserSave(t *testing.T, nc Factory) {
 				assert.Equal(t, "reset-token", u.PasswordReset().Token)
 				assert.Empty(t, e.mail.Envelopes())
 			}},
+		{name: "SyncSSOUser_AddressChanged",
+			change: func(e *saveEnv) func(context.Context, *repo.Container) error { return edit(e, move) },
+			call:   func(e *saveEnv) error { return e.sync(true) },
+			check: func(t *testing.T, _ *saveEnv, u *user.User, err error) {
+				assert.NoError(t, err)
+				assert.Equal(t, "moved@example.com", u.Email())
+				assert.False(t, u.Verification().IsVerified(), "the provider verified another address")
+			}},
 		{name: "SyncSSOUser_VerifiedMeanwhile", expired: true,
 			change: func(e *saveEnv) func(context.Context, *repo.Container) error {
 				return edit(e, func(u *user.User) { u.Verification().SetVerified(true) })
@@ -354,6 +362,47 @@ func runUserSave(t *testing.T, nc Factory) {
 			}
 		})
 	}
+
+	t.Run("UserSave_AnonMailRequestsGiveUpOnAHeldLock", func(t *testing.T) {
+		c, caps, done := nc(t)
+		t.Cleanup(done)
+		if !caps.RowLocks {
+			t.Skip("backend does not lock rows")
+		}
+		e := newSaveEnv(t, c, -time.Hour)
+		calls := map[string]func(context.Context, string) error{
+			"CreateVerification": e.uc.CreateVerification,
+			"StartPasswordReset": e.uc.StartPasswordReset,
+		}
+		require.NoError(t, usecasex.DoTransaction(ctx, c.Transaction, 0, func(ctx context.Context) error {
+			if _, err := c.Workspace.FindByIDForUpdate(ctx, e.wid); err != nil {
+				return err
+			}
+			for name, call := range calls {
+				res := make(chan error, 1)
+				go func() { res <- call(context.Background(), saveEmail) }()
+				select {
+				case err := <-res:
+					assert.NoError(t, err, name)
+				case <-time.After(2 * time.Second):
+					assert.Fail(t, "still waits for the lock", name)
+				}
+			}
+			return nil
+		}))
+		u, err := c.User.FindByID(ctx, e.uid)
+		require.NoError(t, err)
+		assert.Equal(t, "signup-code", u.Verification().Code())
+		assert.Equal(t, "reset-token", u.PasswordReset().Token)
+		assert.Empty(t, e.mail.Envelopes())
+		assert.Zero(t, e.idp.resent)
+
+		for name, call := range calls {
+			require.NoError(t, call(ctx, saveEmail), name)
+		}
+		assert.Len(t, e.mail.Envelopes(), 1, "a later request works")
+		assert.Equal(t, 1, e.idp.resent)
+	})
 
 	t.Run("UserSave_ParallelWithDeleteMe", func(t *testing.T) {
 		c, caps, done := nc(t)

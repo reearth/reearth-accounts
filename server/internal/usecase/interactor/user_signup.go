@@ -624,7 +624,7 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 	var target gateway.VerificationTarget
 	var found *user.ID
 
-	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+	if err := i.runAnonMailTx(ctx, func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
 		if errors.Is(err, rerror.ErrNotFound) {
 			applog.Info(ctx, "verification for unknown email")

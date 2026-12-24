@@ -24,6 +24,8 @@ import (
 	"github.com/reearth/reearthx/rerror"
 )
 
+const anonMailTxLimit = time.Second
+
 type User struct {
 	repos                 *repo.Container
 	gateways              *gateway.Container
@@ -716,7 +718,7 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 	var envelope *mail.Envelope
 	var found *user.ID
 
-	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+	if err := i.runAnonMailTx(ctx, func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
 		if errors.Is(err, rerror.ErrNotFound) {
 			applog.Info(ctx, "password reset for unknown email")
@@ -777,6 +779,19 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 		applog.Error(ctx, "password reset mail not sent", applog.UserID(envelope.To.UserID()), applog.MailKind(mail.KindPasswordReset))
 	}
 	return nil
+}
+
+// runAnonMailTx stops f before the response floor, so a request without a
+// sign-in cannot hold a database connection for as long as another request
+// holds the user's lock.
+func (i *User) runAnonMailTx(ctx context.Context, f func(context.Context) error) error {
+	limit := anonMailTxLimit
+	if i.anonMailFloor > 0 {
+		limit = min(limit, i.anonMailFloor*2/3)
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return Run0(ctx, nil, i.repos, Usecase().Transaction(), f)
 }
 
 func (i *User) holdAnonMailResponse(ctx context.Context, start time.Time, kind mail.Kind) {

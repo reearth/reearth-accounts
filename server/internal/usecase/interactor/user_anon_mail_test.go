@@ -13,6 +13,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
+	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -129,4 +130,48 @@ func TestUser_AnonMailRequestsAnswerAfterTheFloor(t *testing.T) {
 		assert.Contains(t, logs.String(), string(mail.KindPasswordReset))
 		assert.NotContains(t, logs.String(), floorPasswordEmail)
 	})
+}
+
+type heldLockWorkspaceRepo struct {
+	workspace.Repo
+	held time.Duration
+}
+
+func (r heldLockWorkspaceRepo) FindByIDForUpdate(ctx context.Context, wid workspace.ID) (*workspace.Workspace, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(r.held):
+		return r.Repo.FindByIDForUpdate(ctx, wid)
+	}
+}
+
+func TestUser_AnonMailRequestsGiveUpOnAHeldLockBeforeTheFloor(t *testing.T) {
+	const floor = 300 * time.Millisecond
+	const slack = 150 * time.Millisecond
+
+	for _, tt := range []struct {
+		name  string
+		call  func(*User, context.Context, string) error
+		email string
+	}{
+		{"password reset", (*User).StartPasswordReset, floorPasswordEmail},
+		{"verification", (*User).CreateVerification, floorUnverifiedEmail},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			uc, m, idp := newFloorUser(t, floor, 0)
+			uc.repos.Workspace = heldLockWorkspaceRepo{uc.repos.Workspace, 2 * time.Second}
+			logs := captureAnonMailLog(t)
+
+			start := time.Now()
+			require.NoError(t, tt.call(uc, context.Background(), tt.email))
+			elapsed := time.Since(start)
+
+			assert.GreaterOrEqual(t, elapsed, floor)
+			assert.Less(t, elapsed, floor+slack)
+			assert.NotContains(t, logs.String(), "exceeded response floor")
+			assert.Empty(t, m.Envelopes())
+			assert.False(t, idp.resendVerificationEmailCalled)
+		})
+	}
 }
