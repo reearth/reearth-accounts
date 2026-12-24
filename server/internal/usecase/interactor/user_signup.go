@@ -673,6 +673,10 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 
 		return nil
 	}); err != nil {
+		if found == nil && errors.Is(err, errAnonMailTxLimit) {
+			applog.Error(ctx, "verification stopped at the time limit", applog.MailKind(mail.KindVerificationResend))
+			return nil
+		}
 		if found == nil {
 			return err
 		}

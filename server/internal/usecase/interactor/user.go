@@ -26,6 +26,8 @@ import (
 
 const anonMailTxLimit = time.Second
 
+var errAnonMailTxLimit = errors.New("time limit reached")
+
 type User struct {
 	repos                 *repo.Container
 	gateways              *gateway.Container
@@ -765,6 +767,10 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 
 		return nil
 	}); err != nil {
+		if found == nil && errors.Is(err, errAnonMailTxLimit) {
+			applog.Error(ctx, "password reset stopped at the time limit", applog.MailKind(mail.KindPasswordReset))
+			return nil
+		}
 		if found == nil {
 			return err
 		}
@@ -783,15 +789,27 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 
 // runAnonMailTx stops f before the response floor, so a request without a
 // sign-in cannot hold a database connection for as long as another request
-// holds the user's lock.
+// holds the user's lock. The commit or rollback may end a little later, so that
+// it can still reach the database.
 func (i *User) runAnonMailTx(ctx context.Context, f func(context.Context) error) error {
 	limit := anonMailTxLimit
 	if i.anonMailFloor > 0 {
 		limit = min(limit, i.anonMailFloor*2/3)
 	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	return Run0(ctx, nil, i.repos, Usecase().Transaction(), f)
+	end := time.Now().Add(limit)
+	txCtx, cancelTx := context.WithDeadline(context.WithoutCancel(ctx), end.Add(limit/4))
+	defer cancelTx()
+
+	err := Run0(txCtx, nil, i.repos, Usecase().Transaction(), func(txCtx context.Context) error {
+		workCtx, cancel := context.WithDeadline(txCtx, end)
+		defer cancel()
+		defer context.AfterFunc(ctx, cancel)()
+		return f(workCtx)
+	})
+	if err != nil && !time.Now().Before(end) {
+		return errAnonMailTxLimit
+	}
+	return err
 }
 
 func (i *User) holdAnonMailResponse(ctx context.Context, start time.Time, kind mail.Kind) {

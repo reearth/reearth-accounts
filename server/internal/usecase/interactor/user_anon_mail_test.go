@@ -3,6 +3,7 @@ package interactor
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/log"
+	"github.com/reearth/reearthx/usecasex"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -170,6 +172,120 @@ func TestUser_AnonMailRequestsGiveUpOnAHeldLockBeforeTheFloor(t *testing.T) {
 			assert.GreaterOrEqual(t, elapsed, floor)
 			assert.Less(t, elapsed, floor+slack)
 			assert.NotContains(t, logs.String(), "exceeded response floor")
+			assert.Empty(t, m.Envelopes())
+			assert.False(t, idp.resendVerificationEmailCalled)
+		})
+	}
+}
+
+type findUserRepo struct {
+	user.Repo
+	find func(context.Context) error
+}
+
+func (r findUserRepo) FindByEmail(ctx context.Context, email string) (*user.User, error) {
+	if err := r.find(ctx); err != nil {
+		return nil, err
+	}
+	return r.Repo.FindByEmail(ctx, email)
+}
+
+type slowEndTransaction struct {
+	usecasex.Transaction
+	delay time.Duration
+}
+
+type slowEndTx struct {
+	usecasex.Tx
+	delay time.Duration
+}
+
+func (t slowEndTransaction) Begin(ctx context.Context) (usecasex.Tx, error) {
+	tx, err := t.Transaction.Begin(ctx)
+	return slowEndTx{tx, t.delay}, err
+}
+
+func (t slowEndTx) End(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(t.delay):
+		return t.Tx.End(ctx)
+	}
+}
+
+func TestUser_AnonMailRequestsAtTheTimeLimit(t *testing.T) {
+	// The work may take 400 ms, the commit until 500 ms.
+	const floor = 600 * time.Millisecond
+	const slack = 150 * time.Millisecond
+	errDB := errors.New("database down")
+
+	stalledFind := func(uc *User) {
+		uc.repos.User = findUserRepo{uc.repos.User, func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+	}
+	failedFind := func(uc *User) {
+		uc.repos.User = findUserRepo{uc.repos.User, func(context.Context) error { return errDB }}
+	}
+	commitTakes := func(d time.Duration) func(*User) {
+		return func(uc *User) { uc.repos.Transaction = slowEndTransaction{&usecasex.NopTransaction{}, d} }
+	}
+
+	for _, fn := range []struct {
+		name  string
+		call  func(*User, context.Context, string) error
+		known string
+	}{
+		{"password reset", (*User).StartPasswordReset, floorPasswordEmail},
+		{"verification", (*User).CreateVerification, floorUnverifiedEmail},
+	} {
+		for _, tt := range []struct {
+			name    string
+			db      func(*User)
+			wantErr error
+			logged  bool
+			mail    bool
+		}{
+			{name: "finding the user stalls", db: stalledFind, logged: true},
+			{name: "the commit stalls", db: commitTakes(time.Hour), logged: true},
+			{name: "the commit ends after the limit", db: commitTakes(450 * time.Millisecond), mail: true},
+			{name: "the database fails before the limit", db: failedFind, wantErr: errDB},
+		} {
+			for who, email := range map[string]string{"known": fn.known, "unknown": floorUnknownEmail} {
+				t.Run(fn.name+"/"+tt.name+"/"+who, func(t *testing.T) {
+					uc, m, idp := newFloorUser(t, floor, 0)
+					tt.db(uc)
+					logs := captureAnonMailLog(t)
+
+					start := time.Now()
+					err := fn.call(uc, context.Background(), email)
+					elapsed := time.Since(start)
+
+					assert.ErrorIs(t, err, tt.wantErr)
+					assert.GreaterOrEqual(t, elapsed, floor)
+					assert.Less(t, elapsed, floor+slack)
+					assert.NotContains(t, logs.String(), "exceeded response floor")
+					assert.NotContains(t, logs.String(), email)
+					if tt.logged {
+						assert.Contains(t, logs.String(), "ERROR")
+					}
+					sent := len(m.Envelopes()) > 0 || idp.resendVerificationEmailCalled
+					assert.Equal(t, tt.mail && who == "known", sent)
+				})
+			}
+		}
+
+		t.Run(fn.name+"/the client leaves", func(t *testing.T) {
+			uc, m, idp := newFloorUser(t, floor, 0)
+			stalledFind(uc)
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+			defer cancel()
+
+			start := time.Now()
+			assert.Error(t, fn.call(uc, ctx, fn.known))
+			assert.Less(t, time.Since(start), 50*time.Millisecond+slack, "the database work stops with the client")
 			assert.Empty(t, m.Envelopes())
 			assert.False(t, idp.resendVerificationEmailCalled)
 		})
