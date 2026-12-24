@@ -10,6 +10,9 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/postgres"
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/postgres/migration"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
+	"github.com/reearth/reearth-accounts/server/pkg/id"
+	"github.com/reearth/reearth-accounts/server/pkg/legal"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -50,5 +53,25 @@ func TestPostgresConformance(t *testing.T) {
 			SubstringSearch:      true,
 			UniqueEmail:          true,
 		}, func() {}
+	})
+
+	t.Run("PolicyAcceptance_IPColumn", func(t *testing.T) {
+		_, err := pool.Exec(ctx, pgTruncate)
+		require.NoError(t, err)
+		repos, err := postgres.New(ctx, pool, nil)
+		require.NoError(t, err)
+		u := id.NewUserID()
+		a := acceptance(u, "tos", "1.0.0", "ua")
+		require.NoError(t, repos.PolicyAcceptance.InsertIfAbsent(ctx, []legal.Acceptance{a}))
+
+		var ip string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT ip FROM policy_acceptances WHERE user_id = $1`, u.String()).Scan(&ip))
+		assert.Empty(t, ip)
+
+		for _, stored := range []string{"203.0.113.7", "not an address"} {
+			_, err = pool.Exec(ctx, `UPDATE policy_acceptances SET ip = $1 WHERE user_id = $2`, stored, u.String())
+			require.NoError(t, err)
+			assert.Equal(t, []legal.Acceptance{a}, acceptancesOf(t, repos.PolicyAcceptance, u), stored)
+		}
 	})
 }
