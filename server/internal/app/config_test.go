@@ -2,16 +2,19 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearthx/appx"
 	"github.com/reearth/reearthx/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/language"
 )
 
 func TestReadConfig_MFARecoveryMaxAuthAge(t *testing.T) {
@@ -78,6 +81,61 @@ func TestReadConfig_Mailer(t *testing.T) {
 	t.Setenv("REEARTH_ACCOUNTS_MAILER", "smtp")
 	_, err = ReadConfig(false)
 	assert.ErrorContains(t, err, "REEARTH_ACCOUNTS_MAILER")
+}
+
+func TestReadConfig_MailContent(t *testing.T) {
+	t.Setenv("SKIP_DOTENV", "1")
+	names := []string{
+		"REEARTH_ACCOUNTS_MAIL_SERVICE_NAME",
+		"REEARTH_ACCOUNTS_MAIL_SUPPORT_EMAIL",
+		"REEARTH_ACCOUNTS_MAIL_COMMUNITY_NAME",
+		"REEARTH_ACCOUNTS_MAIL_COMMUNITY_URL",
+	}
+	render := func(t *testing.T, env map[string]string) (string, error) {
+		t.Helper()
+		for _, n := range names {
+			t.Setenv(n, "")
+			require.NoError(t, os.Unsetenv(n))
+		}
+		for n, v := range env {
+			t.Setenv(n, v)
+		}
+		c, err := ReadConfig(false)
+		if err != nil {
+			return "", err
+		}
+		m, err := c.MailRenderer.Render(language.English, mail.VerificationData{UserName: "u", ActionURL: "https://example.com/"})
+		require.NoError(t, err)
+		return m.HTML(), nil
+	}
+
+	html, err := render(t, nil)
+	require.NoError(t, err)
+	want, err := mail.MustNewRenderer(mail.DefaultSettings()).Render(language.English, mail.VerificationData{UserName: "u", ActionURL: "https://example.com/"})
+	require.NoError(t, err)
+	assert.Equal(t, want.HTML(), html, "an unset setting keeps its default")
+
+	html, err = render(t, map[string]string{names[0]: "Maps", names[1]: "help@example.com", names[2]: "Forum", names[3]: "https://forum.example.com/"})
+	require.NoError(t, err)
+	for _, s := range []string{"Maps", "help@example.com", "Forum", "https://forum.example.com/"} {
+		assert.Contains(t, html, s)
+	}
+
+	html, err = render(t, map[string]string{names[1]: "", names[3]: ""})
+	require.NoError(t, err)
+	assert.NotContains(t, html, "mailto:", "a setting that is set but empty leaves its paragraph out")
+	assert.NotContains(t, html, "Discord")
+
+	for n, v := range map[string]string{names[0]: "", names[1]: "nobody", names[2]: "", names[3]: "javascript:alert(1)"} {
+		_, err = render(t, map[string]string{n: v})
+		assert.ErrorContains(t, err, n)
+	}
+}
+
+func TestInitGateways_MailRendererFromConfig(t *testing.T) {
+	r := mail.MustNewRenderer(mail.DefaultSettings())
+	g := initGateways(context.Background(), &Config{MailRenderer: r, StorageIsLocal: true})
+	assert.Same(t, r, g.MailRenderer)
 }
 
 func TestConfig_Print_MasksSecrets(t *testing.T) {

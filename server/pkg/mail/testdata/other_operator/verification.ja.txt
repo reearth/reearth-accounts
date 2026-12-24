@@ -1,0 +1,10 @@
+Subject: 【Maps & <Data>】メールアドレスの確認
+
+Alice 様
+
+Maps & <Data> にご登録いただきありがとうございます。次のリンクを開いて、メールアドレスを確認してください。
+
+アカウントを有効にしてログイン：
+https://auth.example.com/?user-verification-token=CODE
+
+このメールアドレスで、いつでも Maps & <Data> アカウントにログインできます。

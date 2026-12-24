@@ -29,7 +29,7 @@ func (r testResolver) Resolve(_ context.Context, rec outbox.Record) (*mail.Envel
 		return nil, r.nothing, nil
 	}
 	u, _ := rec.Recipient.User()
-	msg, err := mail.Render(language.English, mail.VerificationData{UserName: "u", ActionURL: "https://example.com/" + rec.Subject["ref"]})
+	msg, err := mail.MustNewRenderer(mail.DefaultSettings()).Render(language.English, mail.VerificationData{UserName: "u", ActionURL: "https://example.com/" + rec.Subject["ref"]})
 	if err != nil {
 		return nil, "", err
 	}

@@ -1,9 +1,9 @@
-{{define "subject"}}【Re:Earth】メールアドレスの確認{{end}}
+{{define "subject"}}【{{serviceName}}】メールアドレスの確認{{end}}
 {{define "text"}}{{.UserName}} 様
 
-Re:Earth にご登録いただきありがとうございます。次のリンクを開いて、メールアドレスを確認してください。
+{{serviceName}} にご登録いただきありがとうございます。次のリンクを開いて、メールアドレスを確認してください。
 
 アカウントを有効にしてログイン：
 {{.ActionURL}}
 
-このメールアドレスで、いつでも Re:Earth アカウントにログインできます。{{end}}
+このメールアドレスで、いつでも {{serviceName}} アカウントにログインできます。{{end}}

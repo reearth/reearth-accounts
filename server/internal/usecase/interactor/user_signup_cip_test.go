@@ -28,7 +28,7 @@ func TestUser_SignupOIDC_CIP(t *testing.T) {
 	assert.NoError(t, r.Role.Save(ctx, *selfRole))
 	assert.NoError(t, r.Role.Save(ctx, *ownerRole))
 
-	g := &gateway.Container{Mail: &mailprovider.Mock{}}
+	g := &gateway.Container{Mail: &mailprovider.Mock{}, MailRenderer: testMailRenderer}
 	uc := NewUser(r, g, nil, "", "")
 
 	param := interfaces.SignupOIDCParam{

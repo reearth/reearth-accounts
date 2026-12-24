@@ -1225,7 +1225,8 @@ func TestStartPasswordReset_TokenPersistedOnMailerFailure(t *testing.T) {
 
 	smtpErr := errors.New("smtp unavailable")
 	e := StartServerWithGateway(t, &app.Config{}, repos, &gateway.Container{
-		Mail: &mailprovider.Mock{Err: smtpErr},
+		Mail:         &mailprovider.Mock{Err: smtpErr},
+		MailRenderer: testMailRenderer,
 	})
 
 	body, err := json.Marshal(GraphQLRequest{

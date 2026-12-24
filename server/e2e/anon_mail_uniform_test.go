@@ -202,6 +202,7 @@ func runAnonMailCase(t *testing.T, r *repo.Container, op anonMailOp, surface str
 	e := StartServerWithGateway(t, &app.Config{}, r, &gateway.Container{
 		Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: idp},
 		Mail:           m,
+		MailRenderer:   testMailRenderer,
 	})
 
 	var res *http.Response

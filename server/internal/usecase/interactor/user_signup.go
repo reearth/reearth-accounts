@@ -386,7 +386,7 @@ func (i *User) FindOrCreate(ctx context.Context, param interfaces.UserFindOrCrea
 }
 
 func (i *User) sendVerificationMail(ctx context.Context, u *user.User, vr *user.Verification) error {
-	msg, err := mail.Render(u.Metadata().Lang(), mail.VerificationData{
+	msg, err := i.gateways.MailRenderer.Render(u.Metadata().Lang(), mail.VerificationData{
 		UserName:  u.Email(),
 		ActionURL: i.authSrvUIDomain + "/?user-verification-token=" + vr.Code(),
 	})

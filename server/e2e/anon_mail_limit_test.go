@@ -41,6 +41,7 @@ func TestAnonMailLimit_OneMailRequestPerOperation(t *testing.T) {
 			e := StartServerWithGateway(t, &app.Config{Mock_Auth: tc.mockAuth, AnonMailResponseFloor: floor}, r, &gateway.Container{
 				Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: idp},
 				Mail:           m,
+				MailRenderer:   testMailRenderer,
 			})
 
 			start := time.Now()

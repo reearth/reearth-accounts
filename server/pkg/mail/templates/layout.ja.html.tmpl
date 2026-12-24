@@ -1,6 +1,6 @@
 {{define "lang"}}ja{{end}}
-{{define "footer"}}<p>ご不明な点がありましたら、Re:Earth チームまでお問い合わせください。<br><a href="mailto:info@reearth.io">info@reearth.io</a> </p>
-                                                <p>Discord でも質問を受け付けています。お気軽にご参加ください。
+{{define "footer"}}{{if supportEmail}}<p>ご不明な点がありましたら、{{serviceName}} チームまでお問い合わせください。<br><a href="mailto:{{supportEmail}}">{{supportEmail}}</a> </p>
+                                                {{end}}{{if communityURL}}<p>{{communityName}} でも質問を受け付けています。お気軽にご参加ください。
                                                     <br>
-                                                    <a href="https://discord.com/invite/XJhYkQQDAu">Re:Earth の Discord に参加する</a>
-                                                </p>{{end}}
+                                                    <a href="{{communityURL}}">{{serviceName}} の {{communityName}} に参加する</a>
+                                                </p>{{end}}{{end}}

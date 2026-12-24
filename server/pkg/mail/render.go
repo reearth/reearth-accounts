@@ -72,18 +72,40 @@ type kindTemplates struct {
 	html *htmltemplate.Template
 }
 
-var registry = buildRegistry()
+// Renderer renders mails with the operator's settings.
+type Renderer struct {
+	templates map[Kind]map[Lang]kindTemplates
+}
 
-func buildRegistry() map[Kind]map[Lang]kindTemplates {
-	r := make(map[Kind]map[Lang]kindTemplates, len(Kinds))
+// NewRenderer refuses settings that a mail cannot show safely.
+func NewRenderer(s Settings) (*Renderer, error) {
+	if err := s.check(); err != nil {
+		return nil, err
+	}
+	funcs := map[string]any{
+		"serviceName":   func() string { return s.ServiceName },
+		"supportEmail":  func() string { return s.SupportEmail },
+		"communityName": func() string { return s.CommunityName },
+		"communityURL":  func() string { return s.CommunityURL },
+	}
+	r := &Renderer{templates: make(map[Kind]map[Lang]kindTemplates, len(Kinds))}
 	for _, k := range Kinds {
-		r[k] = make(map[Lang]kindTemplates, len(Langs))
+		r.templates[k] = make(map[Lang]kindTemplates, len(Langs))
 		for _, l := range Langs {
-			r[k][l] = kindTemplates{
-				text: texttemplate.Must(texttemplate.New("").ParseFS(templateFS, textFile(k, l))),
-				html: htmltemplate.Must(htmltemplate.New("").ParseFS(templateFS, htmlFiles(k, l)...)),
+			r.templates[k][l] = kindTemplates{
+				text: texttemplate.Must(texttemplate.New("").Funcs(funcs).ParseFS(templateFS, textFile(k, l))),
+				html: htmltemplate.Must(htmltemplate.New("").Funcs(funcs).ParseFS(templateFS, htmlFiles(k, l)...)),
 			}
 		}
+	}
+	return r, nil
+}
+
+// MustNewRenderer panics on settings that NewRenderer refuses.
+func MustNewRenderer(s Settings) *Renderer {
+	r, err := NewRenderer(s)
+	if err != nil {
+		panic(err)
 	}
 	return r
 }
@@ -101,8 +123,8 @@ func htmlFiles(k Kind, l Lang) []string {
 }
 
 // Render renders d in the user's language.
-func Render(lang language.Tag, d Data) (Message, error) {
-	byLang, ok := registry[d.Kind()]
+func (r *Renderer) Render(lang language.Tag, d Data) (Message, error) {
+	byLang, ok := r.templates[d.Kind()]
 	if !ok {
 		return Message{}, fmt.Errorf("mail: no templates for kind %q", d.Kind())
 	}

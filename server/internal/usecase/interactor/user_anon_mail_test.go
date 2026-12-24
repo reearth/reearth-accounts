@@ -66,6 +66,7 @@ func newFloorUser(t *testing.T, floor, sendDelay time.Duration) (*User, *slowMai
 	g := &gateway.Container{
 		Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: slowIdP{idp, sendDelay}},
 		Mail:           m,
+		MailRenderer:   testMailRenderer,
 	}
 	return NewUser(r, g, nil, "", "", WithAnonMailResponseFloor(floor)).(*User), m, idp
 }
