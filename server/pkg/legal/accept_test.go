@@ -298,6 +298,63 @@ func TestLocalizedTextPick(t *testing.T) {
 	assert.Equal(t, "", legal.LocalizedText(nil).Pick("en"))
 }
 
+func TestLocalizedTextPick_LanguageMatching(t *testing.T) {
+	tests := []struct {
+		name string
+		keys []string
+		lang string
+		want string
+	}{
+		{"exact tag before a closer-looking key", []string{"en", "en-GB", "en-US"}, "en-US", "en-US"},
+		{"exact tag that is no language", []string{"en", "default"}, "default", "default"},
+		{"another region of the language", []string{"de", "en-US", "ja"}, "en-GB", "en-US"},
+		{"the region's script", []string{"en", "zh-Hans", "zh-Hant"}, "zh-TW", "zh-Hant"},
+		{"a script before the base language", []string{"en", "zh", "zh-Hant"}, "zh-TW", "zh-Hant"},
+		{"a key with a region for a base language", []string{"en", "ja-JP"}, "ja", "ja-JP"},
+		{"a key with an underscore", []string{"en", "ja_JP"}, "ja", "ja_JP"},
+		{"a key in another case", []string{"EN", "JA"}, "ja", "JA"},
+		{"the base language when the match is low", []string{"en", "zh"}, "zh-TW", "zh"},
+		{"another script is not close", []string{"en", "zh-Hans"}, "zh-TW", "en"},
+		{"English for another language", []string{"de", "en", "ja"}, "fr", "en"},
+		{"English with a region", []string{"de", "en-US"}, "fr", "en-US"},
+		{"plain English before a region", []string{"en", "en-US"}, "fr", "en"},
+		{"no language goes to English", []string{"de", "en-US", "ja"}, "", "en-US"},
+		{"und goes to English", []string{"de", "en-US", "ja"}, "und", "en-US"},
+		{"und with a region has no certain language", []string{"de", "en", "ja"}, "und-JP", "en"},
+		{"an und key is not English", []string{"de", "und"}, "fr", "de"},
+		{"an und key with a region is not a language", []string{"en", "und-JP"}, "ja", "en"},
+		{"first key without English", []string{"ko", "de", "ja"}, "fr", "de"},
+		{"keys that do not parse are skipped", []string{"!", "", "a-", "ja-JP", "x_y_z_\x00"}, "ja", "ja-JP"},
+		{"only keys that do not parse", []string{"b!", "a!"}, "ja", "a!"},
+		{"a user language that does not parse", []string{"de", "en"}, "\xff-!", "en"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Go randomizes map order, so repeated runs would show a result that depends on it.
+			for range 50 {
+				text := legal.LocalizedText{}
+				for _, k := range tt.keys {
+					text[k] = k
+				}
+				require.Equal(t, tt.want, text.Pick(tt.lang))
+			}
+		})
+	}
+}
+
+func FuzzLocalizedTextPick(f *testing.F) {
+	f.Add("ja", "ja_JP", "en-US")
+	f.Add("zh-TW", "zh-Hant", "und")
+	f.Add("en-u-rg-gbzzzz", "en-x-private", "i-klingon")
+	f.Add("\xff", "", "sl-rozaj-biske-1994")
+	f.Fuzz(func(t *testing.T, lang, a, b string) {
+		text := legal.LocalizedText{a: a, b: b}
+		got := text.Pick(lang)
+		assert.Contains(t, []string{a, b}, got)
+		assert.Equal(t, got, text.Pick(lang))
+	})
+}
+
 func refsOf(vs []legal.VersionRecord) []legal.Ref {
 	res := []legal.Ref{}
 	for _, v := range vs {
