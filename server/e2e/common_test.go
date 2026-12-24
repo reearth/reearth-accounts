@@ -143,6 +143,7 @@ func StartServerWithAuthenticator(
 	return StartServerWithGateways(t, cfg, repos, &gateway.Container{
 		Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: authenticator},
 		Mail:           &mailprovider.Mock{},
+		MailRenderer:   testMailRenderer,
 	}, true), repos
 }
 
@@ -173,7 +174,8 @@ func startServerURL(
 	ctx := context.Background()
 	if gateways == nil {
 		gateways = &gateway.Container{
-			Mail: &mailprovider.Mock{},
+			Mail:         &mailprovider.Mock{},
+			MailRenderer: testMailRenderer,
 		}
 	}
 

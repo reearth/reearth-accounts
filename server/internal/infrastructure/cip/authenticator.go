@@ -37,15 +37,16 @@ type Params struct {
 // via the Firebase Admin SDK. It authenticates using Application Default Credentials
 // (the Cloud Run service account).
 type Authenticator struct {
-	client firebaseAuthClient
-	mail   gateway.Mail
+	client   firebaseAuthClient
+	mail     gateway.Mail
+	renderer *mail.Renderer
 }
 
 var _ gateway.Authenticator = (*Authenticator)(nil)
 
 // New constructs a CIP Authenticator using Application Default Credentials.
 // When p.TenantID is set, management calls are scoped to that GCIP tenant.
-func New(ctx context.Context, p Params, m gateway.Mail) (*Authenticator, error) {
+func New(ctx context.Context, p Params, m gateway.Mail, r *mail.Renderer) (*Authenticator, error) {
 	// Fail fast on an inconsistent configuration: selecting CIP without a project
 	// id means Config.Auths() never registers the CIP JWT provider (so CIP tokens
 	// would not validate) while management calls would still be routed to Firebase.
@@ -79,7 +80,7 @@ func New(ctx context.Context, p Params, m gateway.Mail) (*Authenticator, error) 
 		client = tc
 	}
 
-	return &Authenticator{client: client, mail: m}, nil
+	return &Authenticator{client: client, mail: m, renderer: r}, nil
 }
 
 func (a *Authenticator) UpdateUser(ctx context.Context, p gateway.AuthenticatorUpdateUserParam) (gateway.AuthenticatorUser, error) {
@@ -126,7 +127,7 @@ func (a *Authenticator) ResendVerificationEmail(ctx context.Context, t gateway.V
 		applog.Error(ctx, "cip: email verification link", applog.Err(logError(err)))
 		return rerror.NewE(i18n.T("failed to resend verification email"))
 	}
-	msg, err := mail.Render(t.Lang, mail.VerificationResendData{ActionURL: link})
+	msg, err := a.renderer.Render(t.Lang, mail.VerificationResendData{ActionURL: link})
 	if err != nil {
 		applog.Error(ctx, "cip: render verification email", applog.Err(err))
 		return rerror.NewE(i18n.T("failed to resend verification email"))

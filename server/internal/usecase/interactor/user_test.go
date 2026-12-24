@@ -247,7 +247,7 @@ func TestUser_StartPasswordReset(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
 			m := &mailprovider.Mock{}
-			uc := NewUser(r, &gateway.Container{Mail: m}, nil, "", "")
+			uc := NewUser(r, &gateway.Container{Mail: m, MailRenderer: testMailRenderer}, nil, "", "")
 			if tt.createUserBefore != nil {
 				assert.NoError(t, r.User.Save(ctx, tt.createUserBefore))
 			}
@@ -293,7 +293,7 @@ func TestUser_StartPasswordReset_MailLanguage(t *testing.T) {
 			ctx := context.Background()
 			r := memory.New()
 			m := &mailprovider.Mock{}
-			uc := NewUser(r, &gateway.Container{Mail: m}, nil, "", "https://auth.example.com")
+			uc := NewUser(r, &gateway.Container{Mail: m, MailRenderer: testMailRenderer}, nil, "", "https://auth.example.com")
 
 			uid := id.NewUserID()
 			u := user.New().ID(uid).Workspace(id.NewWorkspaceID()).Email("reset@example.com").Name("NAME").
@@ -1937,7 +1937,7 @@ func TestUser_StartPasswordReset_TokenPersistedBeforeMailSend(t *testing.T) {
 	ctx := context.Background()
 	r := memory.New()
 	mailerErr := errors.New("smtp unavailable")
-	g := &gateway.Container{Mail: &mailprovider.Mock{Err: mailerErr}}
+	g := &gateway.Container{Mail: &mailprovider.Mock{Err: mailerErr}, MailRenderer: testMailRenderer}
 	uc := NewUser(r, g, nil, "", "")
 
 	uid := id.NewUserID()

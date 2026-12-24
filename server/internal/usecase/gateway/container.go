@@ -1,5 +1,7 @@
 package gateway
 
+import "github.com/reearth/reearth-accounts/server/pkg/mail"
+
 // Provider is a typed identifier for an external authentication provider used
 // to key per-provider authenticators on Container.
 type Provider string
@@ -18,6 +20,7 @@ type Container struct {
 	// Management calls are routed by each auth record's provider.
 	Authenticators map[Provider]Authenticator
 	Mail           Mail
+	MailRenderer   *mail.Renderer
 	Storage        Storage
 }
 

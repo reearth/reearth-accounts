@@ -50,14 +50,16 @@ func (f *fakeAuthClient) EmailVerificationLink(ctx context.Context, email string
 	return "https://verify.example/" + email, nil
 }
 
+var testMailRenderer = mail.MustNewRenderer(mail.DefaultSettings())
+
 func newTestAuthenticator(c firebaseAuthClient) *Authenticator {
-	return &Authenticator{client: c, mail: &mailprovider.Mock{}}
+	return &Authenticator{client: c, mail: &mailprovider.Mock{}, renderer: testMailRenderer}
 }
 
 func strptr(s string) *string { return &s }
 
 func TestCIP_New_RequiresProjectID(t *testing.T) {
-	_, err := New(context.Background(), Params{}, &mailprovider.Mock{})
+	_, err := New(context.Background(), Params{}, &mailprovider.Mock{}, testMailRenderer)
 	assert.Error(t, err)
 }
 
@@ -116,7 +118,7 @@ func TestCIP_ResendVerificationEmail(t *testing.T) {
 		},
 	}
 	fm := &mailprovider.Mock{}
-	a := &Authenticator{client: fake, mail: fm}
+	a := &Authenticator{client: fake, mail: fm, renderer: testMailRenderer}
 	uid := id.NewUserID()
 
 	err := a.ResendVerificationEmail(context.Background(), gateway.VerificationTarget{Sub: "uid-1", UserID: uid})
@@ -145,7 +147,7 @@ func TestCIP_ResendVerificationEmail_HTMLEscapesLink(t *testing.T) {
 	// link containing characters that must be escaped.
 	wrapped := &linkOverrideClient{fakeAuthClient: fake, link: `https://verify.example/?token=a"b&c<d`}
 	fm := &mailprovider.Mock{}
-	a := &Authenticator{client: wrapped, mail: fm}
+	a := &Authenticator{client: wrapped, mail: fm, renderer: testMailRenderer}
 
 	err := a.ResendVerificationEmail(context.Background(), gateway.VerificationTarget{Sub: "uid-1", UserID: id.NewUserID()})
 	assert.NoError(t, err)
@@ -189,7 +191,7 @@ func TestCIP_ResendVerificationEmail_UserLanguage(t *testing.T) {
 				},
 			}
 			fm := &mailprovider.Mock{}
-			a := &Authenticator{client: fake, mail: fm}
+			a := &Authenticator{client: fake, mail: fm, renderer: testMailRenderer}
 
 			err := a.ResendVerificationEmail(context.Background(), gateway.VerificationTarget{Lang: tt.lang, Sub: "uid-1", UserID: id.NewUserID()})
 			assert.NoError(t, err)

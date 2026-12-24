@@ -57,6 +57,7 @@ func TestUser_AnonMailRequestsHideFailuresAfterTheAccountIsFound(t *testing.T) {
 			g := &gateway.Container{
 				Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: idp},
 				Mail:           m,
+				MailRenderer:   testMailRenderer,
 			}
 			uc := NewUser(r, g, nil, "", "").(*User)
 

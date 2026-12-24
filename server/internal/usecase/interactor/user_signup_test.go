@@ -334,7 +334,7 @@ func TestUser_Signup(t *testing.T) {
 			}
 
 			m := &mailprovider.Mock{}
-			g := &gateway.Container{Mail: m}
+			g := &gateway.Container{Mail: m, MailRenderer: testMailRenderer}
 			uc := NewUser(r, g, nil, tt.signupSecret, tt.authSrvUIDomain)
 			u, err := uc.Signup(ctx, tt.args)
 
@@ -409,7 +409,7 @@ func TestUser_Signup_MailLanguage(t *testing.T) {
 			assert.NoError(t, r.Role.Save(ctx, *role.New().NewID().Name(role.RoleOwner.String()).MustBuild()))
 
 			m := &mailprovider.Mock{}
-			uc := NewUser(r, &gateway.Container{Mail: m}, nil, "", "https://auth.example.com")
+			uc := NewUser(r, &gateway.Container{Mail: m, MailRenderer: testMailRenderer}, nil, "", "https://auth.example.com")
 			_, err := uc.Signup(ctx, interfaces.SignupParam{
 				Email:    "lang@example.com",
 				Lang:     tt.lang,
@@ -1051,6 +1051,7 @@ func TestUser_CreateVerification(t *testing.T) {
 			}
 			g := &gateway.Container{
 				Mail:           m,
+				MailRenderer:   testMailRenderer,
 				Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth},
 			}
 			uc := NewUser(r, g, nil, "", "")
@@ -1674,7 +1675,7 @@ func TestUser_Signup_RejectsExistingWorkspaceID(t *testing.T) {
 		MustBuild()
 	assert.NoError(t, r.Workspace.Save(ctx, existingWS))
 
-	g := &gateway.Container{Mail: &mailprovider.Mock{}}
+	g := &gateway.Container{Mail: &mailprovider.Mock{}, MailRenderer: testMailRenderer}
 	uc := NewUser(r, g, nil, "", "")
 
 	// An attacker signs up supplying the victim's workspace id.

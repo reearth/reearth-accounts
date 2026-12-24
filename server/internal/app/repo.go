@@ -51,7 +51,7 @@ func initGateways(ctx context.Context, conf *Config) *gateway.Container {
 			HTTPTimeout: conf.CIP.HTTPTimeout,
 			ProjectID:   conf.CIP.ProjectID,
 			TenantID:    conf.CIP.TenantID,
-		}, mail)
+		}, mail, conf.MailRenderer)
 		if cipErr != nil {
 			applog.Fatal(ctx, "Failed to init CIP authenticator", applog.Err(cipErr))
 		}
@@ -61,6 +61,7 @@ func initGateways(ctx context.Context, conf *Config) *gateway.Container {
 	return &gateway.Container{
 		Authenticators: authenticators,
 		Mail:           mail,
+		MailRenderer:   conf.MailRenderer,
 		Storage:        str,
 	}
 }

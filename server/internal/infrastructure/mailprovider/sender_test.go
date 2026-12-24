@@ -27,7 +27,7 @@ const (
 
 func message(t *testing.T) mail.Message {
 	t.Helper()
-	m, err := mail.Render(language.English, mail.VerificationData{UserName: "Someone", ActionURL: link})
+	m, err := mail.MustNewRenderer(mail.DefaultSettings()).Render(language.English, mail.VerificationData{UserName: "Someone", ActionURL: link})
 	require.NoError(t, err)
 	return m
 }

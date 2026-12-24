@@ -753,7 +753,7 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 			return err
 		}
 
-		msg, err := mail.Render(u.Metadata().Lang(), mail.PasswordResetData{
+		msg, err := i.gateways.MailRenderer.Render(u.Metadata().Lang(), mail.PasswordResetData{
 			UserName:  u.Name(),
 			ActionURL: i.authSrvUIDomain + "/?pwd-reset-token=" + pr.Token,
 		})

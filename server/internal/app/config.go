@@ -20,6 +20,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mailprovider"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/maintenance"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
+	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearth-accounts/server/pkg/outbox"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/appx"
@@ -83,6 +84,11 @@ type Config struct {
 
 	Mailer       mailprovider.Env
 	MailSettings mailprovider.Settings `ignored:"true"`
+
+	// MailContent starts from mail.DefaultSettings. A variable that is set but
+	// empty replaces the default.
+	MailContent  mail.Settings
+	MailRenderer *mail.Renderer `ignored:"true"`
 
 	MailerMaxAttempts   int           `default:"5" envconfig:"REEARTH_ACCOUNTS_MAILER_MAX_ATTEMPTS"`
 	MailerOutboxTTL     time.Duration `default:"720h" envconfig:"REEARTH_ACCOUNTS_MAILER_OUTBOX_TTL"`
@@ -310,7 +316,7 @@ func ReadConfig(debug bool) (*Config, error) {
 		}
 	}
 
-	var c Config
+	c := Config{MailContent: mail.DefaultSettings()}
 	if err := envconfig.Process(configPrefix, &c); err != nil {
 		return nil, err
 	}
@@ -363,6 +369,12 @@ func ReadConfig(debug bool) (*Config, error) {
 		return nil, err
 	}
 	c.MailSettings = ms
+
+	mr, err := mail.NewRenderer(c.MailContent)
+	if err != nil {
+		return nil, err
+	}
+	c.MailRenderer = mr
 
 	if debug {
 		c.Dev = true
