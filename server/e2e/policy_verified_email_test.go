@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,7 +16,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/reearth/reearth-accounts/server/internal/app"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
+	"github.com/reearth/reearth-accounts/server/pkg/id"
+	"github.com/reearth/reearth-accounts/server/pkg/role"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
+	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	jose "gopkg.in/go-jose/go-jose.v2"
@@ -53,6 +57,11 @@ func newUserinfoIdP(t *testing.T) *userinfoIdP {
 	return p
 }
 
+func (p *userinfoIdP) answer(status int, sub, email string, verified any) {
+	p.status = status
+	p.userinfo = map[string]any{"sub": sub, "email": email, "email_verified": verified, "name": "verified"}
+}
+
 func TestPolicyAcceptance_NeedsAVerifiedEmail(t *testing.T) {
 	for _, useMongo := range []bool{false, true} {
 		t.Run(fmt.Sprintf("mongo=%v", useMongo), func(t *testing.T) {
@@ -63,61 +72,83 @@ func TestPolicyAcceptance_NeedsAVerifiedEmail(t *testing.T) {
 
 func testPolicyAcceptanceNeedsAVerifiedEmail(t *testing.T, useMongo bool) {
 	idp := newUserinfoIdP(t)
-	idp.userinfo = map[string]any{"sub": verifiedSub, "email": verifiedEmail, "email_verified": "false", "name": "verified"}
 	jwks := idp.srv.URL + "/jwks.json"
 	e, r := StartServerNoDebug(t, &app.Config{
 		Auth:                app.AuthConfigs{{ISS: idp.issuer(), AUD: []string{svcAudience}, JWKSURI: &jwks}},
 		PolicyWebhookSecret: webhookSecret,
 	}, useMongo, seedRoles)
 	deliverPolicies(t, e, currentTosPayload(time.Now().Truncate(time.Second), -2*time.Minute))
-	token := idp.token(t, jwt.MapClaims{"sub": verifiedSub})
 
-	e.POST("/api/users/signup-oidc").WithHeader("Authorization", "Bearer "+token).WithJSON(map[string]any{}).
-		Expect().Status(http.StatusOK)
-	uid := signedUp(t, r, verifiedEmail)
-
-	accept := func(token string) *httpexpect.Response {
-		return e.POST("/api/users/me/policies/accept").WithHeader("Authorization", "Bearer "+token).
-			WithJSON(map[string]any{"policies": policyList("tos", tosCurrent)}).Expect()
+	tests := []struct {
+		name     string
+		claims   jwt.MapClaims
+		verified any
+		status   int
+		want     int
+		message  string
+		gqlCode  string
+	}{
+		{name: "userinfo says not verified", verified: "false", want: http.StatusForbidden, message: "email_not_verified", gqlCode: "EMAIL_NOT_VERIFIED"},
+		{name: "the token gives another address", claims: jwt.MapClaims{"email": "other@e2e.com", "email_verified": true}, want: http.StatusForbidden, message: "email_mismatch", gqlCode: "EMAIL_MISMATCH"},
+		{name: "the issuer refuses the token", status: http.StatusUnauthorized, want: http.StatusUnauthorized, message: "sign_in_again", gqlCode: "SIGN_IN_AGAIN"},
+		{name: "the issuer fails", status: http.StatusServiceUnavailable, want: http.StatusInternalServerError, message: "internal server error", gqlCode: "INTERNAL"},
 	}
-	acceptGQL := func(token string) *httpexpect.Object {
-		return e.POST("/api/graphql").WithHeader("Authorization", "Bearer "+token).
-			WithJSON(GraphQLRequest{Query: acceptMutation, Variables: acceptInput("tos", tosCurrent)}).
-			Expect().Status(http.StatusOK).JSON().Object()
+	for n, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sub, email := fmt.Sprintf("%s-%d", verifiedSub, n), fmt.Sprintf("%d-%s", n, verifiedEmail)
+			idp.answer(http.StatusOK, sub, email, false)
+			token := idp.token(t, jwt.MapClaims{"sub": sub})
+			e.POST("/api/users/signup-oidc").WithHeader("Authorization", "Bearer "+token).WithJSON(map[string]any{}).
+				Expect().Status(http.StatusOK)
+			uid := signedUp(t, r, email)
+			accept := func(token string) *httpexpect.Response {
+				return e.POST("/api/users/me/policies/accept").WithHeader("Authorization", "Bearer "+token).
+					WithJSON(map[string]any{"policies": policyList("tos", tosCurrent)}).Expect()
+			}
+
+			idp.answer(max(tt.status, http.StatusOK), sub, email, tt.verified)
+			claims := jwt.MapClaims{"sub": sub}
+			maps.Copy(claims, tt.claims)
+			refused := idp.token(t, claims)
+
+			res := accept(refused).Status(tt.want)
+			res.JSON().Object().HasValue("message", tt.message)
+			if tt.want == http.StatusUnauthorized {
+				res.Header("WWW-Authenticate").IsEqual(`Bearer error="invalid_token"`)
+			}
+			gqlErr := e.POST("/api/graphql").WithHeader("Authorization", "Bearer "+refused).
+				WithJSON(GraphQLRequest{Query: acceptMutation, Variables: acceptInput("tos", tosCurrent)}).
+				Expect().Status(http.StatusOK).JSON().Object().Value("errors").Array().Value(0).Object()
+			if tt.want == http.StatusInternalServerError {
+				gqlErr.HasValue("message", "internal")
+			} else {
+				gqlErr.HasValue("message", tt.message)
+			}
+			gqlErr.Value("path").Array().IsEqual([]any{"acceptPolicies"})
+			gqlErr.Value("extensions").Object().HasValue("code", tt.gqlCode)
+			assert.Empty(t, storedAcceptances(t, r, uid))
+
+			idp.answer(http.StatusOK, sub, email, true)
+			accept(token).Status(http.StatusOK)
+			assert.Len(t, storedAcceptances(t, r, uid), 1)
+		})
 	}
-	claims := func(email string, verified bool) string {
-		return idp.token(t, jwt.MapClaims{"sub": verifiedSub, "email": email, "email_verified": verified})
-	}
-
-	accept(token).Status(http.StatusForbidden).JSON().Object().HasValue("message", "email_not_verified")
-	acceptGQL(token).Value("errors").Array().Value(0).Object().HasValue("message", "email_not_verified")
-	acceptGQL(claims("other@e2e.com", true)).Value("errors").Array().Value(0).Object().HasValue("message", "email_mismatch")
-	accept(claims("other@e2e.com", true)).Status(http.StatusForbidden).JSON().Object().HasValue("message", "email_mismatch")
-
-	idp.status = http.StatusUnauthorized
-	res := accept(token).Status(http.StatusUnauthorized)
-	res.JSON().Object().HasValue("message", "sign_in_again")
-	res.Header("WWW-Authenticate").IsEqual(`Bearer error="invalid_token"`)
-	idp.status = http.StatusServiceUnavailable
-	accept(token).Status(http.StatusInternalServerError)
-	acceptGQL(token).Value("errors").Array().Value(0).Object().HasValue("message", "internal")
-	assert.Empty(t, storedAcceptances(t, r, uid))
-
-	idp.status = http.StatusOK
-	idp.userinfo["email_verified"] = true
-	accept(token).Status(http.StatusOK)
-	assert.Len(t, storedAcceptances(t, r, uid), 1)
 }
 
 func TestPolicyAcceptance_LimitsTriesThatReachTheIssuer(t *testing.T) {
 	idp := newUserinfoIdP(t)
-	idp.userinfo = map[string]any{"sub": verifiedSub, "email": verifiedEmail, "email_verified": false}
+	idp.answer(http.StatusOK, verifiedSub, verifiedEmail, false)
 	jwks := idp.srv.URL + "/jwks.json"
 	e, _ := StartServerNoDebug(t, &app.Config{
 		Auth:                app.AuthConfigs{{ISS: idp.issuer(), AUD: []string{svcAudience}, JWKSURI: &jwks}},
 		PolicyWebhookSecret: webhookSecret,
 	}, false, func(ctx context.Context, r *repo.Container) error {
-		return r.User.Save(ctx, user.New().NewID().Name("verified").Email(verifiedEmail).
+		uid, wid := id.NewUserID(), id.NewWorkspaceID()
+		if err := r.Workspace.Save(ctx, workspace.New().ID(wid).Name("verified").Personal(true).
+			Members(map[id.UserID]workspace.Member{uid: {Role: role.RoleOwner, InvitedBy: uid}}).MustBuild()); err != nil {
+			return err
+		}
+		return r.User.Save(ctx, user.New().ID(uid).Name("verified").Email(verifiedEmail).Workspace(wid).
 			Auths([]user.Auth{user.AuthFrom(verifiedSub)}).MustBuild())
 	})
 	deliverPolicies(t, e, currentTosPayload(time.Now().Truncate(time.Second), -2*time.Minute))
@@ -131,4 +162,11 @@ func TestPolicyAcceptance_LimitsTriesThatReachTheIssuer(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, status())
 	}
 	assert.Equal(t, http.StatusTooManyRequests, status())
+
+	gqlErr := e.POST("/api/graphql").
+		WithHeader("Authorization", "Bearer "+idp.token(t, jwt.MapClaims{"sub": verifiedSub})).
+		WithJSON(GraphQLRequest{Query: acceptMutation, Variables: acceptInput("tos", tosCurrent)}).
+		Expect().Status(http.StatusOK).JSON().Object().Value("errors").Array().Value(0).Object()
+	gqlErr.HasValue("message", "too many email checks; retry later")
+	gqlErr.Value("extensions").Object().HasValue("code", "RATE_LIMITED")
 }
