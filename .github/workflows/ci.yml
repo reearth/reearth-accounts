@@ -19,7 +19,7 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      server: ${{ steps.server.outputs.any_changed }}
+      server: ${{ steps.server.outputs.any_modified }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.16.1
@@ -34,8 +34,11 @@ jobs:
         id: server
         uses: reearth/changed-files@9200e69727eb73eb060652b19946b8a2fdfb654b
         with:
+          output_renamed_files_as_deleted_and_added: true
           files: |
             server/
+            go.work
+            go.work.sum
             .github/CODEOWNERS
             .github/workflows/ci.yml
             .github/workflows/ci_server.yml
@@ -44,7 +47,7 @@ jobs:
             .github/workflows/deploy_server_nightly.yml
 
       - name: Check server output
-        run: echo "server=${{ steps.server.outputs.any_changed }}"
+        run: echo "server=${{ steps.server.outputs.any_modified }}"
 
   ci-server:
     needs: prepare
