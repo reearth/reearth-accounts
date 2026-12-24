@@ -28,6 +28,7 @@ var (
 	ErrWorkspaceAlreadyExists          = rerror.NewE(i18n.T("workspace already exists"))
 	ErrNoAuthenticator                 = rerror.NewE(i18n.T("no authenticator found"))
 	ErrRecentLoginRequired             = rerror.NewE(i18n.T("recent login required"))
+	ErrEmailChangeUnavailable          = rerror.NewE(i18n.T("changing the email is not available"))
 )
 
 type SignupOIDCParam struct {

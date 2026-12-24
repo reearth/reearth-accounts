@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	mongorepo "github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo"
@@ -16,6 +17,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/internal/usecase/repo"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/reearth/reearth-accounts/server/pkg/role"
+	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -146,6 +148,76 @@ func TestMongoConformance(t *testing.T) {
 		}
 		t.Logf("runs=%d calls=%d retried=%d failed=%d reported-removed-but-still-member=%d", runs, 2*runs, retried, failed, lies)
 	})
+}
+
+// MongoDB offers transactions only on a replica set.
+func TestMongoConformance_Transactions(t *testing.T) {
+	ctx := context.Background()
+
+	c, err := tcmongo.Run(ctx, "mongo:6", tcmongo.WithReplicaSet("rs0"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Terminate(ctx) })
+	dsn, err := c.ConnectionString(ctx)
+	require.NoError(t, err)
+	cli, err := mongo.Connect(ctx, options.Client().ApplyURI(dsn).SetDirect(true))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Disconnect(ctx) })
+
+	factory := func(t *testing.T) (*repo.Container, Caps, func()) {
+		db := cli.Database("conf_" + uuid.NewString())
+		_, err := db.Collection("user").Indexes().CreateOne(ctx, mongo.IndexModel{
+			Keys:    bson.D{{Key: "email", Value: 1}},
+			Options: options.Index().SetUnique(true).SetCollation(&options.Collation{Locale: "en", Strength: 2}),
+		})
+		require.NoError(t, err)
+		require.NoError(t, db.CreateCollection(ctx, "workspace"))
+		repos, err := mongorepo.New(ctx, db, true, false, nil)
+		require.NoError(t, err)
+		return repos, Caps{RealTransactions: true, UniqueEmail: true}, func() { _ = db.Drop(ctx) }
+	}
+	runUserSave(t, factory)
+
+	t.Run("UserSave_AnonMailRequestsRollBackAtTheLimit", func(t *testing.T) {
+		c, _, done := factory(t)
+		t.Cleanup(done)
+		e := newSaveEnv(t, c, -time.Hour)
+		late := *c
+		late.User = lateSaveAnswer{c.User}
+		e.use(&late)
+
+		for name, call := range map[string]func(context.Context, string) error{
+			"CreateVerification": e.uc.CreateVerification,
+			"StartPasswordReset": e.uc.StartPasswordReset,
+		} {
+			require.NoError(t, call(ctx, saveEmail), name)
+
+			// A new transaction in the same session would end the old one.
+			session, err := cli.StartSession()
+			require.NoError(t, err)
+			t.Cleanup(func() { session.EndSession(ctx) })
+
+			next, cancel := context.WithTimeout(ctx, 5*time.Second)
+			assert.NoError(t, e.edit(next, c, func(u *user.User) { u.UpdateName(name) }), "the next save after "+name)
+			cancel()
+		}
+		u, err := c.User.FindByID(ctx, e.uid)
+		require.NoError(t, err)
+		assert.Equal(t, "signup-code", u.Verification().Code())
+		assert.Equal(t, "reset-token", u.PasswordReset().Token)
+		assert.Empty(t, e.mail.Envelopes())
+		assert.Zero(t, e.idp.resent)
+	})
+}
+
+// lateSaveAnswer saves, but answers only when the caller has given up.
+type lateSaveAnswer struct{ user.Repo }
+
+func (r lateSaveAnswer) Save(ctx context.Context, u *user.User) error {
+	if err := r.Repo.Save(ctx, u); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 type countingLocks struct {

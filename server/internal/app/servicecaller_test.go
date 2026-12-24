@@ -1,12 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/appx"
+	"github.com/reearth/reearthx/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/go-jose/go-jose.v2"
@@ -298,6 +301,109 @@ func TestServiceCallerActingForAUser(t *testing.T) {
 	})
 }
 
+func TestServiceCallerRefusalLog(t *testing.T) {
+	idp := newTestIdP(t)
+	f := newServiceFixture(t)
+	callers, err := json.Marshal([]map[string]any{
+		{"issuer": idp.issuer(), "client_id": "cid-int", "name": "integration-app", "act_as": []string{"integration"}},
+		{"issuer": idp.issuer(), "client_id": "cid-usr", "name": "user-app", "act_as": []string{"user"}},
+	})
+	require.NoError(t, err)
+	h := authStack(t, serviceConfig(t, f.repos, []*testIdP{idp}, string(callers)))
+
+	const callerText = "someone@example.com"
+	unknown := "user:" + user.NewID().String()
+	withEmail := clientClaims("cid-int")
+	withEmail["email"] = callerText
+
+	for name, tc := range map[string]struct {
+		claims jwt.MapClaims
+		actAs  []string
+		has    []string
+		hasNot []string
+	}{
+		"a kind the client may not act for": {
+			claims: clientClaims("cid-int"),
+			actAs:  []string{"user:" + f.userID.String()},
+			has:    []string{`"act_as_kind_not_allowed"`, `"caller_client_id": "cid-int"`, `"caller_name": "integration-app"`, `"acting_for": "user:` + f.userID.String() + `"`},
+		},
+		"an unknown user": {
+			claims: clientClaims("cid-usr"),
+			actAs:  []string{unknown},
+			has:    []string{`"act_as_unknown_user"`, `"caller_client_id": "cid-usr"`, `"caller_name": "user-app"`, `"acting_for": "` + unknown + `"`},
+		},
+		"an invalid ID": {
+			claims: clientClaims("cid-usr"),
+			actAs:  []string{"user:" + callerText},
+			has:    []string{`"malformed_act_as"`, `"caller_client_id": "cid-usr"`, `"caller_name": "user-app"`},
+			hasNot: []string{"acting_for"},
+		},
+		"an unknown kind": {
+			claims: clientClaims("cid-usr"),
+			actAs:  []string{callerText + ":" + f.userID.String()},
+			has:    []string{`"malformed_act_as"`, `"caller_name": "user-app"`},
+			hasNot: []string{"acting_for", f.userID.String()},
+		},
+		"a repeated header": {
+			claims: clientClaims("cid-usr"),
+			actAs:  []string{"user:" + f.userID.String(), callerText},
+			has:    []string{`"malformed_act_as"`, `"caller_name": "user-app"`},
+			hasNot: []string{"acting_for", f.userID.String()},
+		},
+		"an unregistered client": {
+			claims: clientClaims("cid-ghost"),
+			actAs:  []string{unknown},
+			has:    []string{`"unregistered_client"`, `"caller_client_id": "cid-ghost"`},
+			hasNot: []string{"caller_name", "acting_for", unknown},
+		},
+		"a client token with a user's claims": {
+			claims: withEmail,
+			actAs:  []string{unknown},
+			has:    []string{`"bad_client_claims"`, `"caller_client_id": "cid-int"`},
+			hasNot: []string{"caller_name", "acting_for", unknown},
+		},
+		"a user token with the header": {
+			claims: jwt.MapClaims{"sub": f.userSub},
+			actAs:  []string{unknown},
+			has:    []string{`"act_as_without_client_token"`},
+			hasNot: []string{"caller_client_id", "caller_name", "acting_for", unknown},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			log.SetOutput(&buf)
+			t.Cleanup(func() { log.SetOutput(os.Stdout) })
+
+			token := idp.sign(t, tc.claims)
+			rr, _ := callWith(h, token, tc.actAs...)
+			require.Equal(t, http.StatusUnauthorized, rr.Code)
+
+			out := buf.String()
+			assert.Equal(t, 1, strings.Count(out, "auth: rejected client call"), out)
+			for _, want := range tc.has {
+				assert.Contains(t, out, want)
+			}
+			for _, unwanted := range append(tc.hasNot, callerText, token) {
+				assert.NotContains(t, out, unwanted)
+			}
+		})
+	}
+
+	t.Run("a token that fails verification names nobody", func(t *testing.T) {
+		var buf bytes.Buffer
+		log.SetOutput(&buf)
+		t.Cleanup(func() { log.SetOutput(os.Stdout) })
+
+		forged := *newTestIdP(t)
+		forged.server = idp.server
+		rr, _ := callWith(h, forged.sign(t, clientClaims("cid-usr")), unknown)
+		assert.Equal(t, http.StatusUnauthorized, rr.Code)
+		for _, unwanted := range []string{"cid-usr", "user-app", unknown} {
+			assert.NotContains(t, buf.String(), unwanted)
+		}
+	})
+}
+
 func TestServiceCallerIssuerIsPartOfTheRegistration(t *testing.T) {
 	registered, other := newTestIdP(t), newTestIdP(t)
 	f := newServiceFixture(t)
@@ -367,6 +473,9 @@ func TestServiceCallersDecode(t *testing.T) {
 		"name with a newline":   {entry(`"name":"svc\nx","act_as":[]`), "must match"},
 		"name starting with -":  {entry(`"name":"-svc","act_as":[]`), "must match"},
 		"name over 63 chars":    {entry(`"name":"` + strings.Repeat("a", 64) + `","act_as":[]`), "must match"},
+		"null sync_sso":         {entry(`"name":"a","act_as":[],"sync_sso":null`), "true or false"},
+		"string sync_sso":       {entry(`"name":"a","act_as":[],"sync_sso":"true"`), "true or false"},
+		"sync_sso with act_as":  {entry(`"name":"a","act_as":["integration"],"sync_sso":true`), "act_as []"},
 		"duplicate (iss, cid)":  {`[{"issuer":"https://idp/","client_id":"c1","name":"a","act_as":[]},{"issuer":"https://idp/","client_id":"c1","name":"b","act_as":["user"]}]`, "registered twice"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -532,4 +641,14 @@ func TestMockAuthRefusesTheActAsHeader(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rr.Code)
 	rr, _ = callBody(h, "", publicQuery)
 	assert.Equal(t, http.StatusOK, rr.Code)
+}
+
+func TestServiceCallersSyncSSO(t *testing.T) {
+	var s ServiceCallers
+	require.NoError(t, s.Decode(`[{"issuer":"https://idp/","client_id":"hook","name":"login-hook","act_as":[],"sync_sso":true},
+		{"issuer":"https://idp/","client_id":"anon","name":"anon","act_as":[]}]`))
+	assert.True(t, s.CanSyncSSO("https://idp/", "hook"))
+	assert.False(t, s.CanSyncSSO("https://other/", "hook"), "the grant belongs to one issuer")
+	assert.False(t, s.CanSyncSSO("https://idp/", "anon"))
+	assert.False(t, s.CanSyncSSO("https://idp/", "unregistered"))
 }

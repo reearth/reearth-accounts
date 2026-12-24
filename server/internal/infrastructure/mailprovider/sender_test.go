@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	netmail "net/mail"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/jarcoal/httpmock"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/reearth/reearth-accounts/server/pkg/mail"
 	"github.com/reearth/reearthx/log"
@@ -86,6 +88,48 @@ func TestSender_Provider_ErrorIsSendErrorWithoutAddress(t *testing.T) {
 	assert.Contains(t, logged, `"user_id": "`+uid.String()+`"`)
 	for _, secret := range []string{address, "Someone", link, message(t).Subject(), "provider rejected"} {
 		assert.NotContains(t, logged, secret)
+	}
+}
+
+func TestSender_Provider_SentMailLogsNoRecipient(t *testing.T) {
+	tests := []struct {
+		env    Env
+		url    string
+		status int
+		body   string
+	}{
+		{
+			env:    Env{Provider: "sendgrid", FromEmail: "noreply@example.com", SendGridAPIKey: "sg-key"},
+			url:    "https://api.sendgrid.com/v3/mail/send",
+			status: http.StatusAccepted,
+		},
+		{
+			env:    Env{Provider: "cloudflare", FromEmail: "noreply@example.com", CloudflareAccountID: "acc-id", CloudflareAPIToken: "cf-token"},
+			url:    "https://api.cloudflare.com/client/v4/accounts/acc-id/email/sending/send",
+			status: http.StatusOK,
+			body:   `{"success": true, "errors": [], "messages": [], "result": {}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.env.Provider, func(t *testing.T) {
+			httpmock.Activate(t)
+			httpmock.RegisterResponder(http.MethodPost, tt.url,
+				httpmock.NewStringResponder(tt.status, tt.body).HeaderSet(http.Header{"Content-Type": {"application/json"}}))
+			buf := captureLog(t)
+			settings, err := Parse(tt.env, false)
+			require.NoError(t, err)
+			s, err := New(context.Background(), settings)
+			require.NoError(t, err)
+
+			require.NoError(t, s.Send(context.Background(), envelope(t, id.NewUserID())))
+
+			assert.Equal(t, 1, httpmock.GetTotalCallCount())
+			logged := buf.String()
+			assert.Contains(t, logged, "mail sent")
+			for _, private := range []string{address, "Someone", link, message(t).Subject()} {
+				assert.NotContains(t, logged, private)
+			}
+		})
 	}
 }
 

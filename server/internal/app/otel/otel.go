@@ -114,7 +114,7 @@ func InitTracer(ctx context.Context, cfg *Config) (TracerProvider, error) {
 
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(
-			exporter,
+			errorTextFilter{exporter},
 			sdktrace.WithMaxExportBatchSize(cfg.MaxExportBatchSize),
 			sdktrace.WithBatchTimeout(cfg.BatchTimeout),
 			sdktrace.WithMaxQueueSize(cfg.MaxQueueSize),
