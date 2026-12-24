@@ -479,7 +479,7 @@ func TestGetOpenIDConfiguration(t *testing.T) {
 				iss = srv.URL
 			}
 
-			result, err := getOpenIDConfiguration(context.Background(), iss)
+			result, err := getOpenIDConfiguration(context.Background(), oidcHTTPClient, iss)
 
 			if tt.wantErr {
 				assert.Error(t, err)

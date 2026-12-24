@@ -27,6 +27,8 @@ import (
 )
 
 type OpenIDConfiguration struct {
+	Issuer           string `json:"issuer"`
+	JWKSURI          string `json:"jwks_uri"`
 	UserinfoEndpoint string `json:"userinfo_endpoint"`
 }
 
@@ -413,7 +415,7 @@ func (i *User) getUserInfoFromISS(ctx context.Context, iss, accessToken string) 
 	}
 
 	var u string
-	c, err := getOpenIDConfiguration(ctx, iss)
+	c, err := getOpenIDConfiguration(ctx, oidcHTTPClient, iss)
 	if err != nil {
 		u2 := issToURL(iss, "/userinfo")
 		if u2 == nil {
@@ -426,7 +428,7 @@ func (i *User) getUserInfoFromISS(ctx context.Context, iss, accessToken string) 
 	return getUserInfo(ctx, u, accessToken)
 }
 
-func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfiguration, err error) {
+func getOpenIDConfiguration(ctx context.Context, client *http.Client, iss string) (c OpenIDConfiguration, err error) {
 	WKUrl := issToURL(iss, "/.well-known/openid-configuration")
 	if WKUrl == nil {
 		err = rerror.NewE(i18n.T("invalid iss"))
@@ -443,7 +445,7 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 		return
 	}
 
-	res, err2 := oidcHTTPClient.Do(req)
+	res, err2 := client.Do(req)
 	if err2 != nil {
 		err = err2
 		return
@@ -467,7 +469,7 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 }
 
 func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err error) {
-	ui, err = requestUserInfo(ctx, url, accessToken)
+	ui, err = requestUserInfo(ctx, oidcHTTPClient, url, accessToken)
 	if err != nil {
 		return
 	}
@@ -487,7 +489,7 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 	return
 }
 
-func requestUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err error) {
+func requestUserInfo(ctx context.Context, client *http.Client, url, accessToken string) (ui UserInfo, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -499,7 +501,7 @@ func requestUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo,
 	}
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
-	res, err2 := oidcHTTPClient.Do(req)
+	res, err2 := client.Do(req)
 	if err2 != nil {
 		err = err2
 		return
