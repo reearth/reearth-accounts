@@ -368,6 +368,8 @@ func testUserDuplicateEmail(t *testing.T, nc Factory) {
 	require.NoError(t, c.User.Create(ctx, newUser(t, "a", "dup@example.com")))
 	err := c.User.Create(ctx, newUser(t, "b", "DUP@example.com"))
 	assert.ErrorIs(t, err, user.ErrDuplicatedUser)
+	err = c.User.Save(ctx, newUser(t, "c", "Dup@example.com"))
+	assert.ErrorIs(t, err, user.ErrDuplicatedUser)
 }
 
 func testUserFindByIDsOrdering(t *testing.T, nc Factory) {

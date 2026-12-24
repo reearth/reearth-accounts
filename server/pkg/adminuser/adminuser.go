@@ -2,9 +2,10 @@ package adminuser
 
 import (
 	"errors"
-	"net/mail"
 	"strings"
 	"time"
+
+	"github.com/reearth/reearth-accounts/server/pkg/user"
 )
 
 var (
@@ -181,8 +182,8 @@ func (u *AdminUser) UpdateProfile(name, pictureURL string) error {
 // case-insensitive unique key. Invalid input is returned lowercased/trimmed
 // unchanged so callers using it purely as a lookup key still get a stable form.
 func NormalizeEmail(email string) string {
-	if addr, err := mail.ParseAddress(email); err == nil {
-		return strings.ToLower(strings.TrimSpace(addr.Address))
+	if e, err := user.NormalizeEmail(email); err == nil {
+		return e
 	}
 	return strings.ToLower(strings.TrimSpace(email))
 }
@@ -190,9 +191,9 @@ func NormalizeEmail(email string) string {
 // normalizeAndValidateEmail validates an email and returns its canonical form
 // (address only, lowercased, trimmed).
 func normalizeAndValidateEmail(email string) (string, error) {
-	addr, err := mail.ParseAddress(email)
+	e, err := user.NormalizeEmail(email)
 	if err != nil {
 		return "", ErrInvalidEmail
 	}
-	return strings.ToLower(strings.TrimSpace(addr.Address)), nil
+	return e, nil
 }

@@ -160,7 +160,7 @@ type User interface {
 
 	// User mutations by Firebase sub, gated on the caller holding the maintainer
 	// role (JWT required; see checkMaintainerPermission).
-	UpdateUserBySub(ctx context.Context, sub string, name *string, operator *workspace.Operator) error
+	UpdateUserBySub(ctx context.Context, sub string, name, email *string, operator *workspace.Operator) error
 	SetPlatformRolesBySub(ctx context.Context, sub string, roleNames []string, operator *workspace.Operator) error
 
 	// built-in auth server

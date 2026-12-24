@@ -1993,17 +1993,87 @@ func TestUser_UpdateUserBySub(t *testing.T) {
 		assert.NoError(t, db.Workspace.Save(ctx, ws))
 
 		uc := NewUser(db, nil, nil, "", "")
-		assert.NoError(t, uc.UpdateUserBySub(ctx, "cip-sub-1", strPtr("New Name"), op))
+		assert.NoError(t, uc.UpdateUserBySub(ctx, "cip-sub-1", strPtr("New Name"), nil, op))
 
 		got, err := db.User.FindBySub(ctx, "cip-sub-1")
 		assert.NoError(t, err)
 		assert.Equal(t, "New Name", got.Name())
 	})
 
+	t.Run("maintainer can change email by sub", func(t *testing.T) {
+		db := memory.New()
+		op := maintainerOperator(ctx, t, db)
+		u := user.New().NewID().Workspace(id.NewWorkspaceID()).Name("Name").Email("old@bbb.com").
+			Auths([]user.Auth{{Provider: "", Sub: "cip-sub-1"}}).MustBuild()
+		assert.NoError(t, db.User.Save(ctx, u))
+
+		uc := NewUser(db, nil, nil, "", "")
+		assert.NoError(t, uc.UpdateUserBySub(ctx, "cip-sub-1", nil, strPtr(" Bob <New@BBB.com> "), op))
+
+		got, err := db.User.FindBySub(ctx, "cip-sub-1")
+		assert.NoError(t, err)
+		assert.Equal(t, "new@bbb.com", got.Email())
+		assert.Equal(t, "Name", got.Name())
+	})
+
+	t.Run("changes name and email together and renames the personal workspace", func(t *testing.T) {
+		db := memory.New()
+		op := maintainerOperator(ctx, t, db)
+		wid := id.NewWorkspaceID()
+		u := user.New().NewID().Workspace(wid).Name("Old Name").Email("old@bbb.com").
+			Auths([]user.Auth{{Provider: "", Sub: "cip-sub-1"}}).MustBuild()
+		ws := workspace.New().ID(wid).Name("Old Name").Personal(true).MustBuild()
+		assert.NoError(t, db.User.Save(ctx, u))
+		assert.NoError(t, db.Workspace.Save(ctx, ws))
+
+		uc := NewUser(db, nil, nil, "", "")
+		assert.NoError(t, uc.UpdateUserBySub(ctx, "cip-sub-1", strPtr("New Name"), strPtr("new@bbb.com"), op))
+
+		got, err := db.User.FindBySub(ctx, "cip-sub-1")
+		assert.NoError(t, err)
+		assert.Equal(t, "New Name", got.Name())
+		assert.Equal(t, "new@bbb.com", got.Email())
+		gotWs, err := db.Workspace.FindByID(ctx, wid)
+		assert.NoError(t, err)
+		assert.Equal(t, "New Name", gotWs.Name())
+	})
+
+	t.Run("rejects an email another user has, and an invalid email", func(t *testing.T) {
+		db := memory.New()
+		op := maintainerOperator(ctx, t, db)
+		u := user.New().NewID().Workspace(id.NewWorkspaceID()).Name("Name").Email("old@bbb.com").
+			Auths([]user.Auth{{Provider: "", Sub: "cip-sub-1"}}).MustBuild()
+		other := user.New().NewID().Workspace(id.NewWorkspaceID()).Name("Other").Email("taken@bbb.com").MustBuild()
+		assert.NoError(t, db.User.Save(ctx, u))
+		assert.NoError(t, db.User.Save(ctx, other))
+
+		uc := NewUser(db, nil, nil, "", "")
+		assert.ErrorIs(t, uc.UpdateUserBySub(ctx, "cip-sub-1", nil, strPtr("taken@bbb.com"), op), interfaces.ErrUserAlreadyExists)
+		assert.ErrorIs(t, uc.UpdateUserBySub(ctx, "cip-sub-1", nil, strPtr("TAKEN@bbb.com"), op), interfaces.ErrUserAlreadyExists)
+		assert.ErrorIs(t, uc.UpdateUserBySub(ctx, "cip-sub-1", nil, strPtr("Bob <taken@bbb.com>"), op), interfaces.ErrUserAlreadyExists)
+		assert.ErrorIs(t, uc.UpdateUserBySub(ctx, "cip-sub-1", nil, strPtr("not-an-email"), op), interfaces.ErrInvalidUserEmail)
+
+		got, err := db.User.FindBySub(ctx, "cip-sub-1")
+		assert.NoError(t, err)
+		assert.Equal(t, "old@bbb.com", got.Email())
+	})
+
+	t.Run("returns ErrUserAlreadyExists when the save hits the unique email index", func(t *testing.T) {
+		db := memory.New()
+		op := maintainerOperator(ctx, t, db)
+		u := user.New().NewID().Workspace(id.NewWorkspaceID()).Name("Name").Email("old@bbb.com").
+			Auths([]user.Auth{{Provider: "", Sub: "cip-sub-1"}}).MustBuild()
+		assert.NoError(t, db.User.Save(ctx, u))
+		db.User = dupSaveUserRepo{db.User}
+
+		uc := NewUser(db, nil, nil, "", "")
+		assert.ErrorIs(t, uc.UpdateUserBySub(ctx, "cip-sub-1", nil, strPtr("new@bbb.com"), op), interfaces.ErrUserAlreadyExists)
+	})
+
 	t.Run("denies a nil operator", func(t *testing.T) {
 		db := memory.New()
 		uc := NewUser(db, nil, nil, "", "")
-		err := uc.UpdateUserBySub(ctx, "cip-sub-1", strPtr("New Name"), nil)
+		err := uc.UpdateUserBySub(ctx, "cip-sub-1", strPtr("New Name"), nil, nil)
 		assert.ErrorIs(t, err, interfaces.ErrInvalidOperator)
 	})
 
@@ -2015,10 +2085,15 @@ func TestUser_UpdateUserBySub(t *testing.T) {
 		op := &workspace.Operator{User: lo.ToPtr(nonMaintainer)}
 
 		uc := NewUser(db, nil, nil, "", "")
-		err := uc.UpdateUserBySub(ctx, "cip-sub-1", strPtr("New Name"), op)
+		err := uc.UpdateUserBySub(ctx, "cip-sub-1", strPtr("New Name"), nil, op)
 		assert.ErrorIs(t, err, interfaces.ErrPermissionDenied)
 	})
 }
+
+// dupSaveUserRepo fails every Save the way a unique index violation does.
+type dupSaveUserRepo struct{ user.Repo }
+
+func (dupSaveUserRepo) Save(context.Context, *user.User) error { return user.ErrDuplicatedUser }
 
 func TestUser_SetPlatformRolesBySub(t *testing.T) {
 	ctx := context.Background()
@@ -2114,7 +2189,7 @@ func TestUser_CheckMaintainerPermission_CerbosActionManage(t *testing.T) {
 		cerbos := &recordingCerbos{allowed: true}
 		uc := NewUser(db, nil, cerbos, "", "")
 
-		err := uc.UpdateUserBySub(ctx, sub, strPtr("New Name"), &workspace.Operator{User: lo.ToPtr(user.NewID())})
+		err := uc.UpdateUserBySub(ctx, sub, strPtr("New Name"), nil, &workspace.Operator{User: lo.ToPtr(user.NewID())})
 		assert.NoError(t, err)
 		if assert.Len(t, cerbos.calls, 1) {
 			assert.Equal(t, rbac.ActionManage, cerbos.calls[0].Action)
@@ -2125,7 +2200,7 @@ func TestUser_CheckMaintainerPermission_CerbosActionManage(t *testing.T) {
 		_, sub, db := setupTargetUser(t)
 		uc := NewUser(db, nil, &fakeCerbos{allowed: false}, "", "")
 
-		err := uc.UpdateUserBySub(ctx, sub, strPtr("New Name"), &workspace.Operator{User: lo.ToPtr(user.NewID())})
+		err := uc.UpdateUserBySub(ctx, sub, strPtr("New Name"), nil, &workspace.Operator{User: lo.ToPtr(user.NewID())})
 		assert.ErrorIs(t, err, interfaces.ErrPermissionDenied)
 	})
 

@@ -191,7 +191,13 @@ func (r *User) Save(ctx context.Context, u *user.User) error {
 		return fmt.Errorf("cannot save an user on the different tenant(host=%s)", u.Host())
 	}
 	doc, id := mongodoc.NewUser(u)
-	return r.client.SaveOne(ctx, id, doc)
+	if err := r.client.SaveOne(ctx, id, doc); err != nil {
+		if mongo.IsDuplicateKeyError(err) {
+			return user.ErrDuplicatedUser
+		}
+		return err
+	}
+	return nil
 }
 
 func (r *User) Remove(ctx context.Context, id user.ID) error {
