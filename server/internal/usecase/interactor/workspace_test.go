@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
 	"github.com/reearth/reearth-accounts/server/internal/rbac"
@@ -18,6 +19,7 @@ import (
 	"github.com/reearth/reearthx/rerror"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fakeCerbos is a hand-rolled interfaces.Cerbos double so tests can exercise the
@@ -716,6 +718,148 @@ func TestWorkspace_Fetch_TooManyIDs(t *testing.T) {
 	got, err := workspaceUC.Fetch(ctx, ids, &workspace.Operator{})
 	assert.Nil(t, got)
 	assert.ErrorIs(t, err, interfaces.ErrTooManyWorkspaceIDs)
+}
+
+func TestWorkspace_FindByIntegrations(t *testing.T) {
+	ctx := context.Background()
+	uid := id.NewUserID()
+	iid1, iid2, iidOther := id.NewIntegrationID(), id.NewIntegrationID(), id.NewIntegrationID()
+	member := workspace.Member{Role: role.RoleReader, InvitedBy: uid}
+	newWS := func(ints map[id.IntegrationID]workspace.Member) *workspace.Workspace {
+		return workspace.New().NewID().Name("ws").
+			Members(map[user.ID]workspace.Member{uid: {Role: role.RoleOwner, InvitedBy: uid}}).
+			Integrations(ints).MustBuild()
+	}
+	wsA := newWS(map[id.IntegrationID]workspace.Member{iid1: member})               // iid1
+	wsB := newWS(map[id.IntegrationID]workspace.Member{iid1: member, iid2: member}) // iid1 + iid2
+	wsC := newWS(map[id.IntegrationID]workspace.Member{iid2: member})               // iid2, not readable by the user
+	wsDisabled := newWS(map[id.IntegrationID]workspace.Member{iid1: {Role: role.RoleWriter, InvitedBy: uid, Disabled: true}})
+	wsDeleted := workspace.New().NewID().Name("deleted").DeletedAt(lo.ToPtr(time.Now())).
+		Members(map[user.ID]workspace.Member{uid: {Role: role.RoleOwner, InvitedBy: uid}}).
+		Integrations(map[id.IntegrationID]workspace.Member{iid1: member}).MustBuild()
+	wsOther := newWS(map[id.IntegrationID]workspace.Member{iidOther: member})
+	seeds := workspace.List{wsA, wsB, wsC, wsDisabled, wsDeleted, wsOther}
+
+	userOp := &workspace.Operator{
+		User:               &uid,
+		ReadableWorkspaces: id.WorkspaceIDList{wsA.ID(), wsB.ID(), wsDisabled.ID(), wsDeleted.ID(), wsOther.ID()},
+	}
+	// A service caller's operator lists the workspaces where its own
+	// integration is a member (generateServiceOperator).
+	serviceOp := &workspace.Operator{
+		Integration:        &iid2,
+		ReadableWorkspaces: id.WorkspaceIDList{wsB.ID(), wsC.ID()},
+	}
+
+	tests := []struct {
+		name     string
+		ids      workspace.IntegrationIDList
+		operator *workspace.Operator
+		want     workspace.List
+	}{
+		{
+			name:     "user: one integration, including a disabled membership, excluding deleted",
+			ids:      workspace.IntegrationIDList{iid1},
+			operator: userOp,
+			want:     workspace.List{wsA, wsB, wsDisabled},
+		},
+		{
+			name:     "user: several integrations, deduplicated, unreadable dropped",
+			ids:      workspace.IntegrationIDList{iid1, iid2},
+			operator: userOp,
+			want:     workspace.List{wsA, wsB, wsDisabled},
+		},
+		{
+			name:     "user: integration with no workspace",
+			ids:      workspace.IntegrationIDList{id.NewIntegrationID()},
+			operator: userOp,
+			want:     workspace.List{},
+		},
+		{
+			name:     "service: its own integration",
+			ids:      workspace.IntegrationIDList{iid2},
+			operator: serviceOp,
+			want:     workspace.List{wsB, wsC},
+		},
+		{
+			name:     "service: another integration sees only shared workspaces",
+			ids:      workspace.IntegrationIDList{iid1},
+			operator: serviceOp,
+			want:     workspace.List{wsB},
+		},
+		{
+			name:     "service: an unrelated integration sees nothing",
+			ids:      workspace.IntegrationIDList{iidOther},
+			operator: serviceOp,
+			want:     workspace.List{},
+		},
+		{
+			name:     "no operator sees nothing",
+			ids:      workspace.IntegrationIDList{iid1},
+			operator: nil,
+			want:     workspace.List{},
+		},
+		{
+			name:     "empty id list",
+			ids:      workspace.IntegrationIDList{},
+			operator: userOp,
+			want:     workspace.List{},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db := memory.New()
+			for _, w := range seeds {
+				require.NoError(t, db.Workspace.Save(ctx, w))
+			}
+			got, err := NewWorkspace(db, nil, nil).FindByIntegrations(ctx, tc.ids, tc.operator)
+			assert.NoError(t, err)
+			assert.ElementsMatch(t, tc.want.IDs(), workspace.List(got).IDs())
+		})
+	}
+}
+
+func TestWorkspace_FindByIntegrations_RepoError(t *testing.T) {
+	db := memory.New()
+	wantErr := errors.New("test")
+	memory.SetWorkspaceError(db.Workspace, wantErr)
+	uid := id.NewUserID()
+
+	got, err := NewWorkspace(db, nil, nil).FindByIntegrations(context.Background(), workspace.IntegrationIDList{id.NewIntegrationID()}, &workspace.Operator{User: &uid})
+	assert.Nil(t, got)
+	assert.Equal(t, wantErr, err)
+}
+
+func TestWorkspace_FindByIntegrations_TooManyIDs(t *testing.T) {
+	ids := make(workspace.IntegrationIDList, maxFindByIntegrationIDs+1)
+	for i := range ids {
+		ids[i] = id.NewIntegrationID()
+	}
+	uid := id.NewUserID()
+
+	got, err := NewWorkspace(memory.New(), nil, nil).FindByIntegrations(context.Background(), ids, &workspace.Operator{User: &uid})
+	assert.Nil(t, got)
+	assert.ErrorIs(t, err, interfaces.ErrTooManyIntegrationIDs)
+}
+
+func TestWorkspace_FindByIntegrations_RepeatedIDsCountOnce(t *testing.T) {
+	ctx := context.Background()
+	uid, iid := id.NewUserID(), id.NewIntegrationID()
+	w := workspace.New().NewID().
+		Members(map[user.ID]workspace.Member{uid: {Role: role.RoleOwner, InvitedBy: uid}}).
+		Integrations(map[workspace.IntegrationID]workspace.Member{iid: {Role: role.RoleReader, InvitedBy: uid}}).
+		MustBuild()
+	r := memory.New()
+	require.NoError(t, r.Workspace.Save(ctx, w))
+
+	ids := make(workspace.IntegrationIDList, maxFindByIntegrationIDs+1)
+	for i := range ids {
+		ids[i] = iid
+	}
+	got, err := NewWorkspace(r, nil, nil).FindByIntegrations(ctx, ids, &workspace.Operator{User: &uid, OwningWorkspaces: workspace.IDList{w.ID()}})
+	require.NoError(t, err)
+	assert.Equal(t, []workspace.ID{w.ID()}, got.IDs())
 }
 
 func TestWorkspace_FindByUser(t *testing.T) {

@@ -3,6 +3,8 @@ package gqlmodel
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/reearth/reearth-accounts/server/internal/adapter"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
@@ -37,6 +39,22 @@ func ToWorkspace(
 		})
 	}
 
+	integrationMembers := []*WorkspaceIntegrationMember{}
+	if adapter.CanSeeIntegrationMembers(ctx, t.ID()) {
+		for iid, m := range integrationsMap {
+			integrationMembers = append(integrationMembers, &WorkspaceIntegrationMember{
+				IntegrationID: IDFrom(iid),
+				Role:          ToRole(m.Role),
+				Active:        !m.Disabled,
+				InvitedByID:   IDFrom(m.InvitedBy),
+			})
+		}
+		// integrationsMap is a map: sort so responses are stable.
+		slices.SortFunc(integrationMembers, func(a, b *WorkspaceIntegrationMember) int {
+			return strings.Compare(string(a.IntegrationID), string(b.IntegrationID))
+		})
+	}
+
 	metadata := WorkspaceMetadata{
 		Description: t.Metadata().Description(),
 		Website:     t.Metadata().Website(),
@@ -55,12 +73,13 @@ func ToWorkspace(
 	}
 
 	return &Workspace{
-		ID:       IDFrom(t.ID()),
-		Name:     t.Name(),
-		Alias:    t.Alias(),
-		Personal: t.IsPersonal(),
-		Members:  members,
-		Metadata: &metadata,
+		ID:                 IDFrom(t.ID()),
+		Name:               t.Name(),
+		Alias:              t.Alias(),
+		Personal:           t.IsPersonal(),
+		Members:            members,
+		IntegrationMembers: integrationMembers,
+		Metadata:           &metadata,
 	}, nil
 }
 

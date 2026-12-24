@@ -56,6 +56,10 @@ func (w *Workspace) FetchByAlias(ctx context.Context, alias string, _ *workspace
 	return ToWorkspace(res.FindByAlias.FragmentWorkspace)
 }
 
+func (w *Workspace) FindByIntegrations(context.Context, workspace.IntegrationIDList, *workspace.Operator) (workspace.List, error) {
+	return nil, workspace.ErrNotImplemented
+}
+
 func (w *Workspace) FindByUser(ctx context.Context, userID accountid.UserID, op *workspace.Operator) (workspace.List, error) {
 	res, err := FindByUser(ctx, w.gql, userID.String())
 	if err != nil {

@@ -374,12 +374,17 @@ type VerifyUserInput struct {
 }
 
 type Workspace struct {
-	ID       ID                 `json:"id"`
-	Name     string             `json:"name"`
-	Alias    string             `json:"alias"`
-	Members  []WorkspaceMember  `json:"members"`
-	Metadata *WorkspaceMetadata `json:"metadata"`
-	Personal bool               `json:"personal"`
+	ID      ID                `json:"id"`
+	Name    string            `json:"name"`
+	Alias   string            `json:"alias"`
+	Members []WorkspaceMember `json:"members"`
+	// The integrations that are members, including disabled ones (active: false),
+	// sorted by integration ID. members lists user members only (ADR-0001
+	// decision 6.2). Empty unless the caller can read the workspace or is a
+	// registered client with no subject.
+	IntegrationMembers []*WorkspaceIntegrationMember `json:"integrationMembers"`
+	Metadata           *WorkspaceMetadata            `json:"metadata"`
+	Personal           bool                          `json:"personal"`
 }
 
 func (Workspace) IsNode()        {}

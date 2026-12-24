@@ -59,6 +59,7 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("Workspace_FindByUser", func(t *testing.T) { testWorkspaceFindByUser(t, nc) })
 	t.Run("Workspace_FindByIntegration", func(t *testing.T) { testWorkspaceFindByIntegration(t, nc) })
 	t.Run("Workspace_LeaveAllAsIntegration", func(t *testing.T) { testWorkspaceLeaveAllAsIntegration(t, nc) })
+	t.Run("Workspace_FindByIntegrations", func(t *testing.T) { testWorkspaceFindByIntegrations(t, nc) })
 	t.Run("Workspace_SaveAll_RemoveAll", func(t *testing.T) { testWorkspaceSaveAllRemoveAll(t, nc) })
 	t.Run("Workspace_Remove", func(t *testing.T) { testWorkspaceRemove(t, nc) })
 	t.Run("Workspace_Filtered", func(t *testing.T) { testWorkspaceFiltered(t, nc) })
@@ -548,6 +549,55 @@ func testWorkspaceFindByIntegration(t *testing.T, nc Factory) {
 	require.NoError(t, err)
 	require.Len(t, many, 1)
 	assert.Equal(t, ws.ID(), many[0].ID())
+}
+
+// testWorkspaceFindByIntegrations checks the lookup behind findByIntegrations:
+// each workspace once, disabled memberships kept with their member data, and
+// no error for an unknown or empty list.
+func testWorkspaceFindByIntegrations(t *testing.T, nc Factory) {
+	c, _, done := nc(t)
+	defer done()
+	ctx := context.Background()
+	uid := id.NewUserID()
+	iid1, iid2, iidOther := id.NewIntegrationID(), id.NewIntegrationID(), id.NewIntegrationID()
+	newWS := func(name string, ints map[id.IntegrationID]workspace.Member) *workspace.Workspace {
+		ws, err := workspace.New().NewID().Name(name).
+			Members(map[id.UserID]workspace.Member{uid: {Role: role.RoleOwner, InvitedBy: uid}}).
+			Integrations(ints).Build()
+		require.NoError(t, err)
+		require.NoError(t, c.Workspace.Create(ctx, ws))
+		return ws
+	}
+	a := newWS("fa", map[id.IntegrationID]workspace.Member{iid1: {Role: role.RoleReader, InvitedBy: uid}})
+	b := newWS("fb", map[id.IntegrationID]workspace.Member{
+		iid1: {Role: role.RoleWriter, InvitedBy: uid},
+		iid2: {Role: role.RoleMaintainer, InvitedBy: uid},
+	})
+	d := newWS("fd", map[id.IntegrationID]workspace.Member{iid2: {Role: role.RoleWriter, InvitedBy: uid, Disabled: true}})
+	_ = newWS("fo", map[id.IntegrationID]workspace.Member{iidOther: {Role: role.RoleReader, InvitedBy: uid}})
+
+	got, err := c.Workspace.FindByIntegrations(ctx, id.IntegrationIDList{iid1, iid2})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, id.WorkspaceIDList{a.ID(), b.ID(), d.ID()}, got.IDs(), "each workspace once")
+
+	byID := map[id.WorkspaceID]*workspace.Workspace{}
+	for _, w := range got {
+		byID[w.ID()] = w
+	}
+	m := byID[d.ID()].Members().Integration(iid2)
+	require.NotNil(t, m, "a disabled membership is still returned")
+	assert.True(t, m.Disabled)
+	assert.Equal(t, role.RoleWriter, m.Role)
+	assert.Equal(t, uid, m.InvitedBy)
+	assert.Equal(t, role.RoleMaintainer, byID[b.ID()].Members().Integration(iid2).Role)
+
+	got, err = c.Workspace.FindByIntegrations(ctx, id.IntegrationIDList{id.NewIntegrationID()})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	got, err = c.Workspace.FindByIntegrations(ctx, id.IntegrationIDList{})
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }
 
 func seedLeaveAllWorkspaces(t *testing.T, c *repo.Container, iid, other id.IntegrationID) (member id.WorkspaceIDList, untouched id.WorkspaceID) {

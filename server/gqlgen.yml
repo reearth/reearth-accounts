@@ -37,6 +37,10 @@ models:
     fields:
       photoURL:
         resolver: true
+  WorkspaceIntegrationMember:
+    fields:
+      invitedBy:
+        resolver: true
   WorkspaceUserMember:
     fields:
       user:

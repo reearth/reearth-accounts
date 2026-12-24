@@ -382,6 +382,7 @@ This table does not limit a user token. For a user token, the user's roles decid
 | GraphQL query `findByAlias` | yes | yes |  |
 | GraphQL query `findByID` | yes | yes |  |
 | GraphQL query `findByIDs` | yes | yes |  |
+| GraphQL query `findByIntegrations` |  | yes |  |
 | GraphQL query `findByName` |  | yes |  |
 | GraphQL query `findByUser` |  | yes | yes |
 | GraphQL query `findByUserWithPagination` |  | yes | yes |

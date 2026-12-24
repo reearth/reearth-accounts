@@ -107,7 +107,7 @@ func TestREST_WorkspaceDropsMissingUserMembers(t *testing.T) {
 
 	want := []map[string]any{
 		{"user_id": restDemoUID.String(), "role": "owner"},
-		{"integration_id": iid.String(), "role": "reader"},
+		{"integration_id": iid.String(), "role": "reader", "active": true, "invited_by_id": restDemoUID.String()},
 	}
 
 	got := exp.GET("/api/workspaces/" + wid.String()).
