@@ -45,6 +45,7 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("User_FindBySub", func(t *testing.T) { testUserFindBySub(t, nc) })
 	t.Run("User_FindBySubOrCreate", func(t *testing.T) { testUserFindBySubOrCreate(t, nc) })
 	t.Run("User_FindBySub_ExactSub", func(t *testing.T) { testUserFindBySubExactSub(t, nc) })
+	t.Run("User_FindBySubs", func(t *testing.T) { testUserFindBySubs(t, nc) })
 	t.Run("User_FindBySubOrCreate_ExactSub", func(t *testing.T) { testUserFindBySubOrCreateExactSub(t, nc) })
 	t.Run("User_FindByVerification_PasswordReset", func(t *testing.T) { testUserFindByVerification(t, nc) })
 	t.Run("User_DuplicateEmail", func(t *testing.T) { testUserDuplicateEmail(t, nc) })
@@ -265,6 +266,41 @@ func testUserFindBySub(t *testing.T, nc Factory) {
 	got, err := c.User.FindBySub(ctx, "sub-xyz")
 	require.NoError(t, err)
 	assert.Equal(t, u.ID(), got.ID())
+}
+
+func testUserFindBySubs(t *testing.T, nc Factory) {
+	c, _, done := nc(t)
+	defer done()
+	ctx := context.Background()
+	withSubs := func(name string, subs ...string) *user.User {
+		auths := make([]user.Auth, 0, len(subs))
+		for _, s := range subs {
+			auths = append(auths, user.AuthFrom(s))
+		}
+		u, err := user.New().NewID().Name(name).Email(name + "@example.com").
+			Workspace(id.NewWorkspaceID()).Auths(auths).Build()
+		require.NoError(t, err)
+		return u
+	}
+	a := withSubs("subsa", "auth0|subs-a", "subs-a")
+	deleted := withSubs("subsdel", "subs-del")
+	deleted.Deactivate()
+	other := withSubs("subsother", "subs-other")
+	for _, u := range []*user.User{a, deleted, other} {
+		require.NoError(t, c.User.Create(ctx, u))
+	}
+
+	got, err := c.User.FindBySubs(ctx, []string{"subs-a", "auth0|subs-a", "subs-del", "subs-missing", "subs"})
+	require.NoError(t, err)
+	gotIDs := make([]id.UserID, 0, len(got))
+	for _, u := range got {
+		gotIDs = append(gotIDs, u.ID())
+	}
+	assert.ElementsMatch(t, []id.UserID{a.ID(), deleted.ID()}, gotIDs)
+
+	got, err = c.User.FindBySubs(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }
 
 func testUserFindBySubOrCreate(t *testing.T, nc Factory) {

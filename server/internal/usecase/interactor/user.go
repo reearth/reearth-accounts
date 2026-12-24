@@ -122,6 +122,16 @@ func (i *User) FetchBySub(ctx context.Context, sub string) (*user.User, error) {
 	return i.query.FetchBySub(ctx, sub)
 }
 
+// maxFetchUserSubs caps one bulk lookup, as maxFetchWorkspaceIDs does for workspaces.
+const maxFetchUserSubs = 100
+
+func (i *User) FetchBySubs(ctx context.Context, subs []string) (user.List, error) {
+	if len(subs) > maxFetchUserSubs {
+		return nil, interfaces.ErrTooManyUserSubs
+	}
+	return i.query.FetchBySubs(ctx, subs)
+}
+
 func (i *User) FetchByNameOrEmail(ctx context.Context, nameOrEmail string) (*user.Simple, error) {
 	return i.query.FetchByNameOrEmail(ctx, nameOrEmail)
 }
@@ -867,6 +877,29 @@ func (q *UserQuery) FindAll(ctx context.Context, param interfaces.FindAllUsersPa
 		Users:      user.List(users),
 		TotalCount: int(pageInfo.TotalCount),
 	}, nil
+}
+
+// FetchBySubs returns each user that has any of the subs, once, deleted users included.
+func (q *UserQuery) FetchBySubs(ctx context.Context, subs []string) (user.List, error) {
+	seen := map[user.ID]struct{}{}
+	res := user.List{}
+	for _, r := range q.repos {
+		us, err := r.FindBySubs(ctx, subs)
+		if err != nil {
+			return nil, err
+		}
+		for _, u := range us {
+			if u == nil {
+				continue
+			}
+			if _, ok := seen[u.ID()]; ok {
+				continue
+			}
+			seen[u.ID()] = struct{}{}
+			res = append(res, u)
+		}
+	}
+	return res, nil
 }
 
 func (q *UserQuery) FetchBySub(ctx context.Context, sub string) (*user.User, error) {

@@ -36,6 +36,9 @@ SELECT * FROM users WHERE lower(alias) = lower($1) AND alias <> '';
 -- name: UserFindBySub :one
 SELECT * FROM users WHERE subs @> ARRAY[$1::text] LIMIT 1;
 
+-- name: UserFindBySubs :many
+SELECT * FROM users WHERE subs && $1::text[] ORDER BY id;
+
 -- name: UserFindByNameOrEmail :one
 -- Exact name OR case-insensitive email (email is case-insensitively unique).
 SELECT * FROM users WHERE name = $1 OR lower(email) = lower($1) LIMIT 1;

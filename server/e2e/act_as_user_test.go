@@ -386,6 +386,7 @@ func ownTokenStatusREST() map[[2]string]int {
 		{http.MethodGet, "/api/users/by-alias"}:                                                                http.StatusBadRequest,
 		{http.MethodGet, "/api/users/by-name-or-email"}:                                                        http.StatusBadRequest,
 		{http.MethodGet, "/api/users/by-name-or-alias"}:                                                        http.StatusBadRequest,
+		{http.MethodGet, "/api/users/by-sub"}:                                                                  http.StatusBadRequest,
 		{http.MethodGet, "/api/users"}:                                                                         http.StatusOK,
 		{http.MethodGet, "/api/users/all"}:                                                                     http.StatusForbidden,
 		{http.MethodGet, "/api/users/" + svcOwnerUID.String()}:                                                 http.StatusNotFound,

@@ -34,7 +34,7 @@ The enrollment URL and recovery code responses set `Cache-Control: no-store`. A 
 
 ### 2. REST shows a user's email only to that user
 
-The REST user builders take an `EmailViewer`, so every call site chooses a rule. Lookups (`GET /api/users/:id`, `/api/users?ids=`, `/search`, `/by-alias`, `/by-name-or-alias`, `/by-name-or-email`) blank other users' email to an empty string, as GraphQL does. Signup and verification return the caller's own record. `GET /api/users/all`, deactivate and restore keep the email: the interactor admits only a platform `maintainer` or `owner`, and GraphQL has no equivalent. `POST /api/users/sync-sso` shows the email only to its API key caller, because a signed-in user also passes that route's gate.
+The REST user builders take an `EmailViewer`, so every call site chooses a rule. Lookups (`GET /api/users/:id`, `/api/users?ids=`, `/search`, `/by-alias`, `/by-name-or-alias`, `/by-name-or-email`, `/by-sub`) blank other users' email to an empty string, as GraphQL does. Signup and verification return the caller's own record. `GET /api/users/all`, deactivate and restore keep the email and also return the login subs: the interactor admits only a platform `maintainer` or `owner`, and GraphQL has no equivalent. `POST /api/users/sync-sso` shows the email only to its API key caller, because a signed-in user also passes that route's gate.
 
 ### 3. A workspace can have several owners
 

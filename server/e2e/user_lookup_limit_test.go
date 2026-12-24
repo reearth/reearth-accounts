@@ -73,6 +73,7 @@ func TestUserLookupLimit_REST(t *testing.T) {
 	routes := []string{
 		"/api/users/search?keyword=other-rest-user",
 		"/api/users/by-alias?alias=other-rest-user",
+		"/api/users/by-sub?subs=other-rest-sub",
 		"/api/users/by-name-or-email?q=other-rest-user",
 		"/api/users/by-name-or-alias?q=other-rest-user",
 		"/api/users?ids=" + restOtherUID.String(),
