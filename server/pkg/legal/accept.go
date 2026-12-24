@@ -167,7 +167,15 @@ func (t LocalizedText) closest(lang string) (string, bool) {
 		return "", false
 	}
 	_, i, conf := language.NewMatcher(tags).Match(want)
-	return keys[i], conf >= language.High
+	// The matcher also offers another language that many speakers read, such
+	// as Russian for Kazakh. English is the fallback instead.
+	return keys[i], conf == language.Exact || conf == language.High && sameBase(want, tags[i])
+}
+
+func sameBase(a, b language.Tag) bool {
+	x, _ := a.Base()
+	y, _ := b.Base()
+	return x == y
 }
 
 // parseTag refuses a tag without a certain base language: the matcher would
