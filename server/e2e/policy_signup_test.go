@@ -105,9 +105,7 @@ func testPolicySignup(t *testing.T, useMongo bool) {
 		as := storedAcceptances(t, r, uid)
 		require.Len(t, as, 2)
 		for _, a := range as {
-			assert.Equal(t, policyOrigin, a.Client.Origin)
-			assert.Equal(t, policyUserAgent, a.Client.UserAgent)
-			assert.True(t, a.Client.IP.IsLoopback(), a.Client.IP)
+			assert.Equal(t, policyClient, a.Client)
 		}
 	})
 
@@ -122,7 +120,11 @@ func testPolicySignup(t *testing.T, useMongo bool) {
 		signupREST(e, "rest@example.com", policyList("tos", tosCurrent, "privacy", privacyCurrent)).Status(http.StatusOK)
 		uid := signedUp(t, r, "rest@example.com")
 		pendingOf(e, uid.String()).IsEmpty()
-		assert.Len(t, storedAcceptances(t, r, uid), 2)
+		as := storedAcceptances(t, r, uid)
+		require.Len(t, as, 2)
+		for _, a := range as {
+			assert.Equal(t, policyClient, a.Client)
+		}
 	})
 
 	t.Run("signup without policies leaves them pending", func(t *testing.T) {
@@ -188,7 +190,7 @@ func testPolicySignupOIDCFromIssuer(t *testing.T, useMongo bool) {
 	require.Len(t, as, 2)
 	for _, a := range as {
 		assert.Equal(t, uid, a.UserID)
-		assert.Equal(t, policyUserAgent, a.Client.UserAgent)
+		assert.Equal(t, policyClient, a.Client)
 	}
 }
 

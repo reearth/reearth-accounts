@@ -116,6 +116,16 @@ func golden(t *testing.T, path, got string) {
 	assert.Equal(t, string(want), got)
 }
 
+func TestRender_NoPlaceholderPreheader(t *testing.T) {
+	for _, k := range Kinds {
+		for _, l := range Langs {
+			m, err := Render(language.Make(string(l)), samples[k])
+			require.NoError(t, err)
+			assert.NotContains(t, m.Subject()+m.Text()+m.HTML(), "This is preheader text", "kind %s lang %s", k, l)
+		}
+	}
+}
+
 func TestRender_UnsetLangIsEnglish(t *testing.T) {
 	en, err := Render(language.English, samples[KindVerification])
 	require.NoError(t, err)

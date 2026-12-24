@@ -3,7 +3,6 @@ package conformance
 import (
 	"context"
 	"fmt"
-	"net/netip"
 	"sort"
 	"sync"
 	"testing"
@@ -40,7 +39,6 @@ func acceptance(u id.UserID, typ, version, ua string) legal.Acceptance {
 	return legal.Acceptance{
 		AcceptedAt: timeFixed().Truncate(time.Millisecond),
 		Client: legal.Client{
-			IP:        netip.MustParseAddr("203.0.113.7"),
 			Origin:    "https://app.example.com",
 			UserAgent: ua,
 		},
@@ -76,14 +74,16 @@ func testPolicyAcceptanceInsertIfAbsent(t *testing.T, nc Factory) {
 	require.NoError(t, r.InsertIfAbsent(ctx, []legal.Acceptance{first}))
 	assert.Equal(t, []legal.Acceptance{first}, acceptancesOf(t, r, u))
 
-	noIP := acceptance(u, "privacy", "1.0.0", "second")
-	noIP.Client.IP = netip.Addr{}
 	require.NoError(t, r.InsertIfAbsent(ctx, []legal.Acceptance{
 		acceptance(u, "tos", "1.0.0", "second"),
-		noIP,
+		acceptance(u, "privacy", "1.0.0", "second"),
 		acceptance(u, "tos", "2.0.0", "second"),
 	}))
-	assert.Equal(t, []legal.Acceptance{noIP, first, acceptance(u, "tos", "2.0.0", "second")}, acceptancesOf(t, r, u))
+	assert.Equal(t, []legal.Acceptance{
+		acceptance(u, "privacy", "1.0.0", "second"),
+		first,
+		acceptance(u, "tos", "2.0.0", "second"),
+	}, acceptancesOf(t, r, u))
 }
 
 func testPolicyAcceptanceInsertRace(t *testing.T, nc Factory) {

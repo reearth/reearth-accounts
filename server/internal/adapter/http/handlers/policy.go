@@ -16,8 +16,8 @@ func NewPolicyHandler() *PolicyHandler { return &PolicyHandler{} }
 
 // Webhook godoc
 // @Tags Policies
-// @Summary Receive policy versions from the policy repository
-// @Description Takes the versions.json payload that a policy repository posts when it changes. The signature is the only check: X-Policy-Signature must be sha256=<hex HMAC-SHA256 of the raw body>. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset. A rejected payload saves nothing.
+// @Summary Receive policy versions
+// @Description Takes a payload that names one version of each policy type: the upcoming one, or the one in force. Any sender that holds the secret can post it. The signature is the only check: X-Policy-Signature must be sha256=<hex HMAC-SHA256 of the raw body>. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset. Payloads are ordered by their timestamp field: an older one changes no decision and still gets 200, with its types under ignored. A rejected payload saves nothing.
 // @Accept json
 // @Produce json
 // @Param X-Policy-Signature header string true "sha256=<hex HMAC-SHA256 of the raw body>"

@@ -11,18 +11,27 @@ import (
 )
 
 const policyAcceptanceFindByUser = `-- name: PolicyAcceptanceFindByUser :many
-SELECT user_id, type, version, accepted_at, origin, user_agent, ip FROM policy_acceptances WHERE user_id = $1
+SELECT user_id, type, version, accepted_at, origin, user_agent FROM policy_acceptances WHERE user_id = $1
 `
 
-func (q *Queries) PolicyAcceptanceFindByUser(ctx context.Context, userID string) ([]PolicyAcceptance, error) {
+type PolicyAcceptanceFindByUserRow struct {
+	UserID     string
+	Type       string
+	Version    string
+	AcceptedAt time.Time
+	Origin     string
+	UserAgent  string
+}
+
+func (q *Queries) PolicyAcceptanceFindByUser(ctx context.Context, userID string) ([]PolicyAcceptanceFindByUserRow, error) {
 	rows, err := q.db.Query(ctx, policyAcceptanceFindByUser, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []PolicyAcceptance
+	var items []PolicyAcceptanceFindByUserRow
 	for rows.Next() {
-		var i PolicyAcceptance
+		var i PolicyAcceptanceFindByUserRow
 		if err := rows.Scan(
 			&i.UserID,
 			&i.Type,
@@ -30,7 +39,6 @@ func (q *Queries) PolicyAcceptanceFindByUser(ctx context.Context, userID string)
 			&i.AcceptedAt,
 			&i.Origin,
 			&i.UserAgent,
-			&i.Ip,
 		); err != nil {
 			return nil, err
 		}
@@ -75,10 +83,10 @@ func (q *Queries) PolicyAcceptanceFindUsersAfter(ctx context.Context, arg Policy
 }
 
 const policyAcceptanceInsert = `-- name: PolicyAcceptanceInsert :exec
-INSERT INTO policy_acceptances (user_id, type, version, accepted_at, origin, user_agent, ip)
+INSERT INTO policy_acceptances (user_id, type, version, accepted_at, origin, user_agent)
 SELECT unnest($1::text[]), unnest($2::text[]), unnest($3::text[]),
     unnest($4::timestamptz[]), unnest($5::text[]),
-    unnest($6::text[]), unnest($7::text[])
+    unnest($6::text[])
 ON CONFLICT (user_id, type, version) DO NOTHING
 `
 
@@ -89,7 +97,6 @@ type PolicyAcceptanceInsertParams struct {
 	AcceptedAts []time.Time
 	Origins     []string
 	UserAgents  []string
-	Ips         []string
 }
 
 func (q *Queries) PolicyAcceptanceInsert(ctx context.Context, arg PolicyAcceptanceInsertParams) error {
@@ -100,7 +107,6 @@ func (q *Queries) PolicyAcceptanceInsert(ctx context.Context, arg PolicyAcceptan
 		arg.AcceptedAts,
 		arg.Origins,
 		arg.UserAgents,
-		arg.Ips,
 	)
 	return err
 }

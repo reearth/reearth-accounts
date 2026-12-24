@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"net/netip"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/postgres/sqlc/gen"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
@@ -58,17 +57,12 @@ func (r *PolicyAcceptance) InsertIfAbsent(ctx context.Context, as []legal.Accept
 	}
 	var p gen.PolicyAcceptanceInsertParams
 	for _, a := range as {
-		ip := ""
-		if a.Client.IP.IsValid() {
-			ip = a.Client.IP.String()
-		}
 		p.UserIds = append(p.UserIds, a.UserID.String())
 		p.Types = append(p.Types, string(a.Type))
 		p.Versions = append(p.Versions, a.Version.String())
 		p.AcceptedAts = append(p.AcceptedAts, a.AcceptedAt)
 		p.Origins = append(p.Origins, a.Client.Origin)
 		p.UserAgents = append(p.UserAgents, a.Client.UserAgent)
-		p.Ips = append(p.Ips, ip)
 	}
 	if err := r.c.queries(ctx).PolicyAcceptanceInsert(ctx, p); err != nil {
 		return rerror.ErrInternalByWithContext(ctx, err)
@@ -100,7 +94,7 @@ func (r *PolicyAcceptance) RemoveByUser(ctx context.Context, u id.UserID) error 
 	return nil
 }
 
-func acceptanceModel(row gen.PolicyAcceptance) (legal.Acceptance, error) {
+func acceptanceModel(row gen.PolicyAcceptanceFindByUserRow) (legal.Acceptance, error) {
 	u, err := id.UserIDFrom(row.UserID)
 	if err != nil {
 		return legal.Acceptance{}, err
@@ -109,16 +103,10 @@ func acceptanceModel(row gen.PolicyAcceptance) (legal.Acceptance, error) {
 	if err != nil {
 		return legal.Acceptance{}, err
 	}
-	a := legal.Acceptance{
+	return legal.Acceptance{
 		AcceptedAt: row.AcceptedAt.UTC(),
 		Client:     legal.Client{Origin: row.Origin, UserAgent: row.UserAgent},
 		Ref:        legal.Ref{Type: legal.Type(row.Type), Version: v},
 		UserID:     u,
-	}
-	if row.Ip != "" {
-		if a.Client.IP, err = netip.ParseAddr(row.Ip); err != nil {
-			return legal.Acceptance{}, err
-		}
-	}
-	return a, nil
+	}, nil
 }

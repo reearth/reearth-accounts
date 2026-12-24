@@ -226,6 +226,12 @@ const docTemplate = `{
                 "summary": "Check a permission for the current user, or for the user a client acts for",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "user:\u003cid\u003e; required with a registered client token, left out with a user token",
+                        "name": "X-Reearth-Act-As",
+                        "in": "header"
+                    },
+                    {
                         "description": "service/resource/action",
                         "name": "body",
                         "in": "body",
@@ -259,7 +265,7 @@ const docTemplate = `{
         },
         "/api/policies/webhook": {
             "post": {
-                "description": "Takes the versions.json payload that a policy repository posts when it changes. The signature is the only check: X-Policy-Signature must be sha256=\u003chex HMAC-SHA256 of the raw body\u003e. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset. A rejected payload saves nothing.",
+                "description": "Takes a payload that names one version of each policy type: the upcoming one, or the one in force. Any sender that holds the secret can post it. The signature is the only check: X-Policy-Signature must be sha256=\u003chex HMAC-SHA256 of the raw body\u003e. Returns 404 when REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET is unset. Payloads are ordered by their timestamp field: an older one changes no decision and still gets 200, with its types under ignored. A rejected payload saves nothing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -269,7 +275,7 @@ const docTemplate = `{
                 "tags": [
                     "Policies"
                 ],
-                "summary": "Receive policy versions from the policy repository",
+                "summary": "Receive policy versions",
                 "parameters": [
                     {
                         "type": "string",
