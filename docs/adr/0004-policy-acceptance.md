@@ -14,7 +14,7 @@ Accounts owns the user record, and every product calls it at sign-in, so account
 
 1. Accounts is open source. A deployment without policies, including a self-hosted one, sees no change. No operator's policy names, versions or text belong in the code.
 2. Policies change on the operator's schedule, not on accounts releases. A policy update needs no deploy.
-3. Not every change needs new consent. Operators version policies as `X.Y.Z`. A patch fixes wording and is only posted. A minor change adds items or definitions, and users get an email notice. Continued use counts as consent. A major change also needs explicit acceptance at login.
+3. Not every change needs new consent. Accounts requires versions in the form `X.Y.Z` and gives each part a meaning. A patch fixes wording and is only posted. A minor change adds items or definitions, and users get an email notice. Continued use counts as consent. A major change also needs explicit acceptance at login.
 4. Notice comes before the change. The operator publishes a new version ahead of its effective date, and its staff decide when to send the email notice. The lead time depends on the bump level and is the operator's policy.
 5. An acceptance record is evidence. It is tied to an exact version, no other caller can forge it, and it holds personal data, so ADR-0003 applies.
 6. Accounts provides data, not screens. The screens belong to the products.
@@ -54,7 +54,7 @@ The storage and runtime shape the rest:
 
 1. **Policy versions arrive by a signed webhook, and the feature is off without its secret.** `REEARTH_ACCOUNTS_POLICY_WEBHOOK_SECRET` turns the feature on. With no secret, the webhook route returns `404`, `pendingPolicies` returns `[]`, `acceptPolicies` fails with `policies not configured`, and nothing else changes.
 
-   Any system that holds the secret can be the sender. It posts a JSON payload, and accounts reads three fields:
+   Any system that holds the secret can be the sender. All senders share one secret, and each can change every type. A sender posts a JSON payload, and accounts reads three fields:
    - `event`, which must be `policy_version_updated`.
    - `timestamp`, the RFC 3339 time at which the sender built the payload.
    - `versions`, which maps each policy type to one version: the upcoming one, or the one in force when nothing is upcoming. A type that the payload leaves out does not change.
@@ -79,24 +79,29 @@ The storage and runtime shape the rest:
 
    - A type key matches `^[a-z0-9_-]{1,64}$`. Accounts uses it in mail keys, so it cannot contain `:`.
    - `version` matches `^[0-9]+\.[0-9]+\.[0-9]+$`.
-   - `effectiveDate` is RFC 3339.
+   - `effectiveDate` is an RFC 3339 date and time with an offset. A date alone is rejected. A time in the past puts a new version into effect at once, but it becomes the current version only if its `effectiveDate` is later than that of the version in force.
    - `required` is `true` or `false`.
-   - `title` maps a locale to the policy's name in that language.
-   - `url` is optional and points at the published text for each locale. Accounts never reads or serves policy text. The operator keeps the published text in step with its version.
-   - Accounts ignores unknown fields. A payload with a missing or malformed required field is rejected whole with `400`, and accounts saves nothing from it.
+   - `title` maps a language tag to the policy's name in that language. Use the base language, such as `en` or `ja`. Accounts looks for the user's exact tag, then its base language, then `en`, then the first key in alphabetical order. An empty name is not skipped, so give every key a name.
+   - `url` is optional. It maps language tags to absolute `http` or `https` addresses of the published text, and accounts picks one in the same way. Accounts does not check the addresses, and never reads or serves policy text. Give a `required` policy a `url`, because without one the consent screen and the notice cannot link the text. The operator keeps the published text in step with its version.
+   - A payload with a missing or malformed required field is rejected whole with `400`, and accounts saves nothing from it.
 
-2. **Accounts accepts only a signed webhook.** The route is `POST /api/policies/webhook`. It takes no user or service token, so the signature is its only check.
+2. **Accounts accepts only a signed webhook.** The route is `POST /api/policies/webhook`. It takes no user or service token, so the signature is its only check. The sender sends no `Authorization` header.
    - The request must carry `X-Policy-Signature: sha256=<hex>`, the HMAC-SHA256 of the raw body keyed with the secret. Accounts reads at most 1 MiB, checks the signature over the exact bytes it received, and compares it in constant time. A missing or malformed signature, or a mismatch, gets `401`.
    - A `timestamp` more than five minutes in the future gets `400`.
-   - `timestamp` orders the deliveries (decision 3). Old versions sent with a new `timestamp` count as the newest, so the sender builds each payload from the operator's versions at that time. The same payload loads the versions when the feature is first turned on, and repairs a failed delivery. The sender can also repeat a failed request unchanged.
+   - A valid request gets `200` with `{"applied": [...], "ignored": [...]}`, which lists policy types. A type is ignored when accounts has already applied this payload or a newer one. `applied` means that the payload is now the newest for the type, not that a version already in effect changed. A body over 1 MiB gets `413`.
+   - After a `404`, a `5xx` or no answer, the sender can repeat the request unchanged. Some types may already be applied, and a repeat never undoes a newer payload. After a `400`, `401` or `413`, the sender must correct the request first.
+   - `timestamp` orders the deliveries (decision 3). Each new payload needs a later `timestamp` than the one before it, by at least one millisecond. When two different payloads have the same `timestamp`, the one with the higher version wins, so a withdrawal with the same `timestamp` can be ignored. Old versions sent with a new `timestamp` count as the newest, so the sender builds each payload from the operator's versions at that time.
    - The webhook lands on one instance. Every instance reads the per-type records of decision 3 and caches them for at most one minute. `acceptPolicies` reloads it once before it rejects a version, so a version delivered in the last minute can be accepted on any instance.
 
 3. **Accounts keeps every version it receives, and each type has at most one upcoming version.** A payload holds one entry per type. Once the operator publishes a new version ahead of its `effectiveDate`, the payload no longer shows the version in force. Accounts therefore keeps one record per type in a `policy_types` collection. The record lists every version accounts has received for that type.
-   - For each type, accounts keeps the `timestamp` of the newest payload it has applied, and ignores a payload with an older one, so a replayed request changes nothing. Applying a payload to a type is one conditional write of that type's record. A stop therefore cannot leave a type with two upcoming versions or with none, and two instances applying two payloads in either order end in the same state.
-   - After that write, accounts copies each version to a `policy_versions` collection, keyed by type and version. This copy is an archive, and accounts never reads it to decide anything. A stop before the copy leaves only the archive behind. The next payload for the type, a resend included, completes it.
-   - The payload's entry for a type decides that type's upcoming version. If the entry is a version not yet in effect, it becomes the upcoming version, and any other version of the type not yet in effect is withdrawn. If the entry is a version already in effect, any version of the type not yet in effect is withdrawn. To withdraw a version published by mistake, the sender sends the version in force again.
+   - For each type, accounts keeps the `timestamp` of the newest payload it has applied, and ignores a payload with an older one, so a replayed request changes nothing. If the older payload holds a version that accounts has not seen, accounts keeps that version as withdrawn. Applying a payload to a type is one conditional write of that type's record. A stop therefore cannot leave a type with two upcoming versions or with none, and two instances applying two payloads in either order end in the same state.
+   - A type that accounts has never seen is created only by a payload that is not older than the newest payload applied to any type. If such a type is listed in `ignored`, the sender builds a new payload from the operator's current versions, with a new `timestamp`.
+   - After it writes the type's record, accounts copies each version to a `policy_versions` collection, keyed by type and version. This copy is an archive, and accounts never reads it to decide anything. A stop before the copy leaves only the archive behind. The next payload for the type, a resend included, completes it.
+   - The payload's entry for a type decides that type's upcoming version. If the entry is a version not yet in effect, it becomes the upcoming version, and any other version of the type not yet in effect is withdrawn. If the entry is a version already in effect, any version of the type not yet in effect is withdrawn. To withdraw a version published by mistake, the sender sends the full entry of the version in force again, with a new `timestamp`. If no version is in force yet, the sender can only replace the upcoming version with another one.
+   - Leaving a type out of the payload withdraws nothing. To stop asking for a type, the operator publishes a new version with `required: false`.
+   - A version stops changing one minute before its `effectiveDate`. A correction or withdrawal that arrives later has no effect on it, although the response lists the type as `applied`. After that, a correction needs a new version.
    - A later payload can correct the `effectiveDate`, `required`, `title` or `url` of a version that has not taken effect. A correction must not change the policy text: acceptances of that version keep counting, and accounts stores no copy of the text. To change the text, the operator publishes a new version, which withdraws the old one and its acceptances.
-   - Accounts keeps a withdrawn version marked as withdrawn. It never takes effect, and an acceptance of it counts for nothing.
+   - Accounts keeps a withdrawn version marked as withdrawn. While it is withdrawn, it does not take effect, and an acceptance of it counts for nothing. A newer payload that names the version again publishes it again, and its earlier acceptances count again.
    - Accounts never changes a version that has taken effect, and never deletes a version.
    - The **current** version of a type is the saved version, not withdrawn, with the latest `effectiveDate` that has passed.
    - The **upcoming** version is the saved version, not withdrawn, whose `effectiveDate` has not passed.
@@ -224,7 +229,7 @@ The storage and runtime shape the rest:
 
 - A deployment without the webhook secret sees no change except the removed signup input below. The new fields return empty values.
 - `signup` and `signupOIDC` do not take `policies`, which v2.0.0 accepted (decision 7). A GraphQL call that sends it fails. REST ignores it.
-- The operator sets the secret in accounts before the sender posts, because the webhook route answers `404` until then. If the first payload has only a future version, accounts has no current version for that type until it takes effect.
+- The operator sets the secret in accounts before the sender posts, because the webhook route answers `404` until then. If a version is in force and another is upcoming when the feature is turned on, the sender posts the version in force first, and then the upcoming one with a later `timestamp`. If accounts receives only the upcoming one, the type has no current version until that version takes effect.
 - The operator turns the feature on, and checks that accounts has the versions, before it deploys the Dashboard release that reads `pendingPolicies`. In the other order, Dashboard stops asking for consent before accounts starts. The other products follow Dashboard, because they send users to its consent screen.
 - Turning the feature on makes every existing user pending for each required type. An operator who wants existing users to count as accepted must backfill acceptances first.
 - A policy update is one webhook delivery. No accounts deploy is needed. Notice timing stays with the operator's staff, who publish the version early enough and then start the notice.
