@@ -66,7 +66,8 @@ type Config struct {
 
 	// AnonMailResponseFloor is the shortest time createVerification and
 	// startPasswordReset take to answer. Keep it above the slowest mail or IdP
-	// send; a slower send logs an error. 0 turns it off.
+	// send: createVerification stops a send that takes longer than 4/5 of it,
+	// and a slower password-reset send logs an error. 0 turns it off.
 	AnonMailResponseFloor time.Duration `default:"1500ms" envconfig:"REEARTH_ACCOUNTS_ANON_MAIL_RESPONSE_FLOOR"`
 	// MFARecoveryMaxAuthAge is how recent the token's auth_time must be to
 	// regenerate an MFA recovery code. 0 turns the check off.

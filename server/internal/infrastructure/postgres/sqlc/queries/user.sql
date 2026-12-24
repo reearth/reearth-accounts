@@ -48,3 +48,15 @@ SELECT * FROM users WHERE password_reset ->> 'token' = $1::text LIMIT 1;
 
 -- name: UserDelete :exec
 DELETE FROM users WHERE id = $1;
+
+-- name: UserClaimVerification :execrows
+UPDATE users SET verification = sqlc.arg(verification)
+WHERE id = sqlc.arg(id)
+  AND NOT COALESCE((verification ->> 'verified')::boolean, false)
+  AND COALESCE((verification ->> 'expiration')::timestamptz < sqlc.arg(now)::timestamptz, true);
+
+-- name: UserExtendVerification :execrows
+UPDATE users SET verification = jsonb_set(verification, '{expiration}', to_jsonb(sqlc.arg(expiration)::timestamptz))
+WHERE id = sqlc.arg(id)
+  AND verification ->> 'code' = sqlc.arg(code)::text
+  AND NOT COALESCE((verification ->> 'verified')::boolean, false);

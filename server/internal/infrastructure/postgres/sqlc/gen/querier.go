@@ -51,7 +51,9 @@ type Querier interface {
 	RoleFindByIDs(ctx context.Context, dollar_1 []string) ([]Role, error)
 	RoleFindByName(ctx context.Context, name string) (Role, error)
 	RoleUpsert(ctx context.Context, arg RoleUpsertParams) error
+	UserClaimVerification(ctx context.Context, arg UserClaimVerificationParams) (int64, error)
 	UserDelete(ctx context.Context, id string) error
+	UserExtendVerification(ctx context.Context, arg UserExtendVerificationParams) (int64, error)
 	UserFindAll(ctx context.Context) ([]User, error)
 	// Case-insensitive, matching the partial unique index on lower(alias).
 	UserFindByAlias(ctx context.Context, lower string) (User, error)

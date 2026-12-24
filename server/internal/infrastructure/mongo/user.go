@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/reearth/reearth-accounts/server/internal/infrastructure/mongo/mongodoc"
 	"github.com/reearth/reearth-accounts/server/pkg/user"
@@ -192,6 +193,29 @@ func (r *User) Save(ctx context.Context, u *user.User) error {
 	}
 	doc, id := mongodoc.NewUser(u)
 	return r.client.SaveOne(ctx, id, doc)
+}
+
+func (r *User) ClaimVerification(ctx context.Context, uid user.ID, v *user.Verification, now time.Time) (bool, error) {
+	return r.updateVerification(ctx, uid, bson.M{
+		"$or": bson.A{
+			bson.M{"verification.expiration": nil},
+			bson.M{"verification.expiration": bson.M{"$lt": now}},
+		},
+	}, bson.M{"verification": mongodoc.NewUserVerification(v)})
+}
+
+func (r *User) ExtendVerification(ctx context.Context, uid user.ID, code string, expiration time.Time) (bool, error) {
+	return r.updateVerification(ctx, uid, bson.M{"verification.code": code}, bson.M{"verification.expiration": expiration})
+}
+
+func (r *User) updateVerification(ctx context.Context, uid user.ID, filter, set bson.M) (bool, error) {
+	filter["id"] = uid.String()
+	filter["verification.verified"] = bson.M{"$ne": true}
+	res, err := r.client.Client().UpdateOne(ctx, filter, bson.M{"$set": set})
+	if err != nil {
+		return false, rerror.ErrInternalByWithContext(ctx, err)
+	}
+	return res.MatchedCount == 1, nil
 }
 
 func (r *User) Remove(ctx context.Context, id user.ID) error {

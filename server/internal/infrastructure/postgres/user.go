@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -85,6 +86,26 @@ func (r *User) Save(ctx context.Context, u *user.User) error {
 		return rerror.ErrInternalByWithContext(ctx, err)
 	}
 	return nil
+}
+
+func (r *User) ClaimVerification(ctx context.Context, uid id.UserID, v *user.Verification, now time.Time) (bool, error) {
+	n, err := r.c.queries(ctx).UserClaimVerification(ctx, gen.UserClaimVerificationParams{
+		ID: uid.String(), Now: now, Verification: pgdoc.NewUserVerification(v),
+	})
+	if err != nil {
+		return false, rerror.ErrInternalByWithContext(ctx, err)
+	}
+	return n == 1, nil
+}
+
+func (r *User) ExtendVerification(ctx context.Context, uid id.UserID, code string, expiration time.Time) (bool, error) {
+	n, err := r.c.queries(ctx).UserExtendVerification(ctx, gen.UserExtendVerificationParams{
+		Code: code, Expiration: expiration, ID: uid.String(),
+	})
+	if err != nil {
+		return false, rerror.ErrInternalByWithContext(ctx, err)
+	}
+	return n == 1, nil
 }
 
 func (r *User) Remove(ctx context.Context, uid id.UserID) error {

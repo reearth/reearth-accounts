@@ -3,6 +3,8 @@ package conformance
 import (
 	"context"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +49,9 @@ func Run(t *testing.T, nc Factory) {
 	t.Run("User_FindBySub_ExactSub", func(t *testing.T) { testUserFindBySubExactSub(t, nc) })
 	t.Run("User_FindBySubOrCreate_ExactSub", func(t *testing.T) { testUserFindBySubOrCreateExactSub(t, nc) })
 	t.Run("User_FindByVerification_PasswordReset", func(t *testing.T) { testUserFindByVerification(t, nc) })
+	t.Run("User_ClaimVerification", func(t *testing.T) { testUserClaimVerification(t, nc) })
+	t.Run("User_ClaimVerification_OneWinner", func(t *testing.T) { testUserClaimVerificationOneWinner(t, nc) })
+	t.Run("User_ExtendVerification", func(t *testing.T) { testUserExtendVerification(t, nc) })
 	t.Run("User_DuplicateEmail", func(t *testing.T) { testUserDuplicateEmail(t, nc) })
 	t.Run("User_FindByIDs_Ordering", func(t *testing.T) { testUserFindByIDsOrdering(t, nc) })
 	t.Run("User_SearchByKeyword", func(t *testing.T) { testUserSearch(t, nc) })
@@ -356,6 +361,114 @@ func testUserFindByVerification(t *testing.T, nc Factory) {
 	byTok, err := c.User.FindByPasswordResetRequest(ctx, "tok-456")
 	require.NoError(t, err)
 	assert.Equal(t, u.ID(), byTok.ID())
+}
+
+func createUserWithVerification(t *testing.T, c *repo.Container, v *user.Verification) id.UserID {
+	t.Helper()
+	u, err := user.New().NewID().Name("v").Email("v@example.com").Workspace(id.NewWorkspaceID()).Verification(v).Build()
+	require.NoError(t, err)
+	require.NoError(t, c.User.Create(context.Background(), u))
+	return u.ID()
+}
+
+func assertVerification(t *testing.T, c *repo.Container, uid id.UserID, want *user.Verification) {
+	t.Helper()
+	u, err := c.User.FindByID(context.Background(), uid)
+	require.NoError(t, err)
+	got := u.Verification()
+	assert.Equal(t, want.Code(), got.Code())
+	assert.Equal(t, want.IsVerified(), got.IsVerified())
+	assert.True(t, want.Expiration().Equal(got.Expiration()), "%s %s", want.Expiration(), got.Expiration())
+}
+
+func testUserClaimVerification(t *testing.T, nc Factory) {
+	now := timeFixed()
+	claim := user.VerificationFrom("claim", now.Add(5*time.Minute), false)
+	for name, tt := range map[string]struct {
+		held *user.Verification
+		want bool
+	}{
+		"no verification":     {want: true},
+		"no expiration":       {held: user.VerificationFrom("old", time.Time{}, false), want: true},
+		"expired":             {held: user.VerificationFrom("old", now.Add(-time.Second), false), want: true},
+		"valid":               {held: user.VerificationFrom("old", now.Add(time.Second), false)},
+		"verified":            {held: user.VerificationFrom("old", now.Add(time.Hour), true)},
+		"verified long since": {held: user.VerificationFrom("", time.Time{}, true)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, done := nc(t)
+			defer done()
+			uid := createUserWithVerification(t, c, tt.held)
+
+			ok, err := c.User.ClaimVerification(context.Background(), uid, claim, now)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ok)
+			if tt.want {
+				assertVerification(t, c, uid, claim)
+			} else {
+				assertVerification(t, c, uid, tt.held)
+			}
+		})
+	}
+	t.Run("no user", func(t *testing.T) {
+		c, _, done := nc(t)
+		defer done()
+		ok, err := c.User.ClaimVerification(context.Background(), id.NewUserID(), claim, now)
+		require.NoError(t, err)
+		assert.False(t, ok)
+	})
+}
+
+func testUserClaimVerificationOneWinner(t *testing.T, nc Factory) {
+	c, _, done := nc(t)
+	defer done()
+	uid := createUserWithVerification(t, c, nil)
+	now := timeFixed()
+
+	var won atomic.Int32
+	var wg sync.WaitGroup
+	for n := range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ok, err := c.User.ClaimVerification(context.Background(), uid,
+				user.VerificationFrom(fmt.Sprint(n), now.Add(5*time.Minute), false), now)
+			assert.NoError(t, err)
+			if ok {
+				won.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), won.Load())
+}
+
+func testUserExtendVerification(t *testing.T, nc Factory) {
+	held := timeFixed()
+	until := held.Add(24 * time.Hour)
+	for name, tt := range map[string]struct {
+		held *user.Verification
+		want *user.Verification
+	}{
+		"same code":       {held: user.VerificationFrom("claim", held, false), want: user.VerificationFrom("claim", until, false)},
+		"another code":    {held: user.VerificationFrom("newer", held, false)},
+		"used meanwhile":  {held: user.VerificationFrom("claim", held, true)},
+		"no verification": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, done := nc(t)
+			defer done()
+			uid := createUserWithVerification(t, c, tt.held)
+
+			ok, err := c.User.ExtendVerification(context.Background(), uid, "claim", until)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want != nil, ok)
+			if tt.want == nil {
+				tt.want = tt.held
+			}
+			assertVerification(t, c, uid, tt.want)
+		})
+	}
 }
 
 func testUserDuplicateEmail(t *testing.T, nc Factory) {

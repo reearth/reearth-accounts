@@ -4,6 +4,8 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearthx/rerror"
@@ -14,6 +16,8 @@ import (
 type User struct {
 	data *util.SyncMap[user.ID, *user.User]
 	err  error
+	// saving makes a verification's check and write one step.
+	saving sync.Mutex
 }
 
 func NewUser() *User {
@@ -324,8 +328,38 @@ func (r *User) Save(_ context.Context, u *user.User) error {
 		return r.err
 	}
 
+	r.saving.Lock()
+	defer r.saving.Unlock()
 	r.data.Store(u.ID(), u)
 	return nil
+}
+
+func (r *User) ClaimVerification(_ context.Context, uid user.ID, v *user.Verification, now time.Time) (bool, error) {
+	return r.replaceVerification(uid, v, func(held *user.Verification) bool {
+		return held.Expiration().Before(now)
+	})
+}
+
+func (r *User) ExtendVerification(_ context.Context, uid user.ID, code string, expiration time.Time) (bool, error) {
+	return r.replaceVerification(uid, user.VerificationFrom(code, expiration, false), func(held *user.Verification) bool {
+		return held.Code() == code
+	})
+}
+
+func (r *User) replaceVerification(uid user.ID, v *user.Verification, replaceable func(*user.Verification) bool) (bool, error) {
+	if r.err != nil {
+		return false, r.err
+	}
+	r.saving.Lock()
+	defer r.saving.Unlock()
+	u, ok := r.data.Load(uid)
+	if !ok || u.Verification().IsVerified() || !replaceable(u.Verification()) {
+		return false, nil
+	}
+	u = u.Clone()
+	u.SetVerification(v)
+	r.data.Store(uid, u)
+	return true, nil
 }
 
 func (r *User) Remove(_ context.Context, user user.ID) error {

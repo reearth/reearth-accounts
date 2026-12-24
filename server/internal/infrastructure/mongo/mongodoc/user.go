@@ -49,20 +49,19 @@ type UserMetadataDoc struct {
 	Theme       string `json:"theme" jsonschema:"description=Theme metadata. Default: \"\""`
 }
 
+func NewUserVerification(v *user.Verification) *UserVerificationDoc {
+	if v == nil {
+		return nil
+	}
+	return &UserVerificationDoc{Code: v.Code(), Expiration: v.Expiration(), Verified: v.IsVerified()}
+}
+
 func NewUser(user *user.User) (*UserDocument, string) {
 	id := user.ID().String()
 	auths := user.Auths()
 	authsdoc := make([]string, 0, len(auths))
 	for _, a := range auths {
 		authsdoc = append(authsdoc, a.Sub)
-	}
-	var v *UserVerificationDoc
-	if user.Verification() != nil {
-		v = &UserVerificationDoc{
-			Code:       user.Verification().Code(),
-			Expiration: user.Verification().Expiration(),
-			Verified:   user.Verification().IsVerified(),
-		}
 	}
 	pwdReset := user.PasswordReset()
 
@@ -95,7 +94,7 @@ func NewUser(user *user.User) (*UserDocument, string) {
 		LatestLogoutAt: user.LatestLogoutAt(),
 		Subs:           authsdoc,
 		Workspace:      user.Workspace().String(),
-		Verification:   v,
+		Verification:   NewUserVerification(user.Verification()),
 		Password:       user.Password(),
 		PasswordReset:  pwdResetDoc,
 		Metadata:       metadataDoc,

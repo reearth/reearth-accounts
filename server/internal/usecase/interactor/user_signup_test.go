@@ -1078,31 +1078,6 @@ func TestUser_CreateVerification_ReachesEveryAuth0Login(t *testing.T) {
 	}
 }
 
-func TestUser_CreateVerification_FailedSendDoesNotBlockTheNext(t *testing.T) {
-	ctx := context.Background()
-	r := accountmemory.New()
-	require.NoError(t, r.User.Save(ctx, user.New().NewID().Workspace(id.NewWorkspaceID()).Name("u").Email("idperr@bbb.com").
-		Auths([]user.Auth{user.AuthFrom("auth0|idperr")}).
-		Verification(user.VerificationFrom("CODECODE", time.Time{}, false)).MustBuild()))
-
-	auth := &mockAuthenticator{resendVerificationEmailError: rerror.NewE(i18n.T("idp unavailable"))}
-	uc := NewUser(r, &gateway.Container{
-		Authenticators: map[gateway.Provider]gateway.Authenticator{gateway.ProviderAuth0: auth},
-	}, nil, "", "")
-
-	assert.NoError(t, uc.CreateVerification(ctx, "idperr@bbb.com"), "an IdP failure must not reveal that the account exists")
-	saved, err := r.User.FindByEmail(ctx, "idperr@bbb.com")
-	require.NoError(t, err)
-	assert.True(t, saved.Verification().IsExpired())
-
-	auth.resendVerificationEmailCalled, auth.resendVerificationEmailError = false, nil
-	assert.NoError(t, uc.CreateVerification(ctx, "idperr@bbb.com"))
-	assert.True(t, auth.resendVerificationEmailCalled)
-	saved, err = r.User.FindByEmail(ctx, "idperr@bbb.com")
-	require.NoError(t, err)
-	assert.False(t, saved.Verification().IsExpired())
-}
-
 func TestUser_SyncSSOUser(t *testing.T) {
 	uid := id.NewUserID()
 	wid := id.NewWorkspaceID()

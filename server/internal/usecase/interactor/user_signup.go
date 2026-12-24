@@ -604,8 +604,14 @@ func (i *User) findOrCreateRole(ctx context.Context, roleName string, mockAuth b
 	return nil, err
 }
 
+const (
+	verificationClaim  = 5 * time.Minute
+	verificationWindow = 24 * time.Hour
+)
+
 func (i *User) CreateVerification(ctx context.Context, email string) error {
-	defer i.holdAnonMailResponse(ctx, time.Now(), mail.KindVerificationResend)
+	start := time.Now()
+	defer i.holdAnonMailResponse(ctx, start, mail.KindVerificationResend)
 
 	u, err := i.repos.User.FindByEmail(ctx, email)
 	if errors.Is(err, rerror.ErrNotFound) {
@@ -615,27 +621,59 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	if u.Verification().IsVerified() {
-		applog.Warn(ctx, "user is already verified")
-		return nil
-	}
-	if !u.Verification().IsExpired() {
-		applog.Warn(ctx, "user verification is not expired")
-		return nil
-	}
-
-	idp, sub := i.verificationSender(u)
-	if idp == nil {
-		return nil
-	}
-	if err := idp.ResendVerificationEmail(ctx, gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: sub, UserID: u.ID()}); err != nil {
-		applog.Error(ctx, "verification resend failed", applog.UserID(u.ID()), applog.MailKind(mail.KindVerificationResend))
-		return nil
-	}
-	if err := i.startVerificationWindow(ctx, u.ID()); err != nil {
-		applog.Error(ctx, "verification window not saved", applog.UserID(u.ID()), applog.MailKind(mail.KindVerificationResend))
+	if idp, sub := i.verificationSender(u); idp != nil {
+		i.resendVerification(ctx, start, u, idp, sub)
 	}
 	return nil
+}
+
+// resendVerification claims the mail before it sends, so of two requests only
+// one sends. A failed send leaves the claim, and the next try is possible when
+// it runs out. Everything ends before the response floor, also when the client
+// hangs up, so no send is left behind when the instance stops after the answer.
+func (i *User) resendVerification(ctx context.Context, start time.Time, u *user.User, idp gateway.Authenticator, sub string) {
+	limit := i.anonMailFloor
+	if limit <= 0 {
+		limit = cleanupTimeout
+	}
+	ctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), start.Add(limit))
+	defer cancel()
+	sendCtx, cancelSend := context.WithDeadline(ctx, start.Add(limit*4/5))
+	defer cancelSend()
+	fields := []applog.Field{applog.UserID(u.ID()), applog.MailKind(mail.KindVerificationResend)}
+
+	now := i.now()
+	code := user.GenerateVerificationCode()
+	claimed, err := i.repos.User.ClaimVerification(sendCtx, u.ID(), user.VerificationFrom(code, now.Add(verificationClaim), false), now)
+	if err != nil {
+		applog.Error(ctx, "verification resend not claimed", fields...)
+		return
+	}
+	if !claimed {
+		applog.Info(ctx, "verification resend not needed yet", fields...)
+		return
+	}
+	target := gateway.VerificationTarget{Lang: u.Metadata().Lang(), Sub: sub, UserID: u.ID()}
+	if err := endWith(sendCtx, func() error { return idp.ResendVerificationEmail(sendCtx, target) }); err != nil {
+		applog.Error(ctx, "verification resend failed", fields...)
+		return
+	}
+	if _, err := i.repos.User.ExtendVerification(ctx, u.ID(), code, now.Add(verificationWindow)); err != nil {
+		applog.Error(ctx, "verification window not saved", fields...)
+	}
+}
+
+// endWith returns when ctx ends even if f does not watch ctx, for example while
+// it waits for a lock.
+func endWith(ctx context.Context, f func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- f() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // verificationSender picks the login that gets the verification mail. A login
@@ -656,22 +694,4 @@ func (i *User) verificationSender(u *user.User) (gateway.Authenticator, string) 
 		}
 	}
 	return nil, ""
-}
-
-// startVerificationWindow stops another resend for 24 hours. The mail is
-// already out, so a caller that hangs up does not cancel it.
-func (i *User) startVerificationWindow(ctx context.Context, uid user.ID) error {
-	ctx, cancel := detached(ctx)
-	defer cancel()
-	return Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
-		u, err := i.repos.User.FindByID(ctx, uid)
-		if err != nil {
-			return err
-		}
-		if u.Verification().IsVerified() {
-			return nil
-		}
-		u.SetVerification(user.NewVerification())
-		return i.repos.User.Save(ctx, u)
-	})
 }

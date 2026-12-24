@@ -138,6 +138,10 @@ func (a *Authenticator) ResendVerificationEmail(ctx context.Context, t gateway.V
 		applog.Error(ctx, "cip: send verification email", applog.Err(err))
 		return rerror.NewE(i18n.T("failed to resend verification email"))
 	}
+	// Without a provider, Send drops the mail and reports no error.
+	if !a.mail.Deliverable() {
+		return rerror.NewE(i18n.T("failed to resend verification email"))
+	}
 	return nil
 }
 

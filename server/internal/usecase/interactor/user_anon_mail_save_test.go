@@ -26,6 +26,10 @@ func (failingSaveUserRepo) Save(context.Context, *user.User) error {
 	return errors.New("write conflict")
 }
 
+func (failingSaveUserRepo) ClaimVerification(context.Context, user.ID, *user.Verification, time.Time) (bool, error) {
+	return false, errors.New("write conflict")
+}
+
 func TestUser_AnonMailRequestsHideFailuresAfterTheAccountIsFound(t *testing.T) {
 	const (
 		passwordEmail   = "password@save-fails.test"
@@ -67,7 +71,7 @@ func TestUser_AnonMailRequestsHideFailuresAfterTheAccountIsFound(t *testing.T) {
 			require.NoError(t, tt.call(uc, context.Background(), tt.email))
 
 			assert.Empty(t, m.Envelopes())
-			assert.Equal(t, tt.email == unverifiedEmail, idp.resendVerificationEmailCalled, "the window is saved after the send")
+			assert.False(t, idp.resendVerificationEmailCalled, "no send without a claim")
 			assert.Contains(t, logs.String(), "ERROR")
 			assert.Contains(t, logs.String(), tt.userID.String())
 			assert.NotContains(t, logs.String(), tt.email)

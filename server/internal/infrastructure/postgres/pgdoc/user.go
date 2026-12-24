@@ -47,6 +47,14 @@ type UserRow struct {
 	CreatedAt      *time.Time
 }
 
+func NewUserVerification(v *user.Verification) []byte {
+	if v == nil {
+		return nil
+	}
+	b, _ := json.Marshal(UserVerificationJSON{Code: v.Code(), Expiration: v.Expiration(), Verified: v.IsVerified()})
+	return b
+}
+
 func NewUserRow(u *user.User) *UserRow {
 	auths := u.Auths()
 	subs := make([]string, 0, len(auths))
@@ -65,15 +73,6 @@ func NewUserRow(u *user.User) *UserRow {
 		})
 	} else {
 		meta = []byte("{}")
-	}
-
-	var verification []byte
-	if v := u.Verification(); v != nil {
-		verification, _ = json.Marshal(UserVerificationJSON{
-			Code:       v.Code(),
-			Expiration: v.Expiration(),
-			Verified:   v.IsVerified(),
-		})
 	}
 
 	var pwReset []byte
@@ -102,7 +101,7 @@ func NewUserRow(u *user.User) *UserRow {
 		Subs:           subs,
 		LatestLogoutAt: llat,
 		Metadata:       meta,
-		Verification:   verification,
+		Verification:   NewUserVerification(u.Verification()),
 		PasswordReset:  pwReset,
 		UpdatedAt:      updatedAt,
 		DeletedAt:      u.DeletedAt(),
