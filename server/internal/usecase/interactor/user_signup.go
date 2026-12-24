@@ -494,6 +494,15 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 	return
 }
 
+// userInfoRequestError is a userinfo request that failed. Its text
+// leaves out cause's, which quotes the URL, and after a redirect the issuer
+// chooses that URL.
+type userInfoRequestError struct{ cause error }
+
+func (e *userInfoRequestError) Error() string { return "could not get user info: request failed" }
+
+func (e *userInfoRequestError) Unwrap() error { return e.cause }
+
 func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -501,14 +510,14 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 
 	req, err2 := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err2 != nil {
-		err = err2
+		err = &userInfoRequestError{cause: err2}
 		return
 	}
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	res, err2 := oidcHTTPClient.Do(req)
 	if err2 != nil {
-		err = err2
+		err = &userInfoRequestError{cause: err2}
 		return
 	}
 	defer func() {
@@ -527,7 +536,7 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 	}
 
 	if ui.Error != "" {
-		err = fmt.Errorf("could not get user info: %s", ui.Error)
+		err = fmt.Errorf("could not get user info: issuer returned an error")
 		return
 	}
 	if ui.Sub == "" {
