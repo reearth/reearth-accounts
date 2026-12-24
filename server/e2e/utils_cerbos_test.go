@@ -50,6 +50,11 @@ func newCerbosContainer() (*cerbosContainer, error) {
 		return nil, fmt.Errorf("failed to get container host: %v", err)
 	}
 
+	// The gRPC client can stall for seconds when it looks up the name localhost.
+	if host == "localhost" {
+		host = "127.0.0.1"
+	}
+
 	mappedPort, err := container.MappedPort(ctx, "3593")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get container port: %v", err)
