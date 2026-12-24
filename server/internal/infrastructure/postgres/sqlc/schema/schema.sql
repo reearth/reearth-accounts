@@ -131,6 +131,7 @@ CREATE TABLE policy_acceptances (
     accepted_at timestamptz NOT NULL,
     origin      text NOT NULL DEFAULT '',
     user_agent  text NOT NULL DEFAULT '',
+    -- No longer used. Older servers still read and write it during a rollout.
     ip          text NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, type, version)
 );

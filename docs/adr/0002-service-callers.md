@@ -1,7 +1,7 @@
 # ADR-0002: Service callers for the accounts API
 
-- **Status:** Accepted 2026-11-10. Amended 2026-11-19. Decision 11 items 6 and 7 amended 2026-11-27. Decision 6 amended 2026-12-08.
-- **Date:** 2026-11-10 (amended 2026-11-19, 2026-11-27, and 2026-12-08)
+- **Status:** Accepted 2026-11-10. Amended 2026-11-19. Decision 11 items 6 and 7 amended 2026-11-27. Decision 6 amended 2026-12-08. Amended 2026-12-24.
+- **Date:** 2026-11-10 (amended 2026-11-19, 2026-11-27, 2026-12-08, and 2026-12-24)
 - **Deciders:** @pyshx
 
 ## Amendment summary
@@ -17,6 +17,8 @@ We listed every call that Flow, Visualizer, and CMS make without a user token. T
 This amendment replaces old decision 4 with decisions 4, 5, and 6. It adds decision 7 (rules for every client token), decision 9 (CLIs and agents), and decision 11 (local development), and renumbers the rest. Decisions 1, 2, and 3 stay as they were, with one change: the registry entry now lists what a client may act for, instead of naming a fixed integration.
 
 The 2026-12-08 amendment adds permission decisions for that user to the decision 6 read list. A Flow job cancel made with a trigger token acts for the user who created the trigger. That user is not present, and Flow must ask accounts whether the user may cancel the job.
+
+The 2026-12-24 amendment makes the text match what accounts does. Apart from the `sync_sso` grant in decision 3, it changes no behavior. Each item it changes is marked with that date.
 
 ## Context
 
@@ -133,7 +135,7 @@ This decision is unchanged. Accounts accepts a client token only when all of the
 5. The client credentials grant issued the token, and the token names no user.
 6. Its client ID is registered (decision 3).
 
-A request carries either a user token or a client token, never both.
+A request carries either a user token or a client token, never both. A token that carries no client credentials marker (its `gty` is not `client-credentials`, and its `sub` does not end in `@clients`) is treated as a user token (added 2026-12-24).
 
 ### 3. Terraform registers each client in the calling service's own module
 
@@ -146,6 +148,8 @@ For each calling service, in each environment that needs it, the service's terra
 5. An entry in `REEARTH_ACCOUNTS_SERVICE_CALLERS`.
 
 An entry is `{"issuer", "client_id", "name", "act_as"}`. `act_as` lists what the client may act for: `"integration"`, `"user"`, both, or neither. Accounts matches client IDs exactly, with no wildcards, and returns `401` to an unregistered client. Accounts stores no token.
+
+An entry with `"act_as": []` may also have `"sync_sso": true` (added 2026-12-24). That client may call `POST /api/users/sync-sso` without `X-Reearth-Act-As`, so an identity provider's post-login hook can use a client token instead of the static key. It is an explicit grant: without it, decision 7 item 1 keeps the route closed. The response is the user's record with the email, as it is for the key.
 
 To rotate a key, follow these steps:
 
@@ -218,11 +222,11 @@ sequenceDiagram
 
 ### 7. Every client token follows the same rules
 
-1. A client token without `X-Reearth-Act-As` is anonymous. It sees only what public queries serve.
+1. A client token without `X-Reearth-Act-As` is anonymous. It sees only what public queries serve. A client that needs more acts for a subject that its registration allows, or gets an explicit grant in its registry entry that names what the grant opens. Registration alone never opens more (clarified 2026-12-24).
 2. A user token with `X-Reearth-Act-As` gets `401`.
-3. The operator is the subject's own operator, and it goes through the same interactors and Cerbos checks as the subject's own calls. A client gains no power beyond naming a subject that its registration allows.
+3. The operator is the subject's own operator, and it goes through the same interactors and Cerbos checks as the subject's own calls. A client gains no power beyond naming a subject that its registration allows. An integration is not a Cerbos principal, so for a write by a client that acts for an integration, the interactor checks the integration's membership role in the workspace instead of asking Cerbos (amended 2026-12-24). Removing itself from all its workspaces needs only membership (decision 5).
 4. These routes stay closed to every client token, even one that acts for a user: writes to `/users/me`, MFA, account deletion, removal of the user's own logins, and signup.
-5. A client may use REST and GraphQL for reads and writes. The subject's role limits what it can do.
+5. A client may use REST and GraphQL for reads and writes. The subject's role limits what it can do. Some operations need a user's own token, so a client that acts for an integration cannot do them, whatever the integration's role: create a workspace, add a user or an integration to a workspace, transfer ownership of a workspace, list all workspaces, or manage SCIM (its tokens and its configuration) (amended 2026-12-24).
 
 ### 8. Accounts logs who made every client call
 

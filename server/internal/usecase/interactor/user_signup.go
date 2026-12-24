@@ -313,14 +313,17 @@ func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserPara
 	}
 
 	if authUser.EmailVerified {
-		if u.Verification() == nil {
-			u.SetVerification(user.NewVerification())
-		}
-		u.Verification().SetVerified(true)
-		if err = i.repos.User.Save(ctx, u); err != nil {
+		saved, err := i.saveVerification(ctx, u, func(u *user.User) {
+			if u.Verification() == nil {
+				u.SetVerification(user.NewVerification())
+			}
+			u.Verification().SetVerified(true)
+		})
+		if err != nil {
 			applog.Warn(ctx, "SyncSSOUser: failed to persist verified state", applog.Err(err))
+			return u, nil
 		}
-		return u, nil
+		return saved, nil
 	}
 
 	// Auth0 still reports unverified. Only resend if no recent send is recorded
@@ -337,11 +340,28 @@ func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserPara
 
 	// Stamp a fresh 24-h window so we don't resend on every subsequent login
 	// while the user still hasn't clicked the verification link.
-	u.SetVerification(user.NewVerification())
-	if err = i.repos.User.Save(ctx, u); err != nil {
+	saved, err := i.saveVerification(ctx, u, func(u *user.User) { u.SetVerification(user.NewVerification()) })
+	if err != nil {
 		applog.Warn(ctx, "SyncSSOUser: failed to save verification send state", applog.Err(err))
+		return u, nil
 	}
-	return u, nil
+	return saved, nil
+}
+
+// saveVerification applies set to the stored user, unless that user was verified
+// or got another email after u was read.
+func (i *User) saveVerification(ctx context.Context, u *user.User, set func(*user.User)) (*user.User, error) {
+	return Run1(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
+		current, _, err := i.lockUser(ctx, u.ID())
+		if err != nil {
+			return nil, err
+		}
+		if current.Verification().IsVerified() || current.Email() != u.Email() {
+			return current, nil
+		}
+		set(current)
+		return current, i.repos.User.Save(ctx, current)
+	})
 }
 
 func (i *User) FindOrCreate(ctx context.Context, param interfaces.UserFindOrCreateParam) (u *user.User, err error) {
@@ -474,6 +494,15 @@ func getOpenIDConfiguration(ctx context.Context, iss string) (c OpenIDConfigurat
 	return
 }
 
+// userInfoRequestError is a userinfo request that failed. Its text
+// leaves out cause's, which quotes the URL, and after a redirect the issuer
+// chooses that URL.
+type userInfoRequestError struct{ cause error }
+
+func (e *userInfoRequestError) Error() string { return "could not get user info: request failed" }
+
+func (e *userInfoRequestError) Unwrap() error { return e.cause }
+
 func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -481,14 +510,14 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 
 	req, err2 := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err2 != nil {
-		err = err2
+		err = &userInfoRequestError{cause: err2}
 		return
 	}
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	res, err2 := oidcHTTPClient.Do(req)
 	if err2 != nil {
-		err = err2
+		err = &userInfoRequestError{cause: err2}
 		return
 	}
 	defer func() {
@@ -507,7 +536,7 @@ func getUserInfo(ctx context.Context, url, accessToken string) (ui UserInfo, err
 	}
 
 	if ui.Error != "" {
-		err = fmt.Errorf("could not get user info: %s", ui.Error)
+		err = fmt.Errorf("could not get user info: issuer returned an error")
 		return
 	}
 	if ui.Sub == "" {
@@ -604,7 +633,7 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 	var target gateway.VerificationTarget
 	var found *user.ID
 
-	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+	if err := i.runAnonMailTx(ctx, func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
 		if errors.Is(err, rerror.ErrNotFound) {
 			applog.Info(ctx, "verification for unknown email")
@@ -614,6 +643,15 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 			return err
 		}
 		found = u.ID().Ref()
+
+		address := u.Email()
+		u, _, err = i.lockUser(ctx, *found)
+		if err != nil {
+			return err
+		}
+		if u.Email() != address {
+			return nil
+		}
 
 		if u.Verification().IsVerified() {
 			applog.Warn(ctx, "user is already verified")
@@ -644,6 +682,10 @@ func (i *User) CreateVerification(ctx context.Context, email string) error {
 
 		return nil
 	}); err != nil {
+		if found == nil && errors.Is(err, errAnonMailTxLimit) {
+			applog.Error(ctx, "verification stopped at the time limit", applog.MailKind(mail.KindVerificationResend))
+			return nil
+		}
 		if found == nil {
 			return err
 		}

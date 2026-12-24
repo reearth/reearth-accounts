@@ -46,6 +46,8 @@ const (
 var (
 	policyUser = id.NewUserID()
 	policyWS   = id.NewWorkspaceID()
+
+	policyClient = legal.Client{Origin: policyOrigin, UserAgent: policyUserAgent}
 )
 
 func seedPolicyUser(ctx context.Context, r *repo.Container) error {
@@ -148,9 +150,7 @@ func testPolicyAcceptanceGraphQL(t *testing.T, useMongo bool) {
 		as := storedAcceptances(t, r, policyUser)
 		require.Len(t, as, 2)
 		for _, a := range as {
-			assert.Equal(t, policyOrigin, a.Client.Origin)
-			assert.Equal(t, policyUserAgent, a.Client.UserAgent)
-			assert.True(t, a.Client.IP.IsLoopback(), "the connection address, not X-Forwarded-For from an untrusted peer: %s", a.Client.IP)
+			assert.Equal(t, policyClient, a.Client)
 		}
 
 		policyGQL(e, acceptMutation, acceptInput("tos", tosCurrent)).NotContainsKey("errors")
@@ -220,8 +220,9 @@ func testPolicyAcceptanceREST(t *testing.T, useMongo bool) {
 
 	as := storedAcceptances(t, r, restDemoUID)
 	require.Len(t, as, 2)
-	assert.True(t, as[0].Client.IP.IsLoopback())
-	assert.Equal(t, policyUserAgent, as[0].Client.UserAgent)
+	for _, a := range as {
+		assert.Equal(t, policyClient, a.Client)
+	}
 
 	for _, body := range []any{
 		map[string]any{"policies": acceptInput("tos", tosUnpublished)["input"]},

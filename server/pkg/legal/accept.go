@@ -2,7 +2,6 @@ package legal
 
 import (
 	"maps"
-	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -29,9 +28,6 @@ type Acceptance struct {
 }
 
 type Client struct {
-	// IP is the connection address, or the client address that a trusted
-	// proxy reported. The zero value means unknown.
-	IP        netip.Addr
 	Origin    string
 	UserAgent string
 }

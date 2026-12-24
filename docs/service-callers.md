@@ -57,7 +57,7 @@ A service caller is an OAuth client that calls accounts with a client credential
 
 ### The registry entry
 
-`REEARTH_ACCOUNTS_SERVICE_CALLERS` must be a JSON array. An unset or blank variable registers no caller; `null`, an object, a string, or a number stops startup. Each entry is an object with exactly these keys, each written once, in lower case:
+`REEARTH_ACCOUNTS_SERVICE_CALLERS` must be a JSON array. An unset or blank variable registers no caller; `null`, an object, a string, or a number stops startup. Each entry is an object with these keys, each written once, in lower case. `sync_sso` is optional; the others are required:
 
 ```json
 [
@@ -74,8 +74,9 @@ A service caller is an OAuth client that calls accounts with a client credential
 - `client_id` is the client ID that the token carries in `azp` or `client_id`. One client ID may appear once per issuer.
 - `name` is the name that accounts logs for the client. It must match `^[a-z0-9][a-z0-9-]{0,62}$`.
 - `act_as` lists the kinds of subject the client may act for: `"integration"`, `"user"`, or both. The key is required. An empty list, `[]`, registers a client that can only make anonymous calls.
+- `sync_sso`, when `true`, lets the client call `POST /api/users/sync-sso`, which creates a user after an SSO sign-in, or returns the existing user with that `sub`, email included. Only the identity provider's post-login hook needs it. The client must have `"act_as": []`, and it must not send `X-Reearth-Act-As` on that call. No other client may call sync-sso.
 
-Keys are case-sensitive: `"ACT_AS"` or `"Name"` is an unknown key. The server refuses to start when an entry has a missing, unknown, or repeated key, a duplicate `act_as` value, an invalid `name`, or a repeated `(issuer, client_id)` pair.
+Keys are case-sensitive: `"ACT_AS"` or `"Name"` is an unknown key. The server refuses to start when an entry has a missing, unknown, or repeated key, a duplicate `act_as` value, an invalid `name`, `sync_sso` with a non-empty `act_as`, or a repeated `(issuer, client_id)` pair.
 
 **Breaking change.** The earlier shape, `{"issuer","client_id","integration_id"}`, is no longer accepted. An entry with `integration_id` stops startup with an error that names `act_as`. To migrate, replace `integration_id` with `"name"` and `"act_as": ["integration"]`, and make the client send `X-Reearth-Act-As: integration:<integration ID>` on every call.
 
@@ -155,11 +156,11 @@ A client whose registry entry lists `"user"` in `act_as` may send `X-Reearth-Act
 | GraphQL `findByUser`, `findByUserWithPagination` | The user's workspaces with member IDs and roles; `userId` must be the user, or the field returns a permission error. |
 | REST `POST /api/permissions/check`, GraphQL `checkPermission` | The user's permission decision. Cerbos decides with the user as the principal but without the user's token, so a policy rule that requires the token (`has(request.auxData.jwt)`) denies it. |
 
-Everywhere on the read list, a client call sees the user's own record as the user would, and sees co-members only as any caller would. Of a co-member, it sees the user ID, the role in each shared workspace, and the user fields marked `PUBLIC` in the schema, such as name, alias, login providers, and profile metadata. It never sees a co-member's email or any other `SELF` or `WORKSPACE` field. Of the user's own workspaces, it sees the metadata that any member sees, such as the description, website, and location, but never the billing email. For a client call, a `WORKSPACE` field reads as `SELF`. No schema field uses `WORKSPACE` today, so this rule guards fields added later.
+Everywhere on the read list, a client call sees the user's own record as the user would, and sees co-members only as any caller would. Of a co-member, it sees the user ID, the role in each shared workspace, and the user fields marked `PUBLIC` in the schema, such as name, alias, and profile metadata. It never sees a co-member's email, login providers, or any other `SELF` or `WORKSPACE` field. Of the user's own workspaces, it sees the metadata that any member sees, such as the description, website, and location, but never the billing email. For a client call, a `WORKSPACE` field reads as `SELF`. No schema field uses `WORKSPACE` today, so this rule guards fields added later.
 
 Every other route and field answers 403: every write, MFA, account deletion, login removal, signup, verification, password reset, `GET /api/auth/config` and `authConfig`, the user directory, `node` and `nodes`, workspace lookups by ID, SCIM, and every workspace write and member change. A Cerbos check made during a client call does not forward the client's token as the user's.
 
-Most of the surface has a second check behind the gate, which refuses a client acting for a user outside the read list also when the gate is bypassed. These have it: the account operations (writes to `/users/me`, MFA, account deletion, login removal), the workspace, member, integration, SCIM, and user administration interactors, the user directory resolvers, the permission check, and the static-key routes `POST /api/users/sync-sso` and `POST /api/users/find-or-create`. The static-key routes refuse every client call. The permission check refuses every client call except one acting for a user. The others accept a user's own token and, where an integration may act, a client acting for an integration. The two operations in "The acting integration's workspaces" accept only a client acting for an integration. Signup, verification, and password reset rely on the gate alone: they take no operator and are open to anonymous callers anyway.
+Most of the surface has a second check behind the gate, which refuses a client acting for a user outside the read list also when the gate is bypassed. These have it: the account operations (writes to `/users/me`, MFA, account deletion, login removal), the workspace, member, integration, SCIM, and user administration interactors, the user directory resolvers, the permission check, `POST /api/users/find-or-create`, and `POST /api/users/sync-sso`. `find-or-create` refuses every client call. `sync-sso` refuses every client call except an anonymous one from a client registered with `"sync_sso": true`. The permission check refuses every client call except one acting for a user. The others accept a user's own token and, where an integration may act, a client acting for an integration. The two operations in "The acting integration's workspaces" accept only a client acting for an integration. Signup, verification, and password reset rely on the gate alone: they take no operator and are open to anonymous callers anyway.
 
 To remove the grant, delete `"user"` from the client's `act_as` in the registry. Its `user:` calls then get 401.
 
@@ -214,7 +215,7 @@ The client gate writes one entry for every valid client call it checks: `auth: c
 
 For a call that acts for a user, the request log line also carries `viewer_id` with the user's ID, and the GraphQL operation span records the user's ID as the end user next to the client attributes.
 
-A call refused with 401 writes one `auth: rejected client call` entry with a `reason` code and `caller_client_id` when the token names a client. A refusal made while reading the token or the header also carries the token's `issuer`. No call is logged both as accepted and as refused.
+A call refused with 401 writes one `auth: rejected client call` entry with a `reason` code and `caller_client_id` when the token names a client. A refusal made while reading the token or the header also carries the token's `issuer`. When the token passes every check and names a registered client, the entry also carries `caller_name`, and `acting_for` when the header is a valid subject. A malformed header is never logged, so its entry has no `acting_for`. No call is logged both as accepted and as refused.
 
 The request log line of any request made with a client token carries `caller_client_id`, also when the call is refused or the route reads no credentials. No entry contains the token, the raw header value, or an email address.
 

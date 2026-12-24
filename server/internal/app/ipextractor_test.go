@@ -16,6 +16,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	semconv "go.opentelemetry.io/otel/semconv/v1.21.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestClientIP(t *testing.T) {
@@ -134,20 +135,21 @@ func TestReadConfig_TrustedProxies(t *testing.T) {
 	}
 }
 
-func TestClientIP_TraceClientAddress(t *testing.T) {
+func TestClientIP_NoClientAddressOrUserAgentInTraces(t *testing.T) {
 	sr := tracetest.NewSpanRecorder()
 	prev := otel.GetTracerProvider()
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)))
 	t.Cleanup(func() { otel.SetTracerProvider(prev) })
 
+	const userAgent = "made-up-agent/1.0"
 	tests := []struct {
-		name       string
-		proxies    string
-		remoteAddr string
-		want       string
+		name    string
+		proxies string
+		peer    string
+		want    string
 	}{
-		{name: "untrusted peer", remoteAddr: "198.51.100.7:4000", want: "198.51.100.7"},
-		{name: "trusted proxy", proxies: "10.0.0.0/8", remoteAddr: "10.1.2.3:4000", want: "1.2.3.4"},
+		{name: "untrusted peer", peer: "198.51.100.7", want: "198.51.100.7"},
+		{name: "trusted proxy", proxies: "10.0.0.0/8", peer: "10.1.2.3", want: "1.2.3.4"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -159,19 +161,22 @@ func TestClientIP_TraceClientAddress(t *testing.T) {
 			require.NoError(t, err)
 
 			req := httptest.NewRequest(http.MethodGet, "/test/client-ip", nil)
-			req.RemoteAddr = tt.remoteAddr
+			req.RemoteAddr = tt.peer + ":4000"
 			req.Header.Set("X-Forwarded-For", "1.2.3.4")
+			req.Header.Set("User-Agent", userAgent)
 			require.Equal(t, tt.want, serveClientIP(t, conf, req))
 
 			spans := sr.Ended()
 			require.Len(t, spans, 1)
-			var got []string
+			assert.Equal(t, "GET /test/client-ip", spans[0].Name())
+			assert.Equal(t, trace.SpanKindServer, spans[0].SpanKind())
+			assert.Contains(t, spans[0].Attributes(), semconv.HTTPRoute("/test/client-ip"))
 			for _, a := range spans[0].Attributes() {
-				if a.Key == semconv.ClientAddressKey {
-					got = append(got, a.Value.AsString())
+				assert.NotContains(t, []string{"client.address", "network.peer.address", "network.peer.port", "user_agent.original"}, string(a.Key))
+				for _, v := range []string{tt.peer, "1.2.3.4", userAgent} {
+					assert.NotContains(t, a.Value.String(), v, string(a.Key))
 				}
 			}
-			assert.Equal(t, []string{tt.want}, got)
 		})
 	}
 }
