@@ -63,6 +63,9 @@ type ServiceClient struct {
 	Issuer string
 	workspace.Client
 	ActAs ActAs
+	// SyncSSO lets the client provision users through /api/users/sync-sso,
+	// which no workspace scopes.
+	SyncSSO bool
 }
 
 // ServiceCallers maps (issuer, client ID) to its registry entry. Client IDs are
@@ -74,18 +77,19 @@ type serviceCallerEntry struct {
 	ClientID string `json:"client_id"`
 	Name     string `json:"name"`
 	// A pointer, so that a missing key is an error and [] means "neither".
-	ActAs *[]string `json:"act_as"`
+	ActAs   *[]string `json:"act_as"`
+	SyncSSO bool      `json:"sync_sso"`
 }
 
-var serviceCallerKeys = map[string]struct{}{"issuer": {}, "client_id": {}, "name": {}, "act_as": {}}
+var serviceCallerKeys = map[string]struct{}{"issuer": {}, "client_id": {}, "name": {}, "act_as": {}, "sync_sso": {}}
 
 // The name is logged verbatim, so its charset is fixed.
 var serviceCallerName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // Decode parses REEARTH_ACCOUNTS_SERVICE_CALLERS, a JSON array of
-// {"issuer","client_id","name","act_as"} objects. Keys must match exactly and
-// appear once, so a registry written for an older shape, or edited into an
-// ambiguous one, stops startup instead of being misread.
+// {"issuer","client_id","name","act_as"} objects with an optional "sync_sso".
+// Keys must match exactly and appear once, so a registry written for an older
+// shape, or edited into an ambiguous one, stops startup instead of being misread.
 func (s *ServiceCallers) Decode(value string) error {
 	if strings.TrimSpace(value) == "" {
 		*s = nil
@@ -143,6 +147,9 @@ func decodeServiceCaller(raw json.RawMessage) (ServiceClient, error) {
 		if err := dec.Decode(&v); err != nil {
 			return ServiceClient{}, err
 		}
+		if k == "sync_sso" && string(v) != "true" && string(v) != "false" {
+			return ServiceClient{}, errors.New("sync_sso must be true or false")
+		}
 	}
 	var e serviceCallerEntry
 	if err := json.Unmarshal(raw, &e); err != nil {
@@ -172,7 +179,15 @@ func (e serviceCallerEntry) parse() (ServiceClient, error) {
 		}
 		actAs |= bit
 	}
-	return ServiceClient{Issuer: e.Issuer, Client: workspace.Client{ID: e.ClientID, Name: e.Name}, ActAs: actAs}, nil
+	if e.SyncSSO && actAs != 0 {
+		return ServiceClient{}, errors.New("a sync_sso client must have act_as []")
+	}
+	return ServiceClient{Issuer: e.Issuer, Client: workspace.Client{ID: e.ClientID, Name: e.Name}, ActAs: actAs, SyncSSO: e.SyncSSO}, nil
+}
+
+// CanSyncSSO reports whether the registered client may call sync-sso.
+func (s ServiceCallers) CanSyncSSO(issuer, clientID string) bool {
+	return s[serviceCallerKey{issuer: issuer, clientID: clientID}].SyncSSO
 }
 
 // checkIssuers fails when a caller names an issuer accounts does not validate
