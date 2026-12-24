@@ -1,12 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/user"
 	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 	"github.com/reearth/reearthx/appx"
+	"github.com/reearth/reearthx/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/go-jose/go-jose.v2"
@@ -295,6 +298,109 @@ func TestServiceCallerActingForAUser(t *testing.T) {
 	t.Run("a client without user in act_as is 401", func(t *testing.T) {
 		rr, _ := callWith(h, idp.sign(t, clientClaims("svc-int")), "user:"+f.userID.String())
 		assert.Equal(t, http.StatusUnauthorized, rr.Code)
+	})
+}
+
+func TestServiceCallerRefusalLog(t *testing.T) {
+	idp := newTestIdP(t)
+	f := newServiceFixture(t)
+	callers, err := json.Marshal([]map[string]any{
+		{"issuer": idp.issuer(), "client_id": "cid-int", "name": "integration-app", "act_as": []string{"integration"}},
+		{"issuer": idp.issuer(), "client_id": "cid-usr", "name": "user-app", "act_as": []string{"user"}},
+	})
+	require.NoError(t, err)
+	h := authStack(t, serviceConfig(t, f.repos, []*testIdP{idp}, string(callers)))
+
+	const callerText = "someone@example.com"
+	unknown := "user:" + user.NewID().String()
+	withEmail := clientClaims("cid-int")
+	withEmail["email"] = callerText
+
+	for name, tc := range map[string]struct {
+		claims jwt.MapClaims
+		actAs  []string
+		has    []string
+		hasNot []string
+	}{
+		"a kind the client may not act for": {
+			claims: clientClaims("cid-int"),
+			actAs:  []string{"user:" + f.userID.String()},
+			has:    []string{`"act_as_kind_not_allowed"`, `"caller_client_id": "cid-int"`, `"caller_name": "integration-app"`, `"acting_for": "user:` + f.userID.String() + `"`},
+		},
+		"an unknown user": {
+			claims: clientClaims("cid-usr"),
+			actAs:  []string{unknown},
+			has:    []string{`"act_as_unknown_user"`, `"caller_client_id": "cid-usr"`, `"caller_name": "user-app"`, `"acting_for": "` + unknown + `"`},
+		},
+		"an invalid ID": {
+			claims: clientClaims("cid-usr"),
+			actAs:  []string{"user:" + callerText},
+			has:    []string{`"malformed_act_as"`, `"caller_client_id": "cid-usr"`, `"caller_name": "user-app"`},
+			hasNot: []string{"acting_for"},
+		},
+		"an unknown kind": {
+			claims: clientClaims("cid-usr"),
+			actAs:  []string{callerText + ":" + f.userID.String()},
+			has:    []string{`"malformed_act_as"`, `"caller_name": "user-app"`},
+			hasNot: []string{"acting_for", f.userID.String()},
+		},
+		"a repeated header": {
+			claims: clientClaims("cid-usr"),
+			actAs:  []string{"user:" + f.userID.String(), callerText},
+			has:    []string{`"malformed_act_as"`, `"caller_name": "user-app"`},
+			hasNot: []string{"acting_for", f.userID.String()},
+		},
+		"an unregistered client": {
+			claims: clientClaims("cid-ghost"),
+			actAs:  []string{unknown},
+			has:    []string{`"unregistered_client"`, `"caller_client_id": "cid-ghost"`},
+			hasNot: []string{"caller_name", "acting_for", unknown},
+		},
+		"a client token with a user's claims": {
+			claims: withEmail,
+			actAs:  []string{unknown},
+			has:    []string{`"bad_client_claims"`, `"caller_client_id": "cid-int"`},
+			hasNot: []string{"caller_name", "acting_for", unknown},
+		},
+		"a user token with the header": {
+			claims: jwt.MapClaims{"sub": f.userSub},
+			actAs:  []string{unknown},
+			has:    []string{`"act_as_without_client_token"`},
+			hasNot: []string{"caller_client_id", "caller_name", "acting_for", unknown},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			log.SetOutput(&buf)
+			t.Cleanup(func() { log.SetOutput(os.Stdout) })
+
+			token := idp.sign(t, tc.claims)
+			rr, _ := callWith(h, token, tc.actAs...)
+			require.Equal(t, http.StatusUnauthorized, rr.Code)
+
+			out := buf.String()
+			assert.Equal(t, 1, strings.Count(out, "auth: rejected client call"), out)
+			for _, want := range tc.has {
+				assert.Contains(t, out, want)
+			}
+			for _, unwanted := range append(tc.hasNot, callerText, token) {
+				assert.NotContains(t, out, unwanted)
+			}
+		})
+	}
+
+	t.Run("a token that fails verification names nobody", func(t *testing.T) {
+		var buf bytes.Buffer
+		log.SetOutput(&buf)
+		t.Cleanup(func() { log.SetOutput(os.Stdout) })
+
+		forged := *newTestIdP(t)
+		forged.server = idp.server
+		rr, _ := callWith(h, forged.sign(t, clientClaims("cid-usr")), unknown)
+		assert.Equal(t, http.StatusUnauthorized, rr.Code)
+		for _, unwanted := range []string{"cid-usr", "user-app", unknown} {
+			assert.NotContains(t, buf.String(), unwanted)
+		}
 	})
 }
 
