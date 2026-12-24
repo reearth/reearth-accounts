@@ -24,6 +24,10 @@ import (
 	"github.com/reearth/reearthx/rerror"
 )
 
+const anonMailTxLimit = time.Second
+
+var errAnonMailTxLimit = errors.New("time limit reached")
+
 type User struct {
 	repos                 *repo.Container
 	gateways              *gateway.Container
@@ -176,7 +180,7 @@ func (i *User) Logout(ctx context.Context, operator *workspace.Operator) (*user.
 	}
 
 	return Run1(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
-		u, err := i.repos.User.FindByID(ctx, *operator.User)
+		u, _, err := i.lockUser(ctx, *operator.User)
 		if err != nil {
 			return nil, err
 		}
@@ -210,15 +214,8 @@ func (i *User) UpdateMe(ctx context.Context, p interfaces.UpdateMeParam, operato
 			}
 		}
 
-		var ws *workspace.Workspace
-
-		u, err = i.repos.User.FindByID(ctx, *operator.User)
+		u, ws, err := i.lockUser(ctx, *operator.User)
 		if err != nil {
-			return nil, err
-		}
-
-		ws, err = i.repos.Workspace.FindByIDForUpdate(ctx, u.Workspace())
-		if err != nil && !errors.Is(err, rerror.ErrNotFound) {
 			return nil, err
 		}
 
@@ -345,7 +342,7 @@ func (i *User) RemoveMyAuth(ctx context.Context, authProvider string, operator *
 	}
 
 	return Run1(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
-		u, err = i.repos.User.FindByID(ctx, *operator.User)
+		u, _, err := i.lockUser(ctx, *operator.User)
 		if err != nil {
 			return nil, err
 		}
@@ -578,12 +575,12 @@ func (i *User) Deactivate(ctx context.Context, id user.ID, operator *workspace.O
 	}
 
 	return Run1(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
-		u, err := i.repos.User.FindByID(ctx, id)
-		if err != nil {
+		if err := i.checkMaintainerPermission(ctx, operator, rbac.ActionManage); err != nil {
 			return nil, err
 		}
 
-		if err := i.checkMaintainerPermission(ctx, operator, rbac.ActionManage); err != nil {
+		u, _, err := i.lockUser(ctx, id)
+		if err != nil {
 			return nil, err
 		}
 
@@ -605,12 +602,12 @@ func (i *User) Restore(ctx context.Context, id user.ID, operator *workspace.Oper
 	}
 
 	return Run1(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) (*user.User, error) {
-		u, err := i.repos.User.FindByID(ctx, id)
-		if err != nil {
+		if err := i.checkMaintainerPermission(ctx, operator, rbac.ActionManage); err != nil {
 			return nil, err
 		}
 
-		if err := i.checkMaintainerPermission(ctx, operator, rbac.ActionManage); err != nil {
+		u, _, err := i.lockUser(ctx, id)
+		if err != nil {
 			return nil, err
 		}
 
@@ -622,6 +619,26 @@ func (i *User) Restore(ctx context.Context, id user.ID, operator *workspace.Oper
 
 		return u, nil
 	})
+}
+
+// lockUser locks the user's personal workspace, then reads the user again. Take
+// it before every User.Save, because Save writes the whole user and would undo a
+// change that was committed after an earlier read. The workspace is nil when the
+// user has none, and then nothing is locked.
+func (i *User) lockUser(ctx context.Context, uid user.ID) (*user.User, *workspace.Workspace, error) {
+	u, err := i.repos.User.FindByID(ctx, uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	ws, err := i.repos.Workspace.FindByIDForUpdate(ctx, u.Workspace())
+	if err != nil && !errors.Is(err, rerror.ErrNotFound) {
+		return nil, nil, err
+	}
+	u, err = i.repos.User.FindByID(ctx, uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	return u, ws, nil
 }
 
 // checkMaintainerPermission gates admin-only user actions (Deactivate/Restore,
@@ -676,6 +693,13 @@ func (i *User) VerifyUser(ctx context.Context, code string) (*user.User, error) 
 		if err != nil {
 			return nil, err
 		}
+		u, _, err = i.lockUser(ctx, u.ID())
+		if err != nil {
+			return nil, err
+		}
+		if u.Verification().Code() != code {
+			return nil, rerror.ErrNotFound
+		}
 		if u.Verification().IsExpired() {
 			return nil, errors.New("verification expired")
 		}
@@ -696,7 +720,7 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 	var envelope *mail.Envelope
 	var found *user.ID
 
-	if err := Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+	if err := i.runAnonMailTx(ctx, func(ctx context.Context) error {
 		u, err := i.repos.User.FindByEmail(ctx, email)
 		if errors.Is(err, rerror.ErrNotFound) {
 			applog.Info(ctx, "password reset for unknown email")
@@ -706,6 +730,15 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 			return err
 		}
 		found = u.ID().Ref()
+
+		address := u.Email()
+		u, _, err = i.lockUser(ctx, *found)
+		if err != nil {
+			return err
+		}
+		if u.Email() != address {
+			return nil
+		}
 
 		a := u.Auths().GetByProvider(user.ProviderReearth)
 		if a == nil || a.Sub == "" {
@@ -734,6 +767,10 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 
 		return nil
 	}); err != nil {
+		if found == nil && errors.Is(err, errAnonMailTxLimit) {
+			applog.Error(ctx, "password reset stopped at the time limit", applog.MailKind(mail.KindPasswordReset))
+			return nil
+		}
 		if found == nil {
 			return err
 		}
@@ -748,6 +785,31 @@ func (i *User) StartPasswordReset(ctx context.Context, email string) error {
 		applog.Error(ctx, "password reset mail not sent", applog.UserID(envelope.To.UserID()), applog.MailKind(mail.KindPasswordReset))
 	}
 	return nil
+}
+
+// runAnonMailTx stops f before the response floor, so a request without a
+// sign-in cannot hold a database connection for as long as another request
+// holds the user's lock. The commit or rollback may end a little later, so that
+// it can still reach the database.
+func (i *User) runAnonMailTx(ctx context.Context, f func(context.Context) error) error {
+	limit := anonMailTxLimit
+	if i.anonMailFloor > 0 {
+		limit = min(limit, i.anonMailFloor*2/3)
+	}
+	end := time.Now().Add(limit)
+	txCtx, cancelTx := context.WithDeadline(context.WithoutCancel(ctx), end.Add(limit/4))
+	defer cancelTx()
+
+	err := Run0(txCtx, nil, i.repos, Usecase().Transaction(), func(txCtx context.Context) error {
+		workCtx, cancel := context.WithDeadline(txCtx, end)
+		defer cancel()
+		defer context.AfterFunc(ctx, cancel)()
+		return f(workCtx)
+	})
+	if err != nil && !time.Now().Before(end) {
+		return errAnonMailTxLimit
+	}
+	return err
 }
 
 func (i *User) holdAnonMailResponse(ctx context.Context, start time.Time, kind mail.Kind) {
@@ -770,6 +832,10 @@ func (i *User) holdAnonMailResponse(ctx context.Context, start time.Time, kind m
 func (i *User) PasswordReset(ctx context.Context, password string, token string) error {
 	return Run0(ctx, nil, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
 		u, err := i.repos.User.FindByPasswordResetRequest(ctx, token)
+		if err != nil {
+			return err
+		}
+		u, _, err = i.lockUser(ctx, u.ID())
 		if err != nil {
 			return err
 		}
@@ -954,34 +1020,30 @@ func (i *User) UpdateUserBySub(ctx context.Context, sub string, name *string, op
 		return nil
 	}
 
-	u, err := i.repos.User.FindBySub(ctx, sub)
-	if err != nil {
-		return err
-	}
-
-	oldName := u.Name()
-	u.UpdateName(*name)
-
-	if err := i.repos.User.Save(ctx, u); err != nil {
-		return err
-	}
-
-	// Keep the personal workspace name in sync when it still matched the old user name.
-	ws, err := i.repos.Workspace.FindByID(ctx, u.Workspace())
-	if err != nil && !errors.Is(err, rerror.ErrNotFound) {
-		return err
-	}
-	if ws != nil && ws.IsPersonal() {
-		tn := ws.Name()
-		if tn == "" || tn == oldName {
-			ws.Rename(*name)
-			if err := i.repos.Workspace.Save(ctx, ws); err != nil {
-				applog.Warn(ctx, "UpdateUserBySub: workspace rename failed (non-fatal)", applog.Err(err))
-			}
+	return Run0(ctx, operator, i.repos, Usecase().Transaction(), func(ctx context.Context) error {
+		u, err := i.repos.User.FindBySub(ctx, sub)
+		if err != nil {
+			return err
 		}
-	}
+		u, ws, err := i.lockUser(ctx, u.ID())
+		if err != nil {
+			return err
+		}
 
-	return nil
+		oldName := u.Name()
+		u.UpdateName(*name)
+
+		if err := i.repos.User.Save(ctx, u); err != nil {
+			return err
+		}
+
+		// Keep the personal workspace name in sync when it still matched the old user name.
+		if ws == nil || !ws.IsPersonal() || (ws.Name() != "" && ws.Name() != oldName) {
+			return nil
+		}
+		ws.Rename(*name)
+		return i.repos.Workspace.Save(ctx, ws)
+	})
 }
 
 // SetPlatformRolesBySub replaces a user's global platform roles, looked up by Firebase sub.

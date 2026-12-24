@@ -46,6 +46,7 @@ func TestPostgresConformance(t *testing.T) {
 			EnforcesLimit:        true,
 			RealPagination:       true,
 			RealTransactions:     true,
+			RowLocks:             true,
 			SubstringSearch:      true,
 			UniqueEmail:          true,
 		}, func() {}
