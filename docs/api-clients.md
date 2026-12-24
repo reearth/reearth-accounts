@@ -337,17 +337,19 @@ These rules apply:
 Accounts records an acceptance only for a user whose email address is verified. One of these must be true:
 
 - Accounts has marked the address verified, for example because the user opened the link in the verification mail.
-- The user signed in through a login provider that gives the same address, ignoring case, and does not send `email_verified: false`. Accounts reads the token first. When the token lacks `email` or `email_verified`, accounts asks the issuer's `userinfo` endpoint with the user's token. A password that accounts keeps itself does not count as a login provider.
+- The user signed in through a login provider that gives the same address, ignoring case, and does not send `email_verified: false`. Accounts reads the token first. When the token lacks `email` or `email_verified`, accounts asks the `userinfo` endpoint that the issuer publishes, with the user's token. A password that accounts keeps itself does not count as a login provider.
 
-When accounts refuses, it records nothing and the policies stay pending. REST sends the text below as `message`. GraphQL sends it as the error message.
+Request the scopes `openid email profile` for the token. Without `openid`, the issuer can refuse the token, and a new sign-in with the same scopes gives `sign_in_again` again. Without `email`, the provider gives no address, and the answer is `email_mismatch`.
 
-| REST status | Message | What to do |
-|---|---|---|
-| `403` | `email_not_verified` | Ask the user to verify the address. Then refresh the token and try again. |
-| `403` | `email_mismatch` | The provider gives another address, or none. Verifying does not help. Ask the user to sign in with the matching login or to contact support. |
-| `401` | `sign_in_again` | The issuer refused the token. Ask the user to sign in again. |
-| `429` | `too many email checks; retry later` | Accounts limits how often one user's calls reach the issuer. Wait a minute. |
-| `500` | `internal server error` in REST, `internal` in GraphQL | The issuer failed or did not answer in 3 seconds. Try again. |
+When accounts refuses, it records nothing and the policies stay pending. REST sends the text below as `message`. GraphQL sends it as the error message, with the code in `extensions.code`.
+
+| REST status | Message | GraphQL code | What to do |
+|---|---|---|---|
+| `403` | `email_not_verified` | `EMAIL_NOT_VERIFIED` | Ask the user to verify the address. Then refresh the token and try again. |
+| `403` | `email_mismatch` | `EMAIL_MISMATCH` | The provider gives another address, or none. Verifying does not help. Ask the user to sign in with the matching login or to contact support. |
+| `401` | `sign_in_again` | `SIGN_IN_AGAIN` | The issuer refused the token, or the token cannot be used for this check. Ask the user to sign in again. |
+| `429` | `too many email checks; retry later` | `RATE_LIMITED` | Accounts limits how often one user's calls reach the issuer. Wait a minute. See [Rate limits](#rate-limits). |
+| `500` | `internal server error` in REST, `internal` in GraphQL | `INTERNAL` | The issuer failed, gave an answer that accounts cannot trust, or did not answer in 3 seconds. Try again. |
 
 ## Move an existing caller
 
@@ -433,14 +435,14 @@ The GraphQL gate checks every root field of the operation before any resolver ru
 | `403` | `{"status":403,"message":"forbidden","description":"forbidden: this route is not open to client tokens"}` | REST only. The route is not open to your subject kind. |
 | `403` | `{"errors":[{"message":"this operation is not open to client tokens","extensions":{"code":"FORBIDDEN"}}],"data":null}` | GraphQL only. A root field of the operation is not open to your subject kind. |
 | `400` | An error with the code `TOO_MANY_MAIL_REQUESTS`. | GraphQL only. One operation asks for more than one of `createVerification` and `startPasswordReset`. See [Rate limits](#rate-limits). |
-| `429` | REST: `{"status":429,"message":"too many user lookups; retry later",...}`, or the message `too many verification or password-reset requests; retry later`. GraphQL: an error with the code `RATE_LIMITED`. | Too many user lookups, on a deployment that enforces the limit, or too many verification or password-reset requests from one IP address. See [Rate limits](#rate-limits). |
+| `429` | REST: `{"status":429,"message":"too many user lookups; retry later",...}`, or the message `too many verification or password-reset requests; retry later` or `too many email checks; retry later`. GraphQL: an error with the code `RATE_LIMITED`. For the email checks, GraphQL answers with HTTP `200`. | Too many user lookups, on a deployment that enforces the limit, too many verification or password-reset requests from one IP address, or too many email checks for one user. See [Rate limits](#rate-limits). |
 | `500` | `{"message":"Something went wrong while checking the JWT."}` | The `Authorization` header is not `Bearer <token>`. |
 
 Accounts gives the same `401` for every client refusal, so the response does not say which check failed. The accounts log records a reason code with your client ID. Ask the operator for it.
 
 Other GraphQL errors, such as a permission error inside a resolver, come back with HTTP `200` and an `errors` array.
 
-Decide on the HTTP status and `extensions.code`, not the error text.
+Decide on the HTTP status and `extensions.code`, not the error text. The one exception is the REST accept route: its two `403` answers differ only in `message`, so read `email_not_verified` and `email_mismatch` there. Those texts do not change.
 
 ### Rate limits
 
@@ -451,6 +453,10 @@ All calls with one client token share one bucket, keyed by the issuer and the cl
 By default the limit only logs. Accounts writes a warning for each lookup over the budget, and no call gets `429`. A deployment that turns enforcement on refuses those lookups with `429`. The default budget refills at 120 lookups a minute with a burst of 60, on each accounts instance, and the deployment can change both numbers. The response has no `Retry-After` header. On a `429`, back off and retry.
 
 Accounts also limits requests for a verification or password-reset mail (`createVerification` and `startPasswordReset`, and the REST routes `POST /api/users/verifications` and `POST /api/users/password-reset/start`). They share one bucket for each IP address, with or without a token. This limit refuses by default with `429`: the budget refills at 10 requests a minute with a burst of 5, on each accounts instance, and the deployment can change both numbers. Both limits count an IPv6 address by its /64 prefix, so addresses in one /64 share a bucket. A deployment on a managed platform (Cloud Run or Kubernetes) that lists no trusted proxies only logs requests over this budget, as the user-lookup limit does by default, until it sets them. A GraphQL operation can ask for only one of the two mutations. Accounts refuses an operation with more with `400` and the code `TOO_MANY_MAIL_REQUESTS`, and runs none of them.
+
+A verification mail also has a wait for each user. After accounts sends one, it sends no other for 24 hours. After a failed send, the next try is possible after 5 minutes. The answer is the same in every case, so tell the user that an earlier mail can still be valid.
+
+When a user accepts a policy, accounts limits the email checks that reach the user's issuer: 6 a minute with a burst of 5 for each user, on each accounts instance. This limit always refuses, and the deployment cannot change it. A check that the stored mark or the token decides does not count.
 
 GraphQL operations also have a complexity limit and a depth limit, 6000 and 10 by default.
 
