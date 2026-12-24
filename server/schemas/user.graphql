@@ -132,7 +132,7 @@ input DeleteMeInput {
 
 extend type Query {
   findUserByAlias(alias: String!): User
-  findUsersByIDsWithPagination(ids: [ID!]!, alias: String, pagination: Pagination!): UsersWithPagination! @public
+  findUsersByIDsWithPagination(ids: [ID!]!, alias: String, pagination: Pagination!): UsersWithPagination!
   findUsersByIDs(ids: [ID!]!): [User!]!
   me: Me @client(as: [USER])
   mfaStatus: MFAStatus!

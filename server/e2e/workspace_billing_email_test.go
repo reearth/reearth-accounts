@@ -3,7 +3,6 @@ package e2e
 import (
 	"context"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/reearth/reearth-accounts/server/internal/app"
@@ -66,17 +65,6 @@ func gqlBillingEmail(t *testing.T, data map[string]any) string {
 }
 
 func TestWorkspaceBillingEmail_GQL(t *testing.T) {
-	t.Run("anonymous", func(t *testing.T) {
-		e, _ := StartServerNoDebug(t, &app.Config{}, false, seedBillingEmailGQL)
-		for name, q := range billingEmailQueries {
-			t.Run(name, func(t *testing.T) {
-				if got := gqlBillingEmail(t, postGQL(t, e, nil, q).Raw()); got != "" {
-					t.Fatalf("billingEmail = %q, want empty", got)
-				}
-			})
-		}
-	})
-
 	e, _ := StartServer(t, &app.Config{}, false, seedBillingEmailGQL)
 	for _, tc := range []struct {
 		name   string
@@ -89,8 +77,6 @@ func TestWorkspaceBillingEmail_GQL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for name, q := range billingEmailQueries {
 				t.Run(name, func(t *testing.T) {
-					// A query of only bypassed fields skips auth, so add me to sign in.
-					q := strings.Replace(q, "{ r:", "{ me { id } r:", 1)
 					if got := gqlBillingEmail(t, postGQL(t, e, &tc.viewer, q).Raw()); got != tc.want {
 						t.Fatalf("billingEmail = %q, want %q", got, tc.want)
 					}

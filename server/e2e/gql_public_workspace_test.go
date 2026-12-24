@@ -225,23 +225,31 @@ func TestPublicUsers_CountsAsAUserLookup(t *testing.T) {
 		Status(http.StatusTooManyRequests)
 }
 
-func TestAnonymousWorkspaceReads_CountAsUserLookups(t *testing.T) {
+func TestWorkspaceReads_CountAsUserLookups(t *testing.T) {
 	cfg := &app.Config{UserLookupLimit: ratelimit.Config{Enforce: true, PerMinute: 1, Burst: 2}}
-	for name, field := range map[string]string{
-		"publicWorkspace": `publicWorkspace(alias: "public-view") { id }`,
-		"findByID":        `findByID(id: "` + pvWS.String() + `") { id }`,
-		"findByIDs":       `findByIDs(ids: ["` + pvWS.String() + `"]) { id }`,
-		"findByAlias":     `findByAlias(alias: "public-view") { id }`,
+	signedIn := map[string]string{"Authorization": "Bearer test", "X-Reearth-Debug-User": privTarget.String()}
+	for name, tc := range map[string]struct {
+		headers map[string]string
+		field   string
+	}{
+		"publicWorkspace without a token": {nil, `publicWorkspace(alias: "public-view") { id }`},
+		"findByID as a user":              {signedIn, `findByID(id: "` + pvWS.String() + `") { id }`},
+		"findByIDs as a user":             {signedIn, `findByIDs(ids: ["` + pvWS.String() + `"]) { id }`},
+		"findByAlias as a user":           {signedIn, `findByAlias(alias: "public-view") { id }`},
 	} {
 		t.Run(name, func(t *testing.T) {
+			post := func(e *httpexpect.Expect, query string) *httpexpect.Response {
+				return e.POST("/api/graphql").WithHeaders(tc.headers).WithJSON(GraphQLRequest{Query: query}).Expect()
+			}
 			e, _ := StartServer(t, cfg, false, seedPublicView)
-			q := "{ " + field + " }"
-			anonGQL(e, q, nil).Status(http.StatusOK)
-			anonGQL(e, q, nil).Status(http.StatusOK)
-			anonGQL(e, q, nil).Status(http.StatusTooManyRequests)
+			q := "{ " + tc.field + " }"
+			for range 2 {
+				post(e, q).Status(http.StatusOK).Body().Contains(pvWS.String()).NotContains(`"errors"`)
+			}
+			post(e, q).Status(http.StatusTooManyRequests)
 
 			e, _ = StartServer(t, cfg, false, seedPublicView)
-			anonGQL(e, "{ a: "+field+" b: "+field+" c: "+field+" }", nil).Status(http.StatusTooManyRequests)
+			post(e, "{ a: "+tc.field+" b: "+tc.field+" c: "+tc.field+" }").Status(http.StatusTooManyRequests)
 		})
 	}
 }

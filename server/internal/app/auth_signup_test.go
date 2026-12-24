@@ -39,24 +39,6 @@ func TestIsBypassed(t *testing.T) {
 			assert.True(t, result)
 		})
 
-		t.Run("findById query", func(t *testing.T) {
-			body := `{"query":"query { findById(id: \"test\") { id } }"}`
-			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
-			assert.NoError(t, err)
-
-			result := isBypassed(req)
-			assert.True(t, result)
-		})
-
-		t.Run("findByAlias query", func(t *testing.T) {
-			body := `{"query":"query { findByAlias(alias: \"test\") { id } }"}`
-			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
-			assert.NoError(t, err)
-
-			result := isBypassed(req)
-			assert.True(t, result)
-		})
-
 		t.Run("createVerification mutation", func(t *testing.T) {
 			body := `{"query":"mutation { createVerification(input: {email: \"test@example.com\"}) { success } }"}`
 			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
@@ -68,15 +50,6 @@ func TestIsBypassed(t *testing.T) {
 
 		t.Run("authConfig query", func(t *testing.T) {
 			body := `{"query":"query { authConfig { auth0ClientId authProvider } }"}`
-			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
-			assert.NoError(t, err)
-
-			result := isBypassed(req)
-			assert.True(t, result)
-		})
-
-		t.Run("findUsersByIdsWithPagination query", func(t *testing.T) {
-			body := `{"query":"query { findUsersByIdsWithPagination(ids: [\"id1\"]) { nodes { id } } }"}`
 			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
 			assert.NoError(t, err)
 
@@ -131,7 +104,7 @@ func TestIsBypassed(t *testing.T) {
 	})
 
 	t.Run("should allow multiple bypassed fields", func(t *testing.T) {
-		body := `{"query":"query { authConfig { auth0ClientId } findByID(id: \"abc\") { id } }"}`
+		body := `{"query":"query { authConfig { auth0ClientId } publicWorkspace(id: \"abc\") { id } }"}`
 		req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
 		assert.NoError(t, err)
 
@@ -140,6 +113,33 @@ func TestIsBypassed(t *testing.T) {
 	})
 
 	t.Run("should not detect non-signup operations", func(t *testing.T) {
+		t.Run("findByID query", func(t *testing.T) {
+			body := `{"query":"query { findByID(id: \"test\") { id } }"}`
+			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
+			assert.NoError(t, err)
+
+			result := isBypassed(req)
+			assert.False(t, result)
+		})
+
+		t.Run("findByAlias query", func(t *testing.T) {
+			body := `{"query":"query { findByAlias(alias: \"test\") { id } }"}`
+			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
+			assert.NoError(t, err)
+
+			result := isBypassed(req)
+			assert.False(t, result)
+		})
+
+		t.Run("findUsersByIDsWithPagination query", func(t *testing.T) {
+			body := `{"query":"query { findUsersByIDsWithPagination(ids: [\"id1\"], pagination: {page: 1, size: 1}) { totalCount } }"}`
+			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
+			assert.NoError(t, err)
+
+			result := isBypassed(req)
+			assert.False(t, result)
+		})
+
 		t.Run("other mutation", func(t *testing.T) {
 			body := `{"query":"mutation { updateMe(input: $input) { me { id } } }"}`
 			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
@@ -214,7 +214,7 @@ func TestIsBypassed(t *testing.T) {
 		})
 
 		t.Run("multiple operations without operationName is rejected", func(t *testing.T) {
-			body := `{"query":"query A { signup(input: {}) { user { id } } } query B { findByID(id: \"x\") { id } }"}`
+			body := `{"query":"query A { signup(input: {}) { user { id } } } query B { publicWorkspace(id: \"x\") { id } }"}`
 			req, err := http.NewRequest(http.MethodPost, "/api/graphql", io.NopCloser(bytes.NewBufferString(body)))
 			assert.NoError(t, err)
 

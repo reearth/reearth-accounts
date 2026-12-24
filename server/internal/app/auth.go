@@ -33,7 +33,7 @@ const (
 	FIXED_MOCK_USERMAILE = "demo@example.com"
 
 	// maxBypassBodySize is the maximum request body size (in bytes) that
-	// isBypassed will read. Bypass-eligible operations (signup, findByID, etc.)
+	// isBypassed will read. Bypass-eligible operations (signup, publicWorkspace, etc.)
 	// are small by nature; rejecting oversized bodies before parsing prevents
 	// unauthenticated callers from forcing large allocations.
 	maxBypassBodySize = 100 * 1024 // 100 KB
