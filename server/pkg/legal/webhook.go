@@ -96,7 +96,7 @@ func ReadWebhookBody(r io.Reader) ([]byte, error) {
 	return body, nil
 }
 
-// Entry is one type's entry in versions.json.
+// Entry is one type's entry in the versions field of a payload.
 type Entry struct {
 	Ref
 	EffectiveAt time.Time
