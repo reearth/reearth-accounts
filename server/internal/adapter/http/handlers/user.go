@@ -628,7 +628,7 @@ func (h *UserHandler) SignupOIDC(c echo.Context) error {
 // SyncSSOUser godoc
 // @Tags User
 // @Summary Sync (provision) a SAML SSO user into accounts
-// @Description Send either the sync-SSO API key or a user token as Authorization: Bearer.
+// @Description Send a user token, the sync-SSO API key, or a client token from a client registered with sync_sso, as Authorization: Bearer.
 // @Security BearerAuth
 // @Accept json
 // @Produce json

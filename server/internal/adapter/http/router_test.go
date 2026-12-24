@@ -126,6 +126,41 @@ func TestSyncSSORoute_AuthGate(t *testing.T) {
 	assert.NotEqual(t, http.StatusUnauthorized, doPost("Bearer "+syncKey), "SyncSSOAPIKey must pass the auth gate")
 }
 
+// TestSyncSSORoute_ClientGrant verifies that sync-sso admits a client call only
+// when the client holds the sync_sso grant, and still admits the key.
+func TestSyncSSORoute_ClientGrant(t *testing.T) {
+	const syncKey = "sync-key"
+	clients := func(c echo.Context, _ *appx.AuthInfo) (*adapter.ClientCall, error) {
+		switch c.Request().Header.Get(echo.HeaderAuthorization) {
+		case "Bearer hook-token":
+			return &adapter.ClientCall{Client: &workspace.Client{ID: "hook", Name: "hook"}}, nil
+		case "Bearer other-token":
+			return &adapter.ClientCall{Client: &workspace.Client{ID: "other", Name: "other"}}, nil
+		}
+		return nil, nil
+	}
+	e := newRESTEcho(adapterhttp.RouterConfig{
+		AuthConfigProvider: stubAuthConfigProvider{},
+		Photos:             noSigning(t),
+		AuthResolver:       stubAuthResolver,
+		ClientResolver:     clients,
+		SyncSSOAPIKey:      syncKey,
+		SyncSSOAllowed:     func(cc *adapter.ClientCall) bool { return cc.Client.ID == "hook" },
+	})
+
+	doPost := func(authHeader string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/users/sync-sso", nil)
+		req.Header.Set(echo.HeaderAuthorization, authHeader)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	assert.NotContains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, doPost("Bearer hook-token"), "a client with the grant passes the gate")
+	assert.Equal(t, http.StatusForbidden, doPost("Bearer other-token"), "a client without the grant is refused")
+	assert.NotEqual(t, http.StatusUnauthorized, doPost("Bearer "+syncKey), "the key still passes the gate")
+}
+
 // TestSyncSSORoute_KeyIsolation verifies that the SyncSSOAPIKey is not accepted on
 // routes guarded by the general RestAPIKey (find-or-create, permissions/check).
 func TestSyncSSORoute_KeyIsolation(t *testing.T) {

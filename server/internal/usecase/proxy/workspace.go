@@ -220,9 +220,25 @@ func (w *Workspace) TransferOwnership(ctx context.Context, id workspace.ID, newO
 }
 
 func (w *Workspace) ActingIntegrationMemberships(ctx context.Context, op *workspace.Operator) ([]interfaces.IntegrationMembership, error) {
-	return nil, workspace.ErrNotImplemented
+	res, err := ActingIntegration(ctx, w.gql)
+	if err != nil {
+		return nil, err
+	}
+	return ToIntegrationMemberships(res.ActingIntegration.Workspaces)
 }
 
 func (w *Workspace) LeaveAllAsIntegration(ctx context.Context, op *workspace.Operator) (interfaces.LeaveAllResult, error) {
-	return interfaces.LeaveAllResult{}, workspace.ErrNotImplemented
+	res, err := LeaveAllWorkspaces(ctx, w.gql)
+	if err != nil {
+		return interfaces.LeaveAllResult{}, err
+	}
+	removed, err := accountid.WorkspaceIDListFrom(res.LeaveAllWorkspaces.RemovedWorkspaceIds)
+	if err != nil {
+		return interfaces.LeaveAllResult{}, err
+	}
+	failed, err := accountid.WorkspaceIDListFrom(res.LeaveAllWorkspaces.FailedWorkspaceIds)
+	if err != nil {
+		return interfaces.LeaveAllResult{}, err
+	}
+	return interfaces.LeaveAllResult{Removed: removed, Failed: failed}, nil
 }
