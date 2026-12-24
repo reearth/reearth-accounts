@@ -1,6 +1,7 @@
 package legal
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/reearth/reearthx/i18n"
 	"github.com/reearth/reearthx/rerror"
+	"golang.org/x/text/language"
 )
 
 var (
@@ -114,28 +116,78 @@ func Pending(c Catalog, as []Acceptance, now time.Time) []VersionRecord {
 	return res
 }
 
-// Pick returns the value for lang, then for its base language, then "en",
-// then the value of the smallest key. It returns "" for an empty text.
+// Pick returns the value for lang, then for English, then the value of the
+// smallest key. It returns "" for an empty text.
 func (t LocalizedText) Pick(lang string) string {
-	if v, ok := t[lang]; ok {
-		return v
-	}
-	if base, _, ok := strings.Cut(lang, "-"); ok {
-		if v, ok := t[base]; ok {
+	for _, l := range []string{lang, "en"} {
+		if v, ok := t.find(l); ok {
 			return v
 		}
 	}
-	if v, ok := t["en"]; ok {
-		return v
-	}
-	keys := make([]string, 0, len(t))
-	for k := range t {
-		keys = append(keys, k)
-	}
+	keys := t.keys()
 	if len(keys) == 0 {
 		return ""
 	}
-	return t[slices.Min(keys)]
+	return t[keys[0]]
+}
+
+// find looks for lang itself, then for the closest key, then for the base
+// language. The last step serves what the matcher rates low, such as a "zh"
+// key for a zh-TW user.
+func (t LocalizedText) find(lang string) (string, bool) {
+	if v, ok := t[lang]; ok {
+		return v, true
+	}
+	if k, ok := t.closest(lang); ok {
+		return t[k], true
+	}
+	base, _, _ := strings.Cut(lang, "-")
+	v, ok := t[base]
+	return v, ok
+}
+
+func (t LocalizedText) closest(lang string) (string, bool) {
+	want, ok := parseTag(lang)
+	if !ok {
+		return "", false
+	}
+	var keys []string
+	var tags []language.Tag
+	for _, k := range t.keys() {
+		if tag, ok := parseTag(k); ok {
+			keys = append(keys, k)
+			tags = append(tags, tag)
+		}
+	}
+	if len(tags) == 0 {
+		return "", false
+	}
+	_, i, conf := language.NewMatcher(tags).Match(want)
+	// The matcher also offers another language that many speakers read, such
+	// as Russian for Kazakh. English is the fallback instead.
+	return keys[i], conf == language.Exact || conf == language.High && sameBase(want, tags[i])
+}
+
+func sameBase(a, b language.Tag) bool {
+	x, _ := a.Base()
+	y, _ := b.Base()
+	return x == y
+}
+
+// parseTag refuses a tag without a certain base language: the matcher would
+// guess one, and read und as English.
+func parseTag(s string) (language.Tag, bool) {
+	tag, err := language.Parse(s)
+	if err != nil {
+		return language.Tag{}, false
+	}
+	_, conf := tag.Base()
+	return tag, conf == language.Exact
+}
+
+// keys returns the keys in order, so that a tie always has the same winner.
+func (t LocalizedText) keys() []string {
+	return slices.Sorted(maps.Keys(t))
 }
 
 // PlanAccept returns the refs to record when the user holding as accepts req.
