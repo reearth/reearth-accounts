@@ -1,6 +1,6 @@
 services:
   reearth-cerbos:
-    image: cerbos/cerbos:0.40.0
+    image: cerbos/cerbos:0.58.0
     command: server --config=/policies/.cerbos.yaml
     ports:
       - 3593:3593
