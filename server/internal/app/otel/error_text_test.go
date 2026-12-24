@@ -180,7 +180,12 @@ func TestInitTracer_ExportsNoErrorText(t *testing.T) {
 		{
 			name: "gRPC error",
 			record: func(t *testing.T, ctx context.Context) {
-				addr := serveGRPC(t, grpc.NewServer(grpc.UnknownServiceHandler(func(any, grpc.ServerStream) error {
+				addr := serveGRPC(t, grpc.NewServer(grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
+					// If the call ends before the client has sent its message,
+					// grpc-go reports success to the client's stats handler.
+					if err := stream.RecvMsg(&emptypb.Empty{}); err != nil {
+						return err
+					}
 					return status.Error(codes.InvalidArgument, errQuoting.Error())
 				})))
 				conn, err := grpc.NewClient(addr,
