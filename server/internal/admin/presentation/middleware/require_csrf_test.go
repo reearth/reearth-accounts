@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	"github.com/reearth/reearth-accounts/server/internal/admin/auth/session"
 	mw "github.com/reearth/reearth-accounts/server/internal/admin/presentation/middleware"
 	"github.com/stretchr/testify/assert"

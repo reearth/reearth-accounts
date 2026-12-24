@@ -3,7 +3,7 @@ package workspace
 import (
 	"net/http"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 )
 

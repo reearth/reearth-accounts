@@ -3,7 +3,7 @@ package scim
 import (
 	"net/http"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // DiscoveryHandler serves the static SCIM 2.0 RFC 7643 §5 discovery endpoints.
@@ -97,7 +97,7 @@ func (h *DiscoveryHandler) Schemas(c echo.Context) error {
 // ServiceProviderConfig handles GET /scim/v2/ServiceProviderConfig.
 func (h *DiscoveryHandler) ServiceProviderConfig(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]interface{}{
-		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
+		"schemas":          []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
 		"documentationUri": "",
 		"patch": map[string]interface{}{
 			"supported": true,

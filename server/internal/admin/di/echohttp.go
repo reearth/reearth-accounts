@@ -8,8 +8,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/labstack/echo/v4"
-	"github.com/labstack/echo/v4/middleware"
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 	"github.com/reearth/reearth-accounts/server/internal/admin/presentation"
 	"github.com/reearth/reearth-accounts/server/internal/app/clientip"
 	"github.com/reearth/reearth-accounts/server/pkg/applog"

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	"github.com/reearth/reearth-accounts/server/internal/admin/presentation"
 	"github.com/reearth/reearthx/log"
 	"github.com/stretchr/testify/assert"

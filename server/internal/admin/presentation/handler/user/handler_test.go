@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	"github.com/reearth/reearth-accounts/server/internal/admin/auth/session"
 	adminpresentation "github.com/reearth/reearth-accounts/server/internal/admin/presentation"
 	userhandler "github.com/reearth/reearth-accounts/server/internal/admin/presentation/handler/user"
