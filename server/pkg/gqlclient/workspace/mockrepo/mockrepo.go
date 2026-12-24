@@ -42,6 +42,21 @@ func (m *MockWorkspaceRepo) EXPECT() *MockWorkspaceRepoMockRecorder {
 	return m.recorder
 }
 
+// ActingIntegrationWorkspaces mocks base method.
+func (m *MockWorkspaceRepo) ActingIntegrationWorkspaces(ctx context.Context) ([]workspace.IntegrationWorkspace, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ActingIntegrationWorkspaces", ctx)
+	ret0, _ := ret[0].([]workspace.IntegrationWorkspace)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ActingIntegrationWorkspaces indicates an expected call of ActingIntegrationWorkspaces.
+func (mr *MockWorkspaceRepoMockRecorder) ActingIntegrationWorkspaces(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ActingIntegrationWorkspaces", reflect.TypeOf((*MockWorkspaceRepo)(nil).ActingIntegrationWorkspaces), ctx)
+}
+
 // AddUsersToWorkspace mocks base method.
 func (m *MockWorkspaceRepo) AddUsersToWorkspace(ctx context.Context, input workspace.AddUsersToWorkspaceInput) (*workspace0.Workspace, error) {
 	m.ctrl.T.Helper()
@@ -190,6 +205,21 @@ func (m *MockWorkspaceRepo) FindPublicByID(ctx context.Context, id string) (*wor
 func (mr *MockWorkspaceRepoMockRecorder) FindPublicByID(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindPublicByID", reflect.TypeOf((*MockWorkspaceRepo)(nil).FindPublicByID), ctx, id)
+}
+
+// LeaveAllWorkspaces mocks base method.
+func (m *MockWorkspaceRepo) LeaveAllWorkspaces(ctx context.Context) (workspace.LeaveAllWorkspacesResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LeaveAllWorkspaces", ctx)
+	ret0, _ := ret[0].(workspace.LeaveAllWorkspacesResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LeaveAllWorkspaces indicates an expected call of LeaveAllWorkspaces.
+func (mr *MockWorkspaceRepoMockRecorder) LeaveAllWorkspaces(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LeaveAllWorkspaces", reflect.TypeOf((*MockWorkspaceRepo)(nil).LeaveAllWorkspaces), ctx)
 }
 
 // RemoveUserFromWorkspace mocks base method.

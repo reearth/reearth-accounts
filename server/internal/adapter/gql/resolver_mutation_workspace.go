@@ -8,6 +8,7 @@ import (
 	"github.com/reearth/reearth-accounts/server/pkg/applog"
 	"github.com/reearth/reearth-accounts/server/pkg/id"
 	"github.com/reearth/reearth-accounts/server/pkg/role"
+	"github.com/reearth/reearth-accounts/server/pkg/workspace"
 )
 
 func (r *mutationResolver) CreateWorkspace(ctx context.Context, input gqlmodel.CreateWorkspaceInput) (*gqlmodel.CreateWorkspacePayload, error) {
@@ -170,11 +171,26 @@ func (r *mutationResolver) RemoveUserFromWorkspace(ctx context.Context, input gq
 	return &gqlmodel.RemoveMemberFromWorkspacePayload{Workspace: converted}, nil
 }
 
-// Temporary stub implementation to satisfy gqlgen after migrating GraphQL files from reearthx/account.
-// This resolver was added to avoid compile-time errors.
-// Will be implemented if needed, or removed if unused after migration.
 func (r *mutationResolver) RemoveMultipleUsersFromWorkspace(ctx context.Context, input gqlmodel.RemoveMultipleUsersFromWorkspaceInput) (*gqlmodel.RemoveMultipleMembersFromWorkspacePayload, error) {
-	return nil, nil
+	wid, err := gqlmodel.ToID[id.Workspace](input.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	uids, err := gqlmodel.ToIDs[id.User](input.UserIds)
+	if err != nil {
+		return nil, err
+	}
+
+	w, err := usecases(ctx).Workspace.RemoveMultipleUserMembers(ctx, wid, uids, getOperator(ctx))
+	if err != nil {
+		return nil, err
+	}
+
+	converted, err := r.convertWorkspace(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	return &gqlmodel.RemoveMultipleMembersFromWorkspacePayload{Workspace: converted}, nil
 }
 
 func (r *mutationResolver) RemoveIntegrationFromWorkspace(ctx context.Context, input gqlmodel.RemoveIntegrationFromWorkspaceInput) (*gqlmodel.RemoveMemberFromWorkspacePayload, error) {
@@ -202,11 +218,39 @@ func (r *mutationResolver) RemoveIntegrationFromWorkspace(ctx context.Context, i
 	return &gqlmodel.RemoveMemberFromWorkspacePayload{Workspace: converted}, nil
 }
 
-// Temporary stub implementation to satisfy gqlgen after migrating GraphQL files from reearthx/account.
-// This resolver was added to avoid compile-time errors.
-// Will be implemented if needed, or removed if unused after migration.
 func (r *mutationResolver) RemoveIntegrationsFromWorkspace(ctx context.Context, input gqlmodel.RemoveIntegrationsFromWorkspaceInput) (*gqlmodel.RemoveIntegrationsFromWorkspacePayload, error) {
-	return nil, nil
+	wid, err := gqlmodel.ToID[id.Workspace](input.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	iids, err := gqlmodel.ToIDs[id.Integration](input.IntegrationIds)
+	if err != nil {
+		return nil, err
+	}
+
+	w, err := usecases(ctx).Workspace.RemoveIntegrations(ctx, wid, iids, getOperator(ctx))
+	if err != nil {
+		return nil, err
+	}
+
+	converted, err := r.convertWorkspace(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	return &gqlmodel.RemoveIntegrationsFromWorkspacePayload{Workspace: converted}, nil
+}
+
+func (r *mutationResolver) convertWorkspace(ctx context.Context, w *workspace.Workspace) (*gqlmodel.Workspace, error) {
+	exists, err := buildExistingUserSetFromWorkspace(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	converted, err := gqlmodel.ToWorkspace(ctx, w, exists, r.Photos)
+	if err != nil {
+		applog.Error(ctx, "failed to convert workspace", applog.Err(err))
+		return nil, err
+	}
+	return converted, nil
 }
 
 func (r *mutationResolver) UpdateUserOfWorkspace(ctx context.Context, input gqlmodel.UpdateUserOfWorkspaceInput) (*gqlmodel.UpdateMemberOfWorkspacePayload, error) {
