@@ -12,8 +12,11 @@ import (
 type WorkspaceMemberDocument struct {
 	Disabled   bool   `json:"disabled" jsonschema:"description=Whether the member is disabled"`
 	ExternalID string `json:"externalid" bson:"externalid,omitempty" jsonschema:"description=IdP-assigned external ID for this membership. Default: \"\""`
-	InvitedBy  string `json:"invitedby" jsonschema:"description=User ID of the inviter"`
-	Role       string `json:"role" jsonschema:"description=Member role (owner, maintainer, writer, reader). Default: \"\""`
+	// InvitationID is left out of ComputeWorkspaceMembersHash, so adding it
+	// does not change the hash of existing workspaces.
+	InvitationID string `json:"invitationid" bson:"invitationid,omitempty" jsonschema:"description=ID of the invitation whose acceptance added this member. Default: \"\""`
+	InvitedBy    string `json:"invitedby" jsonschema:"description=User ID of the inviter"`
+	Role         string `json:"role" jsonschema:"description=Member role (owner, maintainer, writer, reader). Default: \"\""`
 }
 
 type WorkspaceScimConfigDocument struct {
@@ -31,32 +34,41 @@ type WorkspaceMetadataDocument struct {
 }
 
 type WorkspaceDocument struct {
-	ID           string                             `json:"id" bson:"id" jsonschema:"required,description=Workspace ID (ULID format)"`
-	Name         string                             `json:"name" bson:"name" jsonschema:"required,description=Workspace name"`
-	Alias        string                             `json:"alias" bson:"alias" jsonschema:"required,description=Unique workspace handle/alias"`
-	Email        string                             `json:"email" bson:"email" jsonschema:"required,description=Workspace contact email"`
-	Integrations map[string]WorkspaceMemberDocument `json:"integrations" bson:"integrations" jsonschema:"description=Map of integration ID to member document. Default: {}"`
-	Members      map[string]WorkspaceMemberDocument `json:"members" bson:"members" jsonschema:"required,description=Map of user ID to member document"`
-	MembersHash  string                             `json:"members_hash" bson:"members_hash,omitempty" jsonschema:"description=SHA256 hash of members and integrations for uniqueness tracking. Default: \"\""`
-	Metadata     WorkspaceMetadataDocument          `json:"metadata" bson:"metadata" jsonschema:"required,description=Extended workspace metadata"`
-	Personal     bool                               `json:"personal" bson:"personal" jsonschema:"required,description=Whether this is a personal workspace. Default: false"`
-	Policy       string                             `json:"policy" bson:"policy,omitempty" jsonschema:"description=Policy ID reference. Default: \"\""`
-	ScimConfig   *WorkspaceScimConfigDocument       `json:"scimconfig" bson:"scimconfig,omitempty" jsonschema:"description=SCIM provisioning configuration. Default: null"`
-	CreatedAt    *time.Time                         `json:"createdat" bson:"createdat,omitempty" jsonschema:"description=Workspace creation timestamp. Null for workspaces created before this field existed"`
-	CreatedBy    string                             `json:"createdby" bson:"createdby,omitempty" jsonschema:"description=User ID of workspace creator (ULID format). Default: \"\""`
-	UpdatedAt    time.Time                          `json:"updatedat" bson:"updatedat" jsonschema:"description=Last update timestamp"`
-	DeletedAt    *time.Time                         `json:"deletedat" bson:"deletedat,omitempty" jsonschema:"description=Soft delete timestamp. Null = active, non-null = deleted"`
+	ID                  string                             `json:"id" bson:"id" jsonschema:"required,description=Workspace ID (ULID format)"`
+	Name                string                             `json:"name" bson:"name" jsonschema:"required,description=Workspace name"`
+	Alias               string                             `json:"alias" bson:"alias" jsonschema:"required,description=Unique workspace handle/alias"`
+	ConsumedInvitations []string                           `json:"consumedinvitations" bson:"consumedinvitations,omitempty" jsonschema:"description=IDs of invitations that have added a member. Never shortened. Default: []"`
+	Email               string                             `json:"email" bson:"email" jsonschema:"required,description=Workspace contact email"`
+	Integrations        map[string]WorkspaceMemberDocument `json:"integrations" bson:"integrations" jsonschema:"description=Map of integration ID to member document. Default: {}"`
+	Members             map[string]WorkspaceMemberDocument `json:"members" bson:"members" jsonschema:"required,description=Map of user ID to member document"`
+	MembersHash         string                             `json:"members_hash" bson:"members_hash,omitempty" jsonschema:"description=SHA256 hash of members and integrations for uniqueness tracking. Default: \"\""`
+	Metadata            WorkspaceMetadataDocument          `json:"metadata" bson:"metadata" jsonschema:"required,description=Extended workspace metadata"`
+	Personal            bool                               `json:"personal" bson:"personal" jsonschema:"required,description=Whether this is a personal workspace. Default: false"`
+	Policy              string                             `json:"policy" bson:"policy,omitempty" jsonschema:"description=Policy ID reference. Default: \"\""`
+	ScimConfig          *WorkspaceScimConfigDocument       `json:"scimconfig" bson:"scimconfig,omitempty" jsonschema:"description=SCIM provisioning configuration. Default: null"`
+	CreatedAt           *time.Time                         `json:"createdat" bson:"createdat,omitempty" jsonschema:"description=Workspace creation timestamp. Null for workspaces created before this field existed"`
+	CreatedBy           string                             `json:"createdby" bson:"createdby,omitempty" jsonschema:"description=User ID of workspace creator (ULID format). Default: \"\""`
+	UpdatedAt           time.Time                          `json:"updatedat" bson:"updatedat" jsonschema:"description=Last update timestamp"`
+	DeletedAt           *time.Time                         `json:"deletedat" bson:"deletedat,omitempty" jsonschema:"description=Soft delete timestamp. Null = active, non-null = deleted"`
+}
+
+func NewWorkspaceMember(m workspace.Member) WorkspaceMemberDocument {
+	d := WorkspaceMemberDocument{
+		Disabled:   m.Disabled,
+		ExternalID: m.ExternalID,
+		InvitedBy:  m.InvitedBy.String(),
+		Role:       string(m.Role),
+	}
+	if !m.InvitationID.IsNil() {
+		d.InvitationID = m.InvitationID.String()
+	}
+	return d
 }
 
 func NewWorkspace(ws *workspace.Workspace) (*WorkspaceDocument, string) {
 	membersDoc := map[string]WorkspaceMemberDocument{}
 	for uId, m := range ws.Members().Users() {
-		membersDoc[uId.String()] = WorkspaceMemberDocument{
-			Disabled:   m.Disabled,
-			ExternalID: m.ExternalID,
-			InvitedBy:  m.InvitedBy.String(),
-			Role:       string(m.Role),
-		}
+		membersDoc[uId.String()] = NewWorkspaceMember(m)
 	}
 
 	integrationsDoc := map[string]WorkspaceMemberDocument{}
@@ -104,21 +116,22 @@ func NewWorkspace(ws *workspace.Workspace) (*WorkspaceDocument, string) {
 	}
 
 	return &WorkspaceDocument{
-		ID:           wId,
-		Name:         ws.Name(),
-		Alias:        ws.Alias(),
-		Email:        ws.Email(),
-		Integrations: integrationsDoc,
-		Members:      membersDoc,
-		MembersHash:  membersHash,
-		Metadata:     metadataDoc,
-		Personal:     ws.IsPersonal(),
-		Policy:       lo.FromPtr(ws.Policy()).String(),
-		ScimConfig:   scimDoc,
-		CreatedAt:    ws.CreatedAt(),
-		CreatedBy:    lo.FromPtr(ws.CreatedBy()).String(),
-		UpdatedAt:    updatedAt,
-		DeletedAt:    ws.DeletedAt(),
+		ID:                  wId,
+		Name:                ws.Name(),
+		Alias:               ws.Alias(),
+		ConsumedInvitations: ws.ConsumedInvitations().Strings(),
+		Email:               ws.Email(),
+		Integrations:        integrationsDoc,
+		Members:             membersDoc,
+		MembersHash:         membersHash,
+		Metadata:            metadataDoc,
+		Personal:            ws.IsPersonal(),
+		Policy:              lo.FromPtr(ws.Policy()).String(),
+		ScimConfig:          scimDoc,
+		CreatedAt:           ws.CreatedAt(),
+		CreatedBy:           lo.FromPtr(ws.CreatedBy()).String(),
+		UpdatedAt:           updatedAt,
+		DeletedAt:           ws.DeletedAt(),
 	}, wId
 }
 
@@ -139,11 +152,18 @@ func (d *WorkspaceDocument) Model() (*workspace.Workspace, error) {
 			if err != nil {
 				inviterID = uid
 			}
+			var invitationID id.InvitationID
+			if member.InvitationID != "" {
+				if invitationID, err = id.InvitationIDFrom(member.InvitationID); err != nil {
+					return nil, err
+				}
+			}
 			members[uid] = workspace.Member{
-				Disabled:   member.Disabled,
-				ExternalID: member.ExternalID,
-				InvitedBy:  inviterID,
-				Role:       role.RoleType(member.Role),
+				Disabled:     member.Disabled,
+				ExternalID:   member.ExternalID,
+				InvitationID: invitationID,
+				InvitedBy:    inviterID,
+				Role:         role.RoleType(member.Role),
 			}
 		}
 	}
@@ -189,12 +209,18 @@ func (d *WorkspaceDocument) Model() (*workspace.Workspace, error) {
 		}
 	}
 
+	consumed, err := id.InvitationIDListFrom(d.ConsumedInvitations)
+	if err != nil {
+		return nil, err
+	}
+
 	metadata := workspace.MetadataFrom(d.Metadata.Description, d.Metadata.Website, d.Metadata.Location, d.Metadata.BillingEmail, d.Metadata.PhotoURL)
 
 	return workspace.New().
 		ID(tid).
 		Name(d.Name).
 		Alias(d.Alias).
+		ConsumedInvitations(consumed).
 		Email(d.Email).
 		Metadata(metadata).
 		Members(members).

@@ -1,6 +1,7 @@
 package mongodoc
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/reearth/reearth-accounts/server/pkg/id"
@@ -75,4 +76,37 @@ func TestWorkspaceDocument_RoundTrip_ClearScimConfig(t *testing.T) {
 	got, err := doc.Model()
 	require.NoError(t, err)
 	assert.Nil(t, got.ScimConfig())
+}
+
+func TestWorkspaceDocument_Invitations(t *testing.T) {
+	owner, u := id.NewUserID(), id.NewUserID()
+	inv := id.NewInvitationID()
+	ws := workspace.New().NewID().Name("team").
+		Members(map[id.UserID]workspace.Member{owner: {Role: role.RoleOwner, InvitedBy: owner}}).
+		MustBuild()
+	added, err := ws.AddMemberByInvitation(u, workspace.Member{Role: role.RoleWriter, InvitedBy: owner}, inv)
+	require.NoError(t, err)
+	require.True(t, added)
+
+	doc, _ := NewWorkspace(ws)
+	assert.Equal(t, []string{inv.String()}, doc.ConsumedInvitations)
+	assert.Equal(t, inv.String(), doc.Members[u.String()].InvitationID)
+	assert.Empty(t, doc.Members[owner.String()].InvitationID)
+
+	withoutID := maps.Clone(doc.Members)
+	m := withoutID[u.String()]
+	m.InvitationID = ""
+	withoutID[u.String()] = m
+	want, err := ComputeWorkspaceMembersHash(withoutID, doc.Integrations)
+	require.NoError(t, err)
+	assert.Equal(t, want, doc.MembersHash, "the invitation ID does not change the members hash")
+
+	got, err := doc.Model()
+	require.NoError(t, err)
+	assert.Equal(t, workspace.InvitationIDList{inv}, got.ConsumedInvitations())
+	assert.Equal(t, inv, got.Members().User(u).InvitationID)
+	assert.True(t, got.Members().User(owner).InvitationID.IsNil())
+
+	empty, _ := NewWorkspace(workspace.New().NewID().MustBuild())
+	assert.Empty(t, empty.ConsumedInvitations)
 }

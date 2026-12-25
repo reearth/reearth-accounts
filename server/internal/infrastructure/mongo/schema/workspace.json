@@ -12,6 +12,16 @@
         "bsonType": "string",
         "description": "Unique workspace handle/alias"
       },
+      "consumedinvitations": {
+        "bsonType": [
+          "array",
+          "null"
+        ],
+        "description": "IDs of invitations that have added a member. Never shortened. Default: []",
+        "items": {
+          "bsonType": "string"
+        }
+      },
       "createdat": {
         "bsonType": [
           "date",
@@ -56,6 +66,13 @@
               ],
               "description": "IdP-assigned external ID for this membership. Default: \"\""
             },
+            "invitationid": {
+              "bsonType": [
+                "string",
+                "null"
+              ],
+              "description": "ID of the invitation whose acceptance added this member. Default: \"\""
+            },
             "invitedby": {
               "bsonType": "string",
               "description": "User ID of the inviter"
@@ -83,6 +100,13 @@
                 "null"
               ],
               "description": "IdP-assigned external ID for this membership. Default: \"\""
+            },
+            "invitationid": {
+              "bsonType": [
+                "string",
+                "null"
+              ],
+              "description": "ID of the invitation whose acceptance added this member. Default: \"\""
             },
             "invitedby": {
               "bsonType": "string",

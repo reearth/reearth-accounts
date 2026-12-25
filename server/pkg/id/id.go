@@ -71,6 +71,7 @@ var PermittableIDListFrom = idx.ListFrom[Permittable]
 var UserIDListFrom = idx.ListFrom[User]
 var WorkspaceIDListFrom = idx.ListFrom[Workspace]
 var IntegrationIDListFrom = idx.ListFrom[Integration]
+var InvitationIDListFrom = idx.ListFrom[Invitation]
 
 type AdminUserIDSet = idx.Set[AdminUser]
 type RoleIDSet = idx.Set[Role]
