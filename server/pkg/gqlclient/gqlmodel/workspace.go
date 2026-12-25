@@ -27,14 +27,37 @@ func ToWorkspace(ctx context.Context, w Workspace) (*workspace.Workspace, error)
 	}
 
 	members := make(map[workspace.UserID]workspace.Member)
+	integrations := make(map[workspace.IntegrationID]workspace.Member)
 	for _, m := range w.Members {
-		userID, err := workspace.UserIDFrom(string(m.UserMember.UserID))
-		if err != nil {
-			applog.Error(ctx, "[ToWorkspace] failed to convert user id", applog.UserID(m.UserMember.UserID))
-			return nil, gqlerror.ReturnAccountsError(ctx, err)
-		}
-		members[userID] = workspace.Member{
-			Role: role.RoleType(m.UserMember.Role),
+		switch m.Typename {
+		case "WorkspaceIntegrationMember":
+			integrationID, err := workspace.IntegrationIDFrom(string(m.IntegrationMember.IntegrationID))
+			if err != nil {
+				applog.Error(ctx, "[ToWorkspace] failed to convert integration id", applog.IntegrationID(m.IntegrationMember.IntegrationID))
+				return nil, gqlerror.ReturnAccountsError(ctx, err)
+			}
+			var invitedBy workspace.UserID
+			if m.IntegrationMember.InvitedByID != "" {
+				invitedBy, err = workspace.UserIDFrom(string(m.IntegrationMember.InvitedByID))
+				if err != nil {
+					applog.Error(ctx, "[ToWorkspace] failed to convert inviter id", applog.UserID(m.IntegrationMember.InvitedByID))
+					return nil, gqlerror.ReturnAccountsError(ctx, err)
+				}
+			}
+			integrations[integrationID] = workspace.Member{
+				Role:      role.RoleType(m.IntegrationMember.Role),
+				Disabled:  !bool(m.IntegrationMember.Active),
+				InvitedBy: invitedBy,
+			}
+		default:
+			userID, err := workspace.UserIDFrom(string(m.UserMember.UserID))
+			if err != nil {
+				applog.Error(ctx, "[ToWorkspace] failed to convert user id", applog.UserID(m.UserMember.UserID))
+				return nil, gqlerror.ReturnAccountsError(ctx, err)
+			}
+			members[userID] = workspace.Member{
+				Role: role.RoleType(m.UserMember.Role),
+			}
 		}
 	}
 
@@ -50,6 +73,7 @@ func ToWorkspace(ctx context.Context, w Workspace) (*workspace.Workspace, error)
 			string(w.Metadata.PhotoURL),
 		)).
 		Members(members).
+		Integrations(integrations).
 		Personal(w.Personal).
 		MustBuild(), nil
 }
