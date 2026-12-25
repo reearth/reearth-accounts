@@ -3,7 +3,7 @@ package presentation
 import (
 	"net/http"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	mw "github.com/reearth/reearth-accounts/server/internal/admin/presentation/middleware"
 	adminrbac "github.com/reearth/reearth-accounts/server/internal/admin/rbac"
 )

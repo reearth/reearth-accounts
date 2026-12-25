@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/cerbos/cerbos-sdk-go/cerbos"
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	"github.com/reearth/reearth-accounts/server/internal/admin/presentation/internal"
 	mw "github.com/reearth/reearth-accounts/server/internal/admin/presentation/middleware"
 	adminrbac "github.com/reearth/reearth-accounts/server/internal/admin/rbac"

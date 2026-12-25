@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/labstack/echo/otelecho" //nolint:staticcheck // the replacement (labstack/echo-opentelemetry) targets echo v5; switch with the echo v5 migration
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"

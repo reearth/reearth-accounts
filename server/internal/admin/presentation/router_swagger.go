@@ -3,7 +3,7 @@ package presentation
 import (
 	echoSwagger "github.com/swaggo/echo-swagger"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	_ "github.com/reearth/reearth-accounts/server/docs/admin" // generated admin OpenAPI spec (make swag-admin)
 )
 

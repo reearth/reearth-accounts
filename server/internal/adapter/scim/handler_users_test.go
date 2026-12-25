@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	accountmemory "github.com/reearth/reearth-accounts/server/internal/infrastructure/memory"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interactor"
 	"github.com/reearth/reearth-accounts/server/internal/usecase/interfaces"
@@ -72,7 +72,6 @@ func setupHandlerTest(t *testing.T) (
 	handler = NewUserHandler(scimUC, db.Workspace)
 	return
 }
-
 
 // provisionTestUser is a helper to provision a standard test user.
 func provisionTestUser(t *testing.T, ctx context.Context, db *repo.Container, wsID workspace.ID) *user.User {
@@ -547,4 +546,3 @@ func TestParseFilter(t *testing.T) {
 		})
 	}
 }
-
