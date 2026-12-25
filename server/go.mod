@@ -8,7 +8,7 @@ require (
 	firebase.google.com/go/v4 v4.23.0
 	github.com/99designs/gqlgen v0.17.84
 	github.com/Khan/genqlient v0.8.1
-	github.com/avast/retry-go/v4 v4.7.0
+	github.com/avast/retry-go/v5 v5.1.1
 	github.com/cerbos/cerbos-sdk-go v0.3.13
 	github.com/cerbos/cerbos/api/genpb v0.47.0
 	github.com/exaring/otelpgx v0.13.0
