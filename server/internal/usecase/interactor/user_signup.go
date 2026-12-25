@@ -246,6 +246,10 @@ func (i *User) SyncSSOUser(ctx context.Context, param interfaces.SyncSSOUserPara
 			return nil, interfaces.ErrUserAlreadyExists
 		}
 
+		if err := i.ensureWorkspaceIDFree(ctx, param.WorkspaceID); err != nil {
+			return nil, err
+		}
+
 		u, ws, err := workspace.Init(workspace.InitParams{
 			Email:       param.Email,
 			Lang:        param.Lang,
