@@ -1,6 +1,6 @@
 module github.com/reearth/reearth-accounts/server
 
-go 1.26.11
+go 1.27.5
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0
